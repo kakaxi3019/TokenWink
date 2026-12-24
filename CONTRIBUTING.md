@@ -23,7 +23,7 @@ scripts/demo.sh en
 - Core/Usage reads backwards in 32 KiB chunks to locate a usable sample and a turn baseline. After finding a sample, bound further cold lookups to the last 16 MiB. It tracks file identity, size, modification time and the most recent line boundary. Unchanged files need only a metadata check. A cold scan without a sample yields after 2 MiB and resumes with a cancellable deep lookup on the next refresh. Keep fragment sizes bounded.
 - Core/History follows only same-session links with explicit byte limits. Core/APIValue retains six in-memory cursors on the serial pricing queue. Check both cold and warm tab switches. Use synthetic fixtures for tests and screenshots.
 - Core/Quota checks up to eight recent sessions every 15 seconds. Never combine quota windows from different snapshots. Require matching account, user and plan before sharing across chats.
-- TokenBar owns AppKit UI on the main thread and serializes refreshes off the main thread. Watcher listens for application launches using NSWorkspace.
+- TokenWink owns AppKit UI on the main thread and serializes refreshes off the main thread. Watcher listens for application launches using NSWorkspace.
 
 For reader changes compare bytes read for a cold sample, 100 unchanged refreshes and one append. The tests enforce those invariants without timing assumptions. For UI changes test short and long values, window resizing, hidden state, menu pinning, switching tabs while another thread emits tokens and quitting Codex. Describe tested macOS and Swift versions and remaining limitations in the pull request.
 
@@ -37,4 +37,4 @@ The build strips local symbols from the packaged executables before signing. Ret
 
 For a release, update both bundle version fields in `scripts/build.sh` and the changelog, then run `scripts/check.sh` and `scripts/package.sh vX.Y.Z`. An authorized maintainer pushing a matching semantic version tag triggers a **draft** with a universal Apple silicon and Intel DMG and ZIP with separate SHA-256 checksums. The package script rejects mismatched versions, keeps the native app intact and verifies signatures, executable permissions and both architectures after extraction. Keep the asset name stable for the README download links. Verify the extracted app on a separate Mac and review signing, installation and release notes before publishing. The current workflow does not notarize or publish automatically.
 
-After publishing, set the version and SHA-256 in `Casks/tokenbar.rb` from the published DMG. Test the tap before announcing the release.
+After publishing, set the version and SHA-256 in `Casks/tokenwink.rb` from the published DMG. Test the tap before announcing the release.

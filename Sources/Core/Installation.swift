@@ -1,6 +1,7 @@
 import Foundation
 
 package enum Installation {
+  // Stable across the TokenBar → TokenWink rename for defaults and launchd.
   package static let id = "io.github.kakaxi3019.TokenBar"
   package static let label = id + ".Watcher"
 
@@ -14,7 +15,7 @@ package enum Installation {
 
   package static func watcher(app: URL, home: URL) -> URL? {
     let dir = app.deletingLastPathComponent().standardizedFileURL.path
-    guard app.lastPathComponent == "TokenBar.app",
+    guard ["TokenWink.app", "TokenBar.app"].contains(app.lastPathComponent),
       dir == "/Applications" || dir == home.appendingPathComponent("Applications").path
     else { return nil }
     return app.appendingPathComponent("Contents/MacOS/Watcher")
@@ -38,6 +39,20 @@ package enum Installation {
     let app = URL(fileURLWithPath: args[0]).deletingLastPathComponent()
       .deletingLastPathComponent().deletingLastPathComponent()
     return watcher(app: app, home: home)?.path == args[0]
+  }
+
+  // Migrate only the unmodified LaunchAgent produced by our installer or menu.
+  package static func renamedAgent(_ data: Data, app: URL, home: URL) throws -> Data? {
+    guard app.lastPathComponent == "TokenWink.app", let tool = watcher(app: app, home: home),
+      let old = try PropertyListSerialization.propertyList(from: data, format: nil)
+        as? [String: Any],
+      let args = old["ProgramArguments"] as? [String], let path = args.first,
+      path.hasSuffix("/TokenBar.app/Contents/MacOS/Watcher"), owns(data, home: home),
+      let expected = try PropertyListSerialization.propertyList(
+        from: agent(URL(fileURLWithPath: path)), format: nil) as? [String: Any],
+      NSDictionary(dictionary: old).isEqual(to: expected)
+    else { return nil }
+    return try agent(tool)
   }
 
   package static func newer(_ tag: String, than current: String) -> Bool? {

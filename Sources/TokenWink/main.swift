@@ -65,6 +65,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var lastMinute = -1
   var pin: String? { defaults.string(forKey: "pin") }
   func applicationDidFinishLaunching(_ n: Notification) {
+    if !preview, Bundle.main.bundleIdentifier == Installation.id, Startup.configured {
+      toggleStartup(enable: true, migrating: true)
+    }
     details.isOpaque = false
     details.backgroundColor = .clear
     details.ignoresMouseEvents = true
@@ -387,6 +390,14 @@ final class Monitor: NSObject, NSApplicationDelegate {
 }
 let app = NSApplication.shared
 if !preview, Bundle.main.bundleIdentifier == Installation.id {
+  if NSRunningApplication.runningApplications(withBundleIdentifier: Installation.id)
+    .contains(where: { $0.processIdentifier != getpid() && !$0.isTerminated }) {
+    let alert = NSAlert()
+    alert.messageText = tr("请先退出已运行的 TokenBar 或 TokenWink", "Quit the running copy of TokenBar or TokenWink first")
+    alert.informativeText = tr("退出后重新打开 TokenWink，原有设置会保留。", "Then reopen TokenWink. Your settings will be preserved.")
+    alert.runModal()
+    exit(0)
+  }
   Installation.initializeLayout(defaults, domain: Installation.id, legacyAgent: Startup.configured)
 }
 let controller = Monitor()

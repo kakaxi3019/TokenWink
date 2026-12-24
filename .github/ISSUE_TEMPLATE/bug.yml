@@ -9,7 +9,7 @@ body:
   - type: input
     id: environment
     attributes:
-      label: macOS, Mac chip, Codex and TokenBar versions / 系统、芯片与版本
+      label: macOS, Mac chip, Codex and TokenWink versions / 系统、芯片与版本
     validations:
       required: true
   - type: textarea

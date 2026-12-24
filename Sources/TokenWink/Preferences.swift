@@ -6,7 +6,7 @@ enum Startup {
   static let file = home.appendingPathComponent("Library/LaunchAgents/\(Installation.label).plist")
   static var configured: Bool { FileManager.default.fileExists(atPath: file.path) }
 
-  static func change(enable: Bool) throws {
+  static func change(enable: Bool, migrating: Bool = false) throws {
     let fm = FileManager.default
     let domain = "gui/\(getuid())"
     let service = domain + "/" + Installation.label
@@ -19,9 +19,34 @@ enum Startup {
       process.waitUntilExit()
       return process.terminationStatus == 0
     }
-    guard (try? fm.destinationOfSymbolicLink(atPath: file.path)) == nil,
-      enable != configured
+    guard (try? fm.destinationOfSymbolicLink(atPath: file.path)) == nil
     else { throw CocoaError(.fileWriteFileExists) }
+    if migrating {
+      let app = Bundle.main.bundleURL
+      guard configured, let tool = Installation.watcher(app: app, home: home),
+        fm.isExecutableFile(atPath: tool.path)
+      else { return }
+      let original = try Data(contentsOf: file)
+      guard let replacement = try Installation.renamedAgent(original, app: app, home: home)
+      else { return }
+      let running = try launch("print", service)
+      if running, try !launch("bootout", service) { throw CocoaError(.executableLoad) }
+      do {
+        guard try Data(contentsOf: file) == original else { throw CocoaError(.fileWriteFileExists) }
+        try replacement.write(to: file, options: .atomic)
+        guard try launch("bootstrap", domain, file.path) else { throw CocoaError(.executableLoad) }
+      } catch {
+        if (try? Data(contentsOf: file)) == replacement {
+          try original.write(to: file, options: .atomic)
+        }
+        if running, (try? Data(contentsOf: file)) == original {
+          _ = try? launch("bootstrap", domain, file.path)
+        }
+        throw error
+      }
+      return
+    }
+    guard enable != configured else { throw CocoaError(.fileWriteFileExists) }
     if enable {
       guard let tool = Installation.watcher(app: Bundle.main.bundleURL, home: home),
         fm.isExecutableFile(atPath: tool.path), try !launch("print", service)
@@ -60,23 +85,23 @@ extension Monitor {
     NSApp.activate(ignoringOtherApps: true)
     if alert.runModal() == .alertFirstButtonReturn, release {
       NSWorkspace.shared.open(
-        URL(string: "https://github.com/kakaxi3019/TokenBar/releases/latest")!)
+        URL(string: "https://github.com/kakaxi3019/TokenWink/releases/latest")!)
     }
   }
 
-  func toggleStartup(enable: Bool) {
+  func toggleStartup(enable: Bool, migrating: Bool = false) {
     guard !changingStartup else { return }
     changingStartup = true
     DispatchQueue.global(qos: .utility).async {
-      let success = (try? Startup.change(enable: enable)) != nil
+      let success = (try? Startup.change(enable: enable, migrating: migrating)) != nil
       DispatchQueue.main.async {
         self.changingStartup = false
         if !success {
           self.notice(
             tr("无法更改随启设置", "Couldn’t change startup settings"),
             tr(
-              "请确认 TokenBar.app 位于应用程序文件夹，并检查系统的登录项与后台活动设置。",
-              "Keep TokenBar.app in Applications and check Login Items & Background Activity."))
+              "请确认 TokenWink.app 位于应用程序文件夹，并检查系统的登录项与后台活动设置。",
+              "Keep TokenWink.app in Applications and check Login Items & Background Activity."))
         }
       }
     }
@@ -90,7 +115,7 @@ extension Monitor {
     config.httpShouldSetCookies = false
     config.urlCredentialStorage = nil
     let session = URLSession(configuration: config)
-    let url = URL(string: "https://api.github.com/repos/kakaxi3019/TokenBar/releases/latest")!
+    let url = URL(string: "https://api.github.com/repos/kakaxi3019/TokenWink/releases/latest")!
     session.dataTask(with: url) { data, response, _ in
       struct Release: Decodable { let tag_name: String }
       let tag =
@@ -108,7 +133,7 @@ extension Monitor {
         self.notice(
           newer
             ? tr("发现新版本 ", "Update available ") + tag
-            : tr("已是最新版本", "You’re up to date"), "TokenBar \(version)", release: newer)
+            : tr("已是最新版本", "You’re up to date"), "TokenWink \(version)", release: newer)
       }
     }.resume()
     session.finishTasksAndInvalidate()

@@ -3,7 +3,8 @@ import Foundation
 // Resolve once per launch. The preview renderer can request either language.
 package let useEnglish: Bool = {
   let args = CommandLine.arguments
-  if let locale = ProcessInfo.processInfo.environment["TOKENBAR_LANGUAGE"],
+  let env = ProcessInfo.processInfo.environment
+  if let locale = env["TOKENWINK_LANGUAGE"] ?? env["TOKENBAR_LANGUAGE"],
     ["en", "zh"].contains(locale)
   {
     return locale == "en"

@@ -62,7 +62,7 @@ func run(_ executable: String, _ arguments: [String]) throws {
 
 func generate() throws {
   let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-  let folder = temp.appendingPathComponent("TokenBar.iconset")
+  let folder = temp.appendingPathComponent("TokenWink.iconset")
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   defer { try? FileManager.default.removeItem(at: temp) }
   for size in [16, 32, 128, 256] {
@@ -90,6 +90,6 @@ func generate() throws {
     for type in size == 512 ? ["ic09", "ic14"] : ["ic10"] { contents.append(chunk(type, png)) }
   }
   try chunk("icns", contents).write(
-    to: URL(fileURLWithPath: "assets/TokenBar.icns"), options: .atomic)
+    to: URL(fileURLWithPath: "assets/TokenWink.icns"), options: .atomic)
 }
 try generate()

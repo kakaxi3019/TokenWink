@@ -1,14 +1,24 @@
-# TokenBar 使用指南
+# TokenWink 使用指南
 
 [返回中文首页](README.zh-CN.md) · [English guide](README.en.md) · [用量说明](#用量说明) · [更新与卸载](#更新与卸载)
 
+## 从 TokenBar 升级
+
+先退出 TokenBar，按原安装方式升级。**不要运行旧版卸载脚本**，它会清除共享偏好。布局、浮条位置、固定会话和隐私选项沿用原值。
+
+- **DMG / ZIP**　将 TokenWink.app 放到旧应用所在的「应用程序」文件夹，手动打开一次。确认新版正常后，只把旧 TokenBar.app 移到废纸篓。
+- **Homebrew**　保留原有的 `kakaxi3019/tokenbar` tap，依次运行 `brew update` 和 `brew upgrade --cask kakaxi3019/tokenbar/tokenwink`。如果仍显示旧名称，先执行 `brew migrate --cask tokenbar` 再升级。之后打开 TokenWink 一次。无需重复添加新 tap。
+- **源码**　在原仓库运行 `git pull --ff-only` 和 `scripts/manage.sh install`。安装器会识别旧应用并保留手动启动设置。
+
+已启用的标准随启服务会在首次启动时迁移。若手动改过启动脚本，请自行核对路径。为保留偏好和随启服务，内部标识仍为 `io.github.kakaxi3019.TokenBar`。
+
 ## 安装
 
-**[下载 TokenBar 通用版](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg)** · macOS 13+ · Apple 芯片和 Intel · [SHA-256 校验值](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg.sha256)
+**[下载 TokenWink 通用版](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg)** · macOS 13+ · Apple 芯片和 Intel · [SHA-256 校验值](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg.sha256)
 
-1. 打开 DMG，将 **TokenBar.app** 拖到「应用程序」。也可以[下载 ZIP](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip) 后解压安装。
-2. 打开 Codex 桌面应用和 TokenBar。首次安装默认精简布局，显示输入、输出和缓存命中。
-3. 如需自动启动，右键浮条，勾选 **TokenBar → 随 Codex 启动**。
+1. 打开 DMG，将 **TokenWink.app** 拖到「应用程序」。也可以[下载 ZIP](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.zip) 后解压安装。
+2. 打开 Codex 桌面应用和 TokenWink。首次安装默认精简布局，显示输入、输出和缓存命中。
+3. 如需自动启动，右键浮条，勾选 **TokenWink → 随 Codex 启动**。
 
 下载版采用临时签名，未经 Apple 公证。若系统拦截，请先阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)，确认来源可信后再决定是否打开。
 
@@ -16,11 +26,11 @@
 <summary>通过 Homebrew 安装</summary>
 
 ```bash
-brew tap kakaxi3019/tokenbar https://github.com/kakaxi3019/TokenBar.git
-brew install --cask kakaxi3019/tokenbar/tokenbar
+brew tap kakaxi3019/tokenwink https://github.com/kakaxi3019/TokenWink.git
+brew install --cask kakaxi3019/tokenwink/tokenwink
 ```
 
-更新时先退出 TokenBar，再运行 `brew upgrade --cask kakaxi3019/tokenbar/tokenbar`。
+更新时先退出 TokenWink，再运行 `brew upgrade --cask kakaxi3019/tokenwink/tokenwink`。
 
 </details>
 
@@ -30,12 +40,12 @@ brew install --cask kakaxi3019/tokenbar/tokenbar
 需要 **Swift 5.9+**。首次使用可运行 `xcode-select --install` 安装 Apple 命令行工具，再用 `swift --version` 检查版本。项目没有第三方依赖。
 
 ```bash
-git clone https://github.com/kakaxi3019/TokenBar.git
-cd TokenBar
+git clone https://github.com/kakaxi3019/TokenWink.git
+cd TokenWink
 scripts/manage.sh install
 ```
 
-应用安装到 `~/Applications`，默认随 Codex 启动和退出，无需 sudo。想手动启动可改用 `scripts/manage.sh install --manual`，之后用 `open ~/Applications/TokenBar.app` 打开。
+应用安装到 `~/Applications`，默认随 Codex 启动和退出，无需 sudo。想手动启动可改用 `scripts/manage.sh install --manual`，之后用 `open ~/Applications/TokenWink.app` 打开。
 
 </details>
 
@@ -144,7 +154,7 @@ scripts/manage.sh install
 
 卡片最上方两行显示本轮和会话累计的 Token 数与 API 等值。计价在后台进行，期间显示「计算中…」。缺少历史记录、无法确认用量或模型价格未知时，卡片提示「折合价暂不可用」。第三方接入不显示卡片中的 OpenAI 估价。
 
-长会话可能分成多个文件。TokenBar 根据当前会话的 `history_base` 回溯同一会话的关联分段，只计算指定字节范围。普通 JSONL 可直接读取。若历史段已压缩为 `.jsonl.zst`，可用 `brew install zstd` 安装可选解压工具（支持 Homebrew 和 MacPorts 标准路径）。本地流式解压，不写出解压文件。缺少工具时仍可读取当前文件的 Token 数，并在数据完整时显示本轮估价。
+长会话可能分成多个文件。TokenWink 根据当前会话的 `history_base` 回溯同一会话的关联分段，只计算指定字节范围。普通 JSONL 可直接读取。若历史段已压缩为 `.jsonl.zst`，可用 `brew install zstd` 安装可选解压工具（支持 Homebrew 和 MacPorts 标准路径）。本地流式解压，不写出解压文件。缺少工具时仍可读取当前文件的 Token 数，并在数据完整时显示本轮估价。
 
 最近六个会话的计价进度仅保存在内存中。未变化的会话切回时复用进度，追加时只读新增内容。首次打开或缓存淘汰后需要重新计价。
 
@@ -164,7 +174,7 @@ K 和 M 分别按千和百万取整显示，明细保留精确值。缓存命中
 独立社区项目，与 OpenAI 无隶属关系。应用读取本地文件，使用系统窗口元数据确定位置，不截屏、不修改 Codex、没有遥测。
 
 - 从 `~/Library/Logs/com.openai.codex/` 中的导航事件识别最近打开的本地会话。多个窗口同时使用时，切换焦点可能没有新事件，可手动锁定。
-- 在 `~/.codex` 下以只读方式查询 `state_*.sqlite`，从 `session_index.jsonl` 获取标题，从 `sessions/` 的 JSONL 文件末尾查找 token_count。索引不可用时按文件名查找。传给 TokenBar 进程的 CODEX_HOME 可更改数据目录，Finder 启动的应用通常不继承 shell 配置。
+- 在 `~/.codex` 下以只读方式查询 `state_*.sqlite`，从 `session_index.jsonl` 获取标题，从 `sessions/` 的 JSONL 文件末尾查找 token_count。索引不可用时按文件名查找。传给 TokenWink 进程的 CODEX_HOME 可更改数据目录，Finder 启动的应用通常不继承 shell 配置。
 - 日志可能包含提示词和工具输出。程序会在内存中读取部分原文，菜单可见会话标题。偏好设置保存浮条位置、显示选项及手动锁定的会话 ID。分享截图前请遮挡敏感内容。
 
 若浮条不见，先从菜单栏选择「显示浮条」或「重置位置」。若未显示用量，重新进入会话并完成一次调用，或手动锁定会话。仅支持能在本机找到未压缩日志的会话。Codex 更新可能改变内部格式或应用标识，自动跟随依赖这些非公开接口。遇到问题请提供系统版本、Codex 版本及脱敏复现步骤，勿上传原始日志。
@@ -173,16 +183,16 @@ K 和 M 分别按千和百万取整显示，明细保留精确值。缓存命中
 
 ## 更新与卸载
 
-右键浮条，选择 **TokenBar → 检查更新**，按需查询 GitHub 最新版本。不会自动下载或安装。
+右键浮条，选择 **TokenWink → 检查更新**，按需查询 GitHub 最新版本。不会自动下载或安装。
 
-**下载版**　退出 TokenBar 后，在原位置替换应用即可更新。卸载前先取消「随 Codex 启动」，再退出并移到废纸篓。Homebrew 用户取消随启并退出后，运行 `brew uninstall --cask kakaxi3019/tokenbar/tokenbar`。
+**下载版**　退出 TokenWink 后，在原位置替换应用即可更新。卸载前先取消「随 Codex 启动」，再退出并移到废纸篓。Homebrew 用户取消随启并退出后，运行 `brew uninstall --cask kakaxi3019/tokenwink/tokenwink`。
 
 旧下载版如果从未保存任何偏好，也没有随启服务，升级时会被识别为新安装。选择「布局与字段 → 标准」即可恢复原来的七项。
 
 <details>
 <summary>源码版的更新与卸载</summary>
 
-默认安装会在本机编译并临时签名，安装用户级 LaunchAgent，在登录期间监听 Codex 启动事件。手动安装会移除之前安装的随启服务。只编译可运行 `scripts/build.sh`，产物在 `.build/TokenBar.app`。
+默认安装会在本机编译并临时签名，安装用户级 LaunchAgent，在登录期间监听 Codex 启动事件。手动安装会移除之前安装的随启服务。只编译可运行 `scripts/build.sh`，产物在 `.build/TokenWink.app`。
 
 在仓库目录执行 `git pull --ff-only`，再重复原安装命令。卸载执行以下命令。
 

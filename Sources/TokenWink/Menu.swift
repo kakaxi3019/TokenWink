@@ -124,13 +124,13 @@ extension Monitor: NSMenuDelegate {
       "hide")
     row(menu, tr("重置位置", "Reset position"), "reset")
     menu.addItem(.separator())
-    let settings = group("TokenBar · " + version)
+    let settings = group("TokenWink · " + version)
     settings.autoenablesItems = false
     row(settings, tr("随 Codex 启动", "Start with Codex"), "startup", Startup.configured)
     settings.items.last?.isEnabled = !changingStartup
     row(settings, checkingRelease ? tr("正在检查…", "Checking…") : tr("检查更新…", "Check for Updates…"), "updates")
     settings.items.last?.isEnabled = !checkingRelease
-    row(menu, tr("退出 TokenBar", "Quit TokenBar"), "quit")
+    row(menu, tr("退出 TokenWink", "Quit TokenWink"), "quit")
     return menu
   }
   @objc func select(_ i: NSMenuItem) {

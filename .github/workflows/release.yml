@@ -20,6 +20,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" .build/packages/TokenBar-macOS-universal.{zip,dmg}{,.sha256} \
-            --draft --verify-tag --generate-notes --title "TokenBar $GITHUB_REF_NAME" \
-            --notes "Universal macOS build for Apple silicon and Intel. Ad-hoc signed, not notarized. Drag TokenBar.app into Applications. To opt into automatic startup, right-click the bar and select TokenBar → Start with Codex."
+          # A maintainer may already have published verified local packages.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then exit 0; fi
+          # Keep existing /releases/latest/download links working after the rename.
+          cd .build/packages
+          for ext in dmg zip; do
+            legacy="TokenBar-macOS-universal.$ext"
+            cp "TokenWink.$ext" "$legacy"
+            shasum -a 256 "$legacy" > "$legacy.sha256"
+          done
+          gh release create "$GITHUB_REF_NAME" {TokenWink,TokenBar-macOS-universal}.{zip,dmg}{,.sha256} \
+            --draft --verify-tag --generate-notes --title "TokenWink $GITHUB_REF_NAME" \
+            --notes "Universal macOS build for Apple silicon and Intel. Ad-hoc signed, not notarized. Drag TokenWink.app into Applications. To opt into automatic startup, right-click the bar and select TokenWink → Start with Codex."

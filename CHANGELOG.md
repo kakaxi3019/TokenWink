@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- TokenBar is now **TokenWink**. The bundle ID and launchd label stay unchanged to preserve preferences and avoid duplicate startup services.
+- Migrate the original startup path on first launch. Keep manual startup and existing custom layouts.
+- Rename the Homebrew cask to `tokenwink` and preserve existing download URLs. [Upgrade guide](README.en.md#upgrading-from-tokenbar) · [中文升级指南](GUIDE.zh-CN.md#从-tokenbar-升级)
+
 ## 0.4.1
 
 - Fix English singular and plural labels in running chats and plan messages.

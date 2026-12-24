@@ -146,7 +146,7 @@ package enum ResetReader {
       }
       guard
         try request(
-          #"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"tokenbar","version":"1"}}}"#,
+          #"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"tokenwink","version":"1"}}}"#,
           id: 1, as: Ready.self) != nil,
         let account = try request(
           """

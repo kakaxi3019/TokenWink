@@ -1,10 +1,10 @@
-# TokenBar user guide
+# TokenWink user guide
 
 [Quick start](README.md) · [简体中文](GUIDE.zh-CN.md) · [Contributing](CONTRIBUTING.md) · [Contact](mailto:jupiter3019@163.com)
 
 The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 15 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. The Calls field always counts model calls in the latest turn. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
 
-![TokenBar with the English interface and sample data](docs/english.png)
+![TokenWink with the English interface and sample data](docs/english.png)
 
 The strip, hover card and chat list show exact token counts below 10,000. Larger counts use decimal K, M, B and T for thousands, millions, billions and trillions. K shows up to one decimal place and the other units show up to two. Each number rounds independently. Right-click → **Usage details** for exact counts when comparing totals. Calls and API estimates keep their own formats.
 
@@ -22,48 +22,58 @@ The hover card estimates API-equivalent USD for the turn and conversation. Enabl
 
 The [bundled rates](Sources/Core/APIValue.swift) use [OpenAI Standard text prices](https://developers.openai.com/api/docs/pricing) as of 2026-12-24. Each call is priced separately for uncached input, cached input and output. Applicable long rates start above 272,000 input tokens including cache. Estimates exclude separate cache writes, tools, multimodal adjustments, speed premiums and discounts. The first two rows show turn and session totals. Pricing runs in the background. Estimating… means calculation is in progress and API price unavailable means the estimate is unavailable. The card omits OpenAI estimates for third-party providers.
 
-For split sessions TokenBar follows the selected conversation’s `history_base` links and byte boundaries. It reads plain JSONL directly. Optional `zstd` in standard Homebrew or MacPorts locations enables streaming compressed history without writing decompressed files. Install it with `brew install zstd` if needed. Missing history can prevent a session estimate while leaving a complete turn available. In-memory pricing cursors for the six most recent conversations avoid rescanning unchanged history on tab switches and consume only new bytes on append.
+For split sessions TokenWink follows the selected conversation’s `history_base` links and byte boundaries. It reads plain JSONL directly. Optional `zstd` in standard Homebrew or MacPorts locations enables streaming compressed history without writing decompressed files. Install it with `brew install zstd` if needed. Missing history can prevent a session estimate while leaving a complete turn available. In-memory pricing cursors for the six most recent conversations avoid rescanning unchanged history on tab switches and consume only new bytes on append.
 
 The hover card counts increases in cumulative usage during the current task as model calls. Repeated snapshots and quota-only updates do not count. Missing boundaries or counter resets can leave the count unavailable. Calls with no recorded usage are invisible. Total processed tokens include uncached input, cached input and output, including history read across calls.
 
 ## Context, quota and shortcuts
 
-Context and remaining capacity share a smooth color scale from cyan (60% or more, distinct from the mint cache hit rate) through yellow (30%) and orange (15%) to coral (5% or less). At 15% or less, right-click the warning to copy `/compact`. At 5%, consider a handoff. Paste the handoff prompt into the original conversation, send it and copy the resulting summary into a new conversation in the same working directory. TokenBar never sends a prompt for you.
+Context and remaining capacity share a smooth color scale from cyan (60% or more, distinct from the mint cache hit rate) through yellow (30%) and orange (15%) to coral (5% or less). At 15% or less, right-click the warning to copy `/compact`. At 5%, consider a handoff. Paste the handoff prompt into the original conversation, send it and copy the resulting summary into a new conversation in the same working directory. TokenWink never sends a prompt for you.
 
 Outside Compact layout, fresh OpenAI quota snapshots trigger a temporary indicator at 10%, a stronger warning at 5% and reset information at zero. Expired windows and third-party providers do not trigger quota warnings. Warnings take priority over greetings without system notifications.
 
-**Saved resets.** The first time you open either menu on an identified OpenAI chat after launch, the menu shows the available count and earliest known expiry date in your local time zone. Select the result to open [Usage settings](https://chatgpt.com/settings/usage). Check the signed-in account before redeeming. You can also use Codex Settings → Usage & billing. TokenBar never uses a reset. [How resets work](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex).
+**Saved resets.** The first time you open either menu on an identified OpenAI chat after launch, the menu shows the available count and earliest known expiry date in your local time zone. Select the result to open [Usage settings](https://chatgpt.com/settings/usage). Check the signed-in account before redeeming. You can also use Codex Settings → Usage & billing. TokenWink never uses a reset. [How resets work](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex).
 
 Only identified OpenAI chats offer this action. The bundled CLI checks online once per launch. Further checks require a click. See [Privacy](PRIVACY.md) to disable automatic checks. A confirmed zero hides the row until relaunch or a change of account. Positive results are valid in memory for up to five minutes or until the first known expiry. Opening Usage from the result clears it. Missing dates are omitted and partial lists show the earliest known date. A failed check offers a manual retry. Conflicting counts and expiry details prompt a retry.
 
-Right-click → **Codex tools** to copy `/status`, open settings or visit the [usage page](https://chatgpt.com/settings/usage) in your browser. If redirected home, open Codex settings and select Usage & billing. Open existing global and project `config.toml` and `AGENTS.md` files in TextEdit or locate working, Codex and Skills directories in Finder. Project paths are resolved up to the Git root or in the working directory outside Git. Missing entries stay disabled. Choose Model and effort under Layout & fields to see both (for example, GPT-6.3 Astra · Persistent), or select Effort only. Pro shows both. In every layout, hover to see the latest available model and effort. TokenBar reads local thread settings and turn records, with the session index as a fallback. Composer changes may appear only once Codex records them.
+Right-click → **Codex tools** to copy `/status`, open settings or visit the [usage page](https://chatgpt.com/settings/usage) in your browser. If redirected home, open Codex settings and select Usage & billing. Open existing global and project `config.toml` and `AGENTS.md` files in TextEdit or locate working, Codex and Skills directories in Finder. Project paths are resolved up to the Git root or in the working directory outside Git. Missing entries stay disabled. Choose Model and effort under Layout & fields to see both (for example, GPT-6.3 Astra · Persistent), or select Effort only. Pro shows both. In every layout, hover to see the latest available model and effort. TokenWink reads local thread settings and turn records, with the session index as a fallback. Composer changes may appear only once Codex records them.
+
+## Upgrading from TokenBar
+
+Quit TokenBar and use your original installation method. **Do not run the old uninstall script.** It deletes the preferences shared by both versions. Layout, position, pinned chat and privacy settings carry over.
+
+- **DMG or ZIP** · Put TokenWink.app in the same Applications folder as TokenBar.app. Launch TokenWink once. After checking it works, move only the old TokenBar.app to the Trash.
+- **Homebrew** · Keep the original `kakaxi3019/tokenbar` tap. Run `brew update` and `brew upgrade --cask kakaxi3019/tokenbar/tokenwink`. If the old name persists, run `brew migrate --cask tokenbar` first. Open TokenWink once after upgrading. No second tap is necessary.
+- **Source** · Run `git pull --ff-only` and `scripts/manage.sh install` in the original checkout. Manual startup stays manual.
+
+The standard startup service migrates on first launch. Check custom launch scripts manually. The internal ID remains `io.github.kakaxi3019.TokenBar` for compatibility.
 
 ## Download and install
 
-[Download the universal DMG](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg) for Apple silicon and Intel Macs running macOS 13+. Open it, move TokenBar.app into Applications and open it with Codex Desktop. The download is ad hoc signed and has no Apple notarization. Review [Apple’s guidance](https://support.apple.com/en-us/102445) if blocked. Right-click → **TokenBar → Start with Codex** to enable automatic startup. **Check for Updates** queries GitHub only when clicked. Quit before replacing the app in the same folder. Disable automatic startup before removing the app. [Verify the DMG checksum](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg.sha256).
+[Download the universal DMG](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg) for Apple silicon and Intel Macs running macOS 13+. Open it, move TokenWink.app into Applications and open it with Codex Desktop. The download is ad hoc signed and has no Apple notarization. Review [Apple’s guidance](https://support.apple.com/en-us/102445) if blocked. Right-click → **TokenWink → Start with Codex** to enable automatic startup. **Check for Updates** queries GitHub only when clicked. Quit before replacing the app in the same folder. Disable automatic startup before removing the app. [Verify the DMG checksum](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg.sha256).
 
 Upgrade in place to keep your startup path. A previous download with no saved preferences or launch agent looks like a fresh install. Choose **Layout & fields → Standard** to restore the older seven-field view.
 
 ## Homebrew
 
 ```bash
-brew tap kakaxi3019/tokenbar https://github.com/kakaxi3019/TokenBar.git
-brew install --cask kakaxi3019/tokenbar/tokenbar
+brew tap kakaxi3019/tokenwink https://github.com/kakaxi3019/TokenWink.git
+brew install --cask kakaxi3019/tokenwink/tokenwink
 ```
 
-Quit TokenBar before running `brew upgrade --cask kakaxi3019/tokenbar/tokenbar`. To remove it, turn off **Start with Codex**, quit the app and run `brew uninstall --cask kakaxi3019/tokenbar/tokenbar`.
+Quit TokenWink before running `brew upgrade --cask kakaxi3019/tokenwink/tokenwink`. To remove it, turn off **Start with Codex**, quit the app and run `brew uninstall --cask kakaxi3019/tokenwink/tokenwink`.
 
 ## Build from source
 
 Use macOS 13 or later with Swift 5.9+ and a Codex desktop installation that writes local session logs. Install Apple's developer tools with `xcode-select --install` if needed. No third-party packages or elevated privileges are required.
 
 ```bash
-git clone https://github.com/kakaxi3019/TokenBar.git
-cd TokenBar
+git clone https://github.com/kakaxi3019/TokenWink.git
+cd TokenWink
 scripts/manage.sh install
 ```
 
-The installer compiles and ad hoc signs the app locally, installs it in `~/Applications`, and loads a per-user LaunchAgent. The agent runs during your login session and opens TokenBar when Codex starts. Quitting Codex closes the bar. For manual launch only, run `scripts/manage.sh install --manual` and later `open ~/Applications/TokenBar.app`. For a build without installation run `scripts/build.sh`.
+The installer compiles and ad hoc signs the app locally, installs it in `~/Applications`, and loads a per-user LaunchAgent. The agent runs during your login session and opens TokenWink when Codex starts. Quitting Codex closes the bar. For manual launch only, run `scripts/manage.sh install --manual` and later `open ~/Applications/TokenWink.app`. For a build without installation run `scripts/build.sh`.
 
 ## Reading the bar
 

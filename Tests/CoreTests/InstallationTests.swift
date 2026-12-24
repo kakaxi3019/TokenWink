@@ -18,8 +18,15 @@ final class InstallationTests: XCTestCase {
     prefs.removeObject(forKey: "fields")
     prefs.set("turn", forKey: "mode")
     check(Metric.standard)
+    prefs.set("saved-thread", forKey: "pin")
+    prefs.set(true, forKey: "disableAutomaticResetCheck")
+    prefs.set(true, forKey: "hidden")
+    prefs.set(42.5, forKey: "topX")
     prefs.set(["output", "hit"], forKey: "fields")
+    let before = prefs.persistentDomain(forName: id)!
     check([.output, .hit])
+    check([.output, .hit], existing: true)
+    XCTAssertTrue(NSDictionary(dictionary: before).isEqual(to: prefs.persistentDomain(forName: id)!))
     XCTAssertEqual(prefs.string(forKey: "mode"), "turn")
   }
 
@@ -35,6 +42,31 @@ final class InstallationTests: XCTestCase {
       Installation.watcher(app: URL(fileURLWithPath: "/Volumes/TokenBar/TokenBar.app"), home: home))
     XCTAssertFalse(Installation.owns(try Installation.agent(home), home: home))
     XCTAssertFalse(Installation.owns(Data(), home: home))
+  }
+
+  func testRenamePreservesPreferencesAndOnlyMigratesKnownAgents() throws {
+    XCTAssertEqual(Installation.id, "io.github.kakaxi3019.TokenBar")
+    XCTAssertEqual(Installation.label, "io.github.kakaxi3019.TokenBar.Watcher")
+    let home = URL(fileURLWithPath: "/Users/Test User")
+    for dir in ["/Applications", home.path + "/Applications"] {
+      let old = URL(fileURLWithPath: dir + "/TokenBar.app/Contents/MacOS/Watcher")
+      let app = URL(fileURLWithPath: dir + "/TokenWink.app")
+      let legacy = try Installation.agent(old)
+      let updated = try XCTUnwrap(Installation.renamedAgent(legacy, app: app, home: home))
+      XCTAssertEqual(
+        updated, try Installation.agent(app.appendingPathComponent("Contents/MacOS/Watcher")))
+      XCTAssertTrue(Installation.owns(updated, home: home))
+      XCTAssertNil(try Installation.renamedAgent(updated, app: app, home: home))
+      XCTAssertNil(
+        try Installation.renamedAgent(
+          legacy, app: home.appendingPathComponent("Downloads/TokenWink.app"), home: home))
+      var custom = try XCTUnwrap(
+        PropertyListSerialization.propertyList(from: legacy, format: nil) as? [String: Any])
+      custom["KeepAlive"] = false
+      let data = try PropertyListSerialization.data(
+        fromPropertyList: custom, format: .xml, options: 0)
+      XCTAssertNil(try Installation.renamedAgent(data, app: app, home: home))
+    }
   }
 
   func testVersions() {

@@ -274,7 +274,7 @@ func menu(_ overlay: Overlay) {
     tr("布局与字段 · 精简", "Layout & fields · Compact"),
     tr("会话 · 自动跟随 · 1 个对话进行中", "Chat · Following · 1 active chat"), tr("Codex 工具箱", "Codex tools"),
     tr("隐藏浮条", "Hide bar"), tr("重置位置", "Reset position"),
-    "TokenBar · 0.4.0", tr("退出 TokenBar", "Quit TokenBar"),
+    "TokenWink · 0.5.0", tr("退出 TokenWink", "Quit TokenWink"),
   ]
   for (i, text) in labels.enumerated() {
     let y = top + CGFloat(34 + i * 48 + (i >= 4 ? 24 : 0) + (i >= 7 ? 24 : 0))

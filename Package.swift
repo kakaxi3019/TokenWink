@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-  name: "TokenBar", platforms: [.macOS(.v13)],
+  name: "TokenWink", platforms: [.macOS(.v13)],
   targets: [
     .target(name: "Core"),
-    .executableTarget(name: "TokenBar", dependencies: ["Core"]),
+    .executableTarget(name: "TokenWink", dependencies: ["Core"]),
     .executableTarget(name: "Watcher"),
     .testTarget(name: "CoreTests", dependencies: ["Core"]),
   ])
