@@ -14,7 +14,7 @@
 
 TokenBar follows the local conversation you open in Codex Desktop. See the latest turn, cached input, model calls and remaining context without leaving your editor. The demo uses synthetic data.
 
-**No API key, telemetry or screenshot access.** Usage stays on your Mac. English and Simplified Chinese follow your system language.
+**Local-first · No telemetry · No model calls.** Token counts and cost estimates work offline with local logs. Opening the menu stays local. Only an explicit online check asks the bundled Codex CLI for saved resets. [Privacy and network access](PRIVACY.md).
 
 ## Install
 

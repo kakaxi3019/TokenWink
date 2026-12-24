@@ -8,20 +8,101 @@ private enum ToolAction {
   case reveal(URL)
 }
 
+// A slow mount may block a filesystem call. Keep it off AppKit and bound pending work.
+private let fileChecks: OperationQueue = {
+  let queue = OperationQueue()
+  queue.maxConcurrentOperationCount = 1
+  queue.qualityOfService = .utility
+  return queue
+}()
+
+private enum FileTool {
+  case chat, projectConfig, instructions, working
+  case file(URL)
+  case folder(URL)
+
+  func resolve(_ cwd: URL?, project: (config: URL?, instructions: URL?)?) -> ToolAction? {
+    let path: URL?
+    let directory: Bool
+    switch self {
+    case .chat, .working:
+      path = cwd
+      directory = true
+    case .projectConfig:
+      path = project?.config
+      directory = false
+    case .instructions:
+      path = project?.instructions
+      directory = false
+    case .file(let url):
+      path = url
+      directory = false
+    case .folder(let url):
+      path = url
+      directory = true
+    }
+    let key: URLResourceKey = directory ? .isDirectoryKey : .isRegularFileKey
+    guard let path, FileManager.default.isReadableFile(atPath: path.path),
+      (try? path.resourceValues(forKeys: [key]).allValues[key] as? Bool) == true
+    else { return nil }
+    if case .chat = self { return CodexTools.newChat(in: path).map(ToolAction.open) }
+    return directory ? .reveal(path) : .edit(path)
+  }
+}
+
 extension Monitor {
   func tools(advice: Guidance? = nil, in menu: NSMenu = NSMenu()) -> NSMenu {
     menu.autoenablesItems = false
-    func item(_ title: String, _ action: ToolAction?, in parent: NSMenu) {
+    @discardableResult func item(_ title: String, _ action: ToolAction?, in parent: NSMenu)
+      -> NSMenuItem
+    {
       let row = parent.addItem(
         withTitle: title, action: #selector(performTool(_:)), keyEquivalent: "")
       row.target = self
       row.representedObject = action
       row.isEnabled = action != nil
+      return row
     }
     let fm = FileManager.default
     let cwd = data?.settings?.directory ?? current?.settings?.directory
-    let folder = cwd.flatMap {
-      (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true ? $0 : nil
+    var pending = [(NSMenuItem, FileTool)]()
+    func local(_ name: String, _ tool: FileTool, in parent: NSMenu) {
+      let row = item(name, nil, in: parent)
+      row.toolTip = tr("正在检查路径…", "Checking path…")
+      pending.append((row, tool))
+    }
+    defer {
+      if !pending.isEmpty {
+        let rows = pending.map { $0.0 }
+        let tools = pending.map { $0.1 }
+        let full = advice == nil
+        fileChecks.cancelAllOperations()
+        let job = BlockOperation()
+        job.addExecutionBlock { [weak job] in
+          guard job?.isCancelled == false else { return }
+          let project =
+            full
+            ? cwd.flatMap { url in
+              (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                ? CodexTools.projectFiles(at: url) : nil
+            } : nil
+          for (index, tool) in tools.enumerated() {
+            guard job?.isCancelled == false else { return }
+            let action = tool.resolve(cwd, project: project)
+            RunLoop.main.perform(inModes: [.default, .eventTracking]) {
+              let row = rows[index]
+              row.representedObject = action
+              row.isEnabled = action != nil
+              switch action {
+              case .edit(let url), .reveal(let url): row.toolTip = url.path
+              case nil: row.toolTip = tr("路径不可用", "Path unavailable")
+              default: row.toolTip = nil
+              }
+            }
+          }
+        }
+        fileChecks.addOperation(job)
+      }
     }
     if let advice, let window = advice.quota {
       if let context = advice.context {
@@ -37,9 +118,7 @@ extension Monitor {
     }
     item(tr("复制会话交接提示词", "Copy handoff prompt"), .copy(CodexTools.handoff), in: menu)
     if advice == nil || advice?.context != nil {
-      item(
-        tr("在当前项目新建对话", "New chat in this project"),
-        folder.flatMap(CodexTools.newChat).map(ToolAction.open), in: menu)
+      local(tr("在当前项目新建对话", "New chat in this project"), .chat, in: menu)
     }
     if advice == nil || advice?.quota != nil {
       menu.addItem(.separator())
@@ -60,37 +139,28 @@ extension Monitor {
       menu.addItem(withTitle: name, action: nil, keyEquivalent: "").submenu = sub
       return sub
     }
-    func local(_ name: String, _ url: URL?, in parent: NSMenu, directory: Bool = false) {
-      let action: ToolAction? = url.flatMap {
-        guard fm.isReadableFile(atPath: $0.path) else { return nil }
-        let key: URLResourceKey = directory ? .isDirectoryKey : .isRegularFileKey
-        guard (try? $0.resourceValues(forKeys: [key]).allValues[key] as? Bool) == true else {
-          return nil
-        }
-        return directory ? .reveal($0) : .edit($0)
-      }
-      item(name, action, in: parent)
-      parent.items.last?.toolTip = url?.path ?? tr("未找到对应路径", "Path unavailable")
-    }
     let home = Store.home
     let files = group(tr("配置与指令", "Settings and instructions"))
-    let project = folder.map(CodexTools.projectFiles)
-    local(tr("项目 config.toml", "Project config.toml"), project?.config, in: files)
-    local(tr("项目 AGENTS.md", "Project AGENTS.md"), project?.instructions, in: files)
+    local(tr("项目 config.toml", "Project config.toml"), .projectConfig, in: files)
+    local(tr("项目 AGENTS.md", "Project AGENTS.md"), .instructions, in: files)
     files.addItem(.separator())
     local(
-      tr("全局 config.toml", "Global config.toml"), home.appendingPathComponent("config.toml"),
+      tr("全局 config.toml", "Global config.toml"),
+      .file(home.appendingPathComponent("config.toml", isDirectory: false)),
       in: files)
     local(
-      tr("全局 AGENTS.md", "Global AGENTS.md"), home.appendingPathComponent("AGENTS.md"), in: files)
+      tr("全局 AGENTS.md", "Global AGENTS.md"),
+      .file(home.appendingPathComponent("AGENTS.md", isDirectory: false)), in: files)
     let dirs = group(tr("在 Finder 中查看", "Reveal in Finder"))
-    local(tr("当前工作目录", "Working directory"), folder, in: dirs, directory: true)
-    local(tr("Codex 目录", "Codex home"), home, in: dirs, directory: true)
-    local("Codex Skills", home.appendingPathComponent("skills"), in: dirs, directory: true)
+    local(tr("当前工作目录", "Working directory"), .working, in: dirs)
+    local(tr("Codex 目录", "Codex home"), .folder(home), in: dirs)
+    local(
+      "Codex Skills", .folder(home.appendingPathComponent("skills", isDirectory: true)), in: dirs)
     local(
       tr("用户 Skills", "User skills"),
-      fm.homeDirectoryForCurrentUser.appendingPathComponent(".agents/skills"),
-      in: dirs, directory: true)
+      .folder(
+        fm.homeDirectoryForCurrentUser.appendingPathComponent(".agents/skills", isDirectory: true)),
+      in: dirs)
     return menu
   }
 

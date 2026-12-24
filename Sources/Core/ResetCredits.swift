@@ -1,0 +1,153 @@
+import Foundation
+
+struct ResetSummary: Decodable {
+  struct Balance: Decodable {
+    struct Credit: Decodable {
+      let status, resetType, id: String?
+      let expiresAt: Int?
+    }
+    let availableCount: Int
+    let credits: [Credit]?
+  }
+  let accountId: String?
+  let rateLimitResetCredits: Balance?
+}
+
+// A banked reset is separate from the automatic rate-limit window.
+package struct ResetCredits: Equatable {
+  package let count: Int
+  package let earliest: Date?
+  let partial: Bool
+
+  init?(_ result: ResetSummary, owner: Owner, userID: String?, now: Date) {
+    guard Owner(result.accountId, userID) == owner,
+      let summary = result.rateLimitResetCredits, summary.availableCount >= 0
+    else { return nil }
+    let available = summary.availableCount
+    let credits = summary.credits ?? []
+    var seen = Set<String>()
+    var expired = 0
+    var next: Date?
+    for entry in credits
+    where entry.status == "available"
+      && entry.resetType == "codexRateLimits"
+    {
+      guard let id = entry.id, !id.isEmpty,
+        let seconds = entry.expiresAt, seconds > 0, seconds < 253_402_300_800,
+        seen.insert(id).inserted
+      else { continue }
+      let expiry = Date(timeIntervalSince1970: TimeInterval(seconds))
+      if expiry <= now {
+        expired += 1
+        continue
+      }
+      next = min(next ?? expiry, expiry)
+    }
+    // The service may cap the detail list. Never use its length as the balance.
+    count = max(0, available - expired)
+    earliest = count > 0 ? next : nil
+    partial = seen.count < available
+  }
+
+  package var title: String {
+    guard count > 0 else { return tr("手动重置 · 暂无可用次数", "No saved resets") }
+    let text = tr("可手动重置 \(count) 次", "\(count) saved reset\(count == 1 ? "" : "s")")
+    guard let earliest else { return text }
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.dateFormat = tr("M月d日 HH:mm", "MMM d, HH:mm")
+    let stamp = format.string(from: earliest)
+    let prefix =
+      partial
+      ? tr("已知最早", "Earliest known expiry ")
+      : (count > 1 ? tr("最早", "Next expiry ") : tr("", "Expires "))
+    return text + " · " + prefix + stamp + tr(" 到期", "")
+  }
+}
+
+// Confined to a utility queue. Use the desktop client's own authentication and
+// provider handling. Do not read credentials or pass conversation content.
+package enum ResetReader {
+  package static func read(bundle: URL, owner: Owner) -> ResetCredits? {
+    let paths = ["codex-cli/CodexCLI.app/Contents/MacOS/codex", "codex"]
+    guard
+      let executable = paths.map({ bundle.appendingPathComponent("Contents/Resources/" + $0) })
+        .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) })
+    else { return nil }
+    return read(executable: executable, owner: owner)
+  }
+
+  private struct Account: Decodable {
+    struct Info: Decodable { let type: String }
+    let account: Info?
+    let userId: String?
+  }
+  private struct Reply<T: Decodable>: Decodable {
+    let id: Int
+    let result: T?
+  }
+  private struct Ready: Decodable {}
+
+  static func read(executable: URL, owner: Owner) -> ResetCredits? {
+    let task = Process()
+    let input = Pipe()
+    let output = Pipe()
+    task.executableURL = executable
+    task.arguments = ["app-server", "--listen", "stdio://"]
+    task.currentDirectoryURL = URL(fileURLWithPath: "/")
+    task.standardInput = input
+    task.standardOutput = output
+    task.standardError = FileHandle.nullDevice
+    let writer = input.fileHandleForWriting
+    let reader = output.fileHandleForReading
+    _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+    do {
+      try task.run()
+      let deadline = ProcessInfo.processInfo.systemUptime + 12
+      var bytes = [UInt8](repeating: 0, count: 16384)
+      defer {
+        try? writer.close()
+        try? reader.close()
+        if task.isRunning { task.terminate() }
+      }
+      var buffer = Data()
+      var remaining = 512 * 1024
+      func request<T: Decodable>(_ lines: String, id: Int, as: T.Type) throws -> T? {
+        try writer.write(contentsOf: Data((lines + "\n").utf8))
+        while true {
+          if let i = buffer.firstIndex(of: 10) {
+            let line = buffer[..<i]
+            buffer.removeSubrange(...i)
+            guard let row = try? JSONDecoder().decode(Reply<T>.self, from: line),
+              row.id == id
+            else { continue }
+            return row.result
+          }
+          let left = deadline - ProcessInfo.processInfo.systemUptime
+          var fd = pollfd(fd: reader.fileDescriptor, events: Int16(POLLIN), revents: 0)
+          guard left > 0, remaining > 0, poll(&fd, 1, Int32(left * 1000)) > 0 else { return nil }
+          let n = Darwin.read(fd.fd, &bytes, min(16384, remaining))
+          guard n > 0 else { return nil }
+          remaining -= n
+          buffer.append(contentsOf: bytes.prefix(n))
+        }
+      }
+      guard
+        try request(
+          #"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"tokenbar","version":"1"}}}"#,
+          id: 1, as: Ready.self) != nil,
+        let account = try request(
+          """
+          {"method":"initialized","params":{}}
+          {"id":2,"method":"account/read","params":{"refreshToken":false}}
+          """, id: 2, as: Account.self),
+        account.account?.type == "chatgpt",
+        let user = account.userId, owner.matches(user: user),
+        let result = try request(
+          #"{"id":3,"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":false}}"#,
+          id: 3, as: ResetSummary.self)
+      else { return nil }
+      return ResetCredits(result, owner: owner, userID: user, now: Date())
+    } catch { return nil }
+  }
+}

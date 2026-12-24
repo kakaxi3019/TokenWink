@@ -2,8 +2,9 @@ import Foundation
 import SQLite3
 
 // Ephemeral identity for matching quota snapshots. Never printed or persisted.
-struct Owner: Equatable {
+package struct Owner: Equatable {
   private let account, user: String
+  func matches(user: String) -> Bool { self.user == user }
   init?(_ account: String?, _ user: String?) {
     guard let account, let user, !account.isEmpty, !user.isEmpty else { return nil }
     self.account = account
@@ -15,6 +16,7 @@ package struct Record: Equatable {
   package let id: String, url: URL
   package var source: Source = .unknown
   var owner: Owner?
+  package var resetOwner: Owner? { source == .openAI ? owner : nil }
   package var settings: SessionSettings?
 }
 package final class Catalog {
@@ -124,9 +126,11 @@ package final class Catalog {
         model: sqlite3_column_text(q, 3).map { String(cString: $0) },
         effort: sqlite3_column_text(q, 4).map { String(cString: $0) },
         cwd: sqlite3_column_text(q, 5).map { String(cString: $0) })
-      let owner = Owner(
-        sqlite3_column_text(q, 6).map { String(cString: $0) },
-        sqlite3_column_text(q, 7).map { String(cString: $0) })
+      let owner =
+        source == .openAI
+        ? Owner(
+          sqlite3_column_text(q, 6).map { String(cString: $0) },
+          sqlite3_column_text(q, 7).map { String(cString: $0) }) : nil
       list.append(
         Record(id: String(cString: i), url: u, source: source, owner: owner, settings: settings))
     }

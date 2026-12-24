@@ -31,6 +31,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var recent = [Record](), current: Record?, data: Usage?, titles = [String: String]()
   var narrow = CommandLine.arguments.contains("--narrow")
   let store = Store()
+  let resetMenu = ResetMenu()
   var waiting = Waiting.loading
   var overflow = [String]()
   var stripLimit: CGFloat = 850

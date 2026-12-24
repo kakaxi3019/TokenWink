@@ -274,10 +274,14 @@ final class DetailCard: NSView {
     if let q = quota {
       let t = q.timestamp.formatted(date: .omitted, time: .shortened)
       label(
-        (stale ? tr("已过期 · ", "Expired · ") : tr("快照 · ", "As of · ")) + t, edge, 273, 11, muted,
+        (stale ? tr("快照已过期 · ", "Stale · ") : tr("快照 · ", "As of · ")) + t, edge, 273, 11, muted,
         true)
     }
     let windows = [quota?.primary, quota?.secondary].compactMap { $0 }
+    if let history = quota?.history(at: now) {
+      label(tr("上次剩余  ", "Last known  ") + history, 20, 305, 12, muted)
+      return
+    }
     if windows.isEmpty || stale {
       label(tr("等待新的额度记录", "Waiting for a new quota reading"), 20, 305)
       return

@@ -1,6 +1,6 @@
 # Contributing
 
-Use Swift 5.9+ on macOS. Keep all data access local. Do not include raw logs, databases, conversation titles, private paths or credentials in issues, fixtures or screenshots.
+Use Swift 5.9+ on macOS. Keep token accounting local. The only online lookup is the explicitly requested saved-reset check (never menu open, hover or polling) through the bundled Codex CLI. Keep it read-only and match both the account and user. Do not include raw logs, databases, conversation titles, private paths or credentials in issues, fixtures or screenshots.
 
 ## Checks
 

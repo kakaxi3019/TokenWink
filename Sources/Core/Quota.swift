@@ -70,6 +70,13 @@ package struct Quota: Equatable {
     primary = Window(limits["primary"])
     secondary = Window(limits["secondary"])
   }
+  // History only. Never feed stale percentages into alerts or live indicators.
+  package func history(at now: Date) -> String? {
+    guard isStale(at: now), timestamp <= now else { return nil }
+    let parts = [primary, secondary].compactMap { $0 }.filter { $0.reset > now }
+      .map { $0.period + " " + $0.percent(at: now) }
+    return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+  }
   package func isStale(at now: Date) -> Bool {
     now.timeIntervalSince(timestamp) >= 900 || timestamp.timeIntervalSince(now) > 60
   }
@@ -79,6 +86,7 @@ package struct Quota: Equatable {
 // of threads or a mix of windows from different reports.
 package final class QuotaFeed {
   private var owner: Owner?
+  private var latestKnown: Quota?
   private var checked = Date.distantPast
   private var cache = [URL: (Date, Quota?)]()
   package init() {}
@@ -88,11 +96,15 @@ package final class QuotaFeed {
     let active = recent.first { $0.url == current && $0.source == .openAI }
     if owner != active?.owner {
       owner = active?.owner
+      latestKnown = nil
       cache.removeAll()
       checked = .distantPast
     }
-    guard let active, let sample else { return nil }
-    guard let owner, let planID = sample.planID else { return sample }
+    guard let active, let sample, let owner, let planID = sample.planID else {
+      latestKnown = nil
+      return active == nil ? nil : sample
+    }
+    if latestKnown?.planID != planID { latestKnown = nil }
     let eligible = recent.prefix(8).filter {
       $0.source == .openAI && $0.owner == owner && $0.url != active.url
     }
@@ -129,10 +141,15 @@ package final class QuotaFeed {
       }
       cache = next
     }
-    return eligible.compactMap { cache[$0.url]?.1 }.reduce(sample) { best, candidate in
+    let best = eligible.compactMap { cache[$0.url]?.1 }.reduce(sample) { best, candidate in
       candidate.planID == planID && candidate.timestamp > best.timestamp
         && !candidate.isStale(at: now)
         ? candidate : best
     }
+    if let latestKnown, latestKnown.timestamp > best.timestamp, latestKnown.timestamp <= now {
+      return latestKnown
+    }
+    if best.timestamp <= now { latestKnown = best }
+    return best
   }
 }

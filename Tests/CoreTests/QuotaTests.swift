@@ -67,6 +67,24 @@ extension CoreTests {
       feed.latest([active, other], current: active.url, sample: newest, now: now)?.primary?.left, 10
     )
   }
+  func testOfflineSnapshotIsHistoricalOnly() throws {
+    let now = Date()
+    let q = try XCTUnwrap(Quota(snapshot(now, used: 98)))
+    let later = now.addingTimeInterval(901)
+    XCTAssertNil(q.history(at: now))
+    XCTAssertTrue(q.history(at: later)?.contains("2%") == true)
+    XCTAssertFalse(q.history(at: now.addingTimeInterval(5401))!.contains("2%"))
+    XCTAssertNil(q.history(at: now.addingTimeInterval(172801)))
+    XCTAssertNil(q.history(at: now.addingTimeInterval(-100)))
+    XCTAssertNil(Guidance(context: nil, quota: q, source: .openAI, now: later).quota)
+    let feed = QuotaFeed()
+    var active = Record(id: id, url: log, source: .openAI, owner: Owner("a", "u"))
+    let older = Quota(snapshot(now.addingTimeInterval(-60)))
+    XCTAssertEqual(feed.latest([active], current: log, sample: q, now: now), q)
+    XCTAssertEqual(feed.latest([active], current: log, sample: older, now: later), q)
+    active.owner = Owner("b", "u")
+    XCTAssertEqual(feed.latest([active], current: log, sample: older, now: later), older)
+  }
   func testQuotaOnlyUpdateDoesNotChangeTokenUsage() throws {
     let reader = UsageReader()
     try event().write(to: log)

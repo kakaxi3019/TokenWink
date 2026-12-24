@@ -84,9 +84,13 @@ final class UsageMenu: NSView {
     }
     if let q = quota {
       rule()
-      pair(tr("额度快照", "As of"), q.timestamp.formatted(date: .abbreviated, time: .shortened))
+      pair(
+        q.isStale(at: now) ? tr("快照已过期", "Stale snapshot") : tr("额度快照", "As of"),
+        q.timestamp.formatted(date: .abbreviated, time: .shortened))
       let windows = [q.primary, q.secondary].compactMap { $0 }
-      if q.isStale(at: now) || windows.isEmpty {
+      if let history = q.history(at: now) {
+        pair(tr("上次剩余", "Last known"), history)
+      } else if q.isStale(at: now) || windows.isEmpty {
         pair(tr("订阅额度", "Quota"), tr("等待新的额度记录", "Waiting for a new quota reading"))
       } else {
         for w in windows {

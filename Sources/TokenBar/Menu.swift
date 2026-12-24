@@ -17,6 +17,10 @@ extension Monitor: NSMenuDelegate {
         title: current.flatMap { titles[$0.id] } ?? tr("当前会话", "Current chat"), usage: d,
         quota: quota)
       menu.addItem(content)
+    case "advice":
+      _ = tools(
+        advice: Guidance(context: data?.context, quota: quota, source: source, now: Date()),
+        in: menu)
     case "tools": _ = tools(in: menu)
     default: break
     }
@@ -67,10 +71,13 @@ extension Monitor: NSMenuDelegate {
     }
     let advice = Guidance(context: data?.context, quota: quota, source: source, now: Date())
     if let title = advice.title {
-      _ = group(title, tools(advice: advice))
+      deferred(title, "advice")
       menu.addItem(.separator())
     }
     if data != nil { deferred(tr("用量明细", "Usage details"), "usage") }
+    if !preview, let current, source == .openAI {
+      resetMenu.add(to: menu, for: current)
+    }
     let scope = group(tr("统计范围 · ", "Scope · ") + modeName)
     row(scope, tr("会话累计", "Session"), "total", mode == "total")
     row(scope, tr("本轮对话", "Latest turn"), "turn", mode == "turn")
