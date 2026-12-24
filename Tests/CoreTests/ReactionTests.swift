@@ -89,7 +89,7 @@ extension CoreTests {
             of: "model_context_window\":12", with: "model_context_window\":3"
           ).utf8)))
     XCTAssertEqual(
-      Reaction.pick(usage: full, source: .openAI, quota: nil, now: now, visit: 0)?.kind, .context)
+      Reaction.pick(usage: full, source: .openAI, quota: nil, now: now, visit: 0)?.kind, .guidance)
   }
 
   func testTierGreetingsAndLiveStatistics() throws {

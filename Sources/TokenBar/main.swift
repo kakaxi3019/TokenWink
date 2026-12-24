@@ -354,6 +354,11 @@ final class Monitor: NSObject, NSApplicationDelegate {
       menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = child
       return child
     }
+    let advice = Guidance(context: data?.context, quota: quota, source: source, now: Date())
+    if let title = advice.title {
+      _ = group(title, tools(advice: advice))
+      menu.addItem(.separator())
+    }
     let scope = group("统计范围 · " + modeName)
     row(scope, "会话累计", "total", mode == "total")
     row(scope, "本轮提问", "turn", mode == "turn")
@@ -373,6 +378,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         title: current.flatMap { titles[$0.id] } ?? "当前会话", usage: d, quota: quota)
       info.addItem(content)
     }
+    _ = group("Codex 工具箱", tools())
     menu.addItem(.separator())
     row(menu, defaults.bool(forKey: "hidden") ? "显示浮条" : "隐藏浮条", "hide")
     row(menu, "重置位置", "reset")

@@ -7,6 +7,16 @@ let blue = NSColor(srgbRed: 0.55, green: 0.80, blue: 1, alpha: 1)
 let lilac = NSColor(srgbRed: 0.79, green: 0.73, blue: 1, alpha: 1)
 let muted = NSColor(srgbRed: 0.65, green: 0.71, blue: 0.78, alpha: 1)
 
+private let coral = NSColor(srgbRed: 1, green: 0.55, blue: 0.51, alpha: 1)
+private func tintForLevel(_ level: Guidance.Level, normal: NSColor) -> NSColor {
+  switch level {
+  case .normal: return normal
+  case .watch: return NSColor(srgbRed: 1, green: 0.85, blue: 0.49, alpha: 1)
+  case .warning: return gold
+  case .critical: return coral
+  }
+}
+
 extension Monitor {
   var fields: [Metric] {
     let selected = defaults.stringArray(forKey: "fields")?.compactMap(Metric.init(rawValue:)) ?? []
@@ -50,14 +60,24 @@ extension Monitor {
       add(source.badge(quota, at: now), source == .openAI ? gold : lilac)
     }
     if !prefix.isEmpty { add(prefix, muted) }
-    let q = quota?.primary ?? quota?.secondary
-    let valid = quota?.isStale(at: now) == false
+    let advice = Guidance(context: data?.context, quota: quota, source: source, now: now)
+    let valid = source == .openAI && quota?.isStale(at: now) == false
+    let q = advice.quota ?? quota?.primary.flatMap { $0.reset > now ? $0 : nil } ?? quota?.secondary
+    if let low = advice.quota, !metrics.contains(.quota) {
+      add(low.period + "额度 " + low.percent(at: now), low.left <= 5 ? coral : gold)
+    }
     let ctx = data?.context
     for field in metrics {
       var value: String?
       var color = NSColor.white
       switch field {
       case .membership: continue
+      case .model:
+        value = data?.settings?.model ?? current?.settings?.model
+        color = blue
+      case .effort:
+        value = data?.settings?.effort ?? current?.settings?.effort
+        color = lilac
       case .input: value = counts.map { compact($0.input) }
       case .hit:
         value = counts.map { compact($0.cache) }
@@ -86,10 +106,14 @@ extension Monitor {
       case .remaining:
         value = ctx?.display
         let left = ctx?.percent ?? 100
-        color = left <= 10 ? .systemRed : left <= 25 ? gold : lilac
+        color = tintForLevel(Guidance.contextLevel(left), normal: lilac)
       case .quota:
-        value = valid ? q?.percent(at: now) : nil
-        color = mint
+        if let low = advice.quota {
+          value = low.period + " " + low.percent(at: now)
+        } else {
+          value = valid ? q?.percent(at: now) : nil
+        }
+        color = tintForLevel(Guidance.quotaLevel(advice.quota?.left ?? 100), normal: mint)
       case .reset:
         value = valid ? q?.countdown(at: now) : nil
         color = muted
@@ -136,9 +160,15 @@ final class DetailCard: NSView {
       reaction = nil
       return
     }
-    guard !pending else {
+    if pending {
+      let advice = Guidance(context: sample.context, quota: quota, source: source, now: now)
+      if let message = advice.message {
+        reaction = (.guidance, message)
+        return
+      }
       if let kind = reaction?.kind,
-        [.free, .subscription, .tier, .weeklyQuota, .easterEgg, .milestone].contains(kind)
+        [.guidance, .free, .subscription, .tier, .weeklyQuota, .easterEgg, .milestone].contains(
+          kind)
       {
         reaction = nil
       }
@@ -206,6 +236,11 @@ final class DetailCard: NSView {
       let icon: String
       let tint: NSColor
       switch reaction.kind {
+      case .guidance:
+        icon = "exclamationmark.triangle.fill"
+        tint =
+          Guidance(context: sample?.context, quota: quota, source: source, now: now).critical
+          ? coral : gold
       case .weeklyQuota:
         icon = "leaf.fill"
         tint = mint
@@ -233,9 +268,6 @@ final class DetailCard: NSView {
       case .custom:
         icon = "slider.horizontal.3"
         tint = lilac
-      case .context:
-        icon = "bubble.left.and.bubble.right.fill"
-        tint = gold
       case .longReply:
         icon = "pencil.line"
         tint = blue
@@ -314,11 +346,12 @@ final class DetailCard: NSView {
     NSColor.white.withAlphaComponent(0.12).setFill()
     CGRect(x: 20, y: 207, width: edge - 20, height: 1).fill()
     let ctx = sample?.context
+    let contextColor = tintForLevel(Guidance.contextLevel(ctx?.percent ?? 100), normal: lilac)
     label("上下文剩余", 20, 223, 13, .white)
     label(
       ctx.map { compact($0.remaining) + " / " + compact($0.limit) + "   " + $0.display } ?? "—",
-      edge, 223, 12, lilac, true)
-    track(248, ctx?.percent, lilac)
+      edge, 223, 12, contextColor, true)
+    track(248, ctx?.percent, contextColor)
     if source != .openAI {
       label("接入方式", 20, 272, 13, .white)
       label(source == .unknown ? "来源待确认" : "自定义服务", edge, 272, 12, lilac, true)
@@ -339,9 +372,10 @@ final class DetailCard: NSView {
     for (index, w) in windows.enumerated() {
       let y = CGFloat(301 + index * 46)
       let left = w.reset > now ? w.left : nil
-      label(w.period + "   " + w.percent(at: now), 20, y, 12, mint)
+      let quotaColor = tintForLevel(Guidance.quotaLevel(left ?? 100), normal: mint)
+      label(w.period + "   " + w.percent(at: now), 20, y, 12, quotaColor)
       label(w.countdown(at: now) + (left == nil ? "" : "后重置"), edge, y, 12, muted, true)
-      track(y + 21, left, mint)
+      track(y + 21, left, quotaColor)
     }
   }
 }

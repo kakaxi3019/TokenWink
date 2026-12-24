@@ -2,7 +2,7 @@ import Foundation
 
 // Only fixed phrases and local counters reach the card. No prompt or account text.
 package enum Reaction {
-  case subscription, tier, free, local, custom, context, longReply, flow, cache, calls, volume,
+  case guidance, subscription, tier, free, local, custom, longReply, flow, cache, calls, volume,
     session, start, weeklyQuota, milestone, easterEgg
 
   private static let greetings = [
@@ -24,6 +24,8 @@ package enum Reaction {
     usage: Usage, source: Source, quota: Quota?, now: Date, visit: Int,
     keeping previous: Reaction? = nil, milestones: Milestones? = nil
   ) -> (kind: Reaction, text: String)? {
+    let advice = Guidance(context: usage.context, quota: quota, source: source, now: now)
+    if let message = advice.message { return (.guidance, message) }
     var choices = [(Reaction, [String])]()
     let plan = source == .openAI && quota?.isStale(at: now) == false ? quota?.plan : nil
     let welcome = plan.flatMap { greetings[$0] }
@@ -49,9 +51,6 @@ package enum Reaction {
     }
     if usage.total.sum >= 10_000_000 {
       choices.append((.session, ["本会话已达 \(tokenAmount(usage.total.sum)) Token！", "这段对话，越聊越精彩！"]))
-    }
-    if let context = usage.context, context.percent <= 10 {
-      choices.append((.context, ["上下文剩 \(context.display)，做个小结吧", "上下文快满了，记下亮点吧", "上下文快满了，可以先总结"]))
     }
     if usage.turnCalls == 1, let output = usage.turn?.output, output >= 2_000 {
       choices.append((.longReply, ["一次调用，输出 \(output) Token！", "一次调用，写了这么多！", "这次输出，内容真丰富！"]))

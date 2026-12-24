@@ -4,6 +4,7 @@ import SQLite3
 package struct Record: Equatable {
   package let id: String, url: URL
   package var source: Source = .unknown
+  package var settings: SessionSettings?
 }
 package final class Catalog {
   private let home: URL
@@ -66,15 +67,13 @@ package final class Catalog {
       sqlite3_close(db)
     }
     guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
-    let provider =
-      sqlite3_table_column_metadata(db, nil, "threads", "model_provider", nil, nil, nil, nil, nil)
-        == SQLITE_OK ? "model_provider" : "NULL"
-    let model =
-      sqlite3_table_column_metadata(db, nil, "threads", "model", nil, nil, nil, nil, nil)
-        == SQLITE_OK ? "model" : "NULL"
+    let columns = ["model_provider", "model", "reasoning_effort", "cwd"].map { name in
+      sqlite3_table_column_metadata(db, nil, "threads", name, nil, nil, nil, nil, nil) == SQLITE_OK
+        ? name : "NULL"
+    }.joined(separator: ",")
     let sql = """
-      SELECT id,rollout_path,\(provider),\(model) FROM threads WHERE archived=0 AND id=?1
-      UNION ALL SELECT * FROM (SELECT id,rollout_path,\(provider),\(model) FROM threads
+      SELECT id,rollout_path,\(columns) FROM threads WHERE archived=0 AND id=?1
+      UNION ALL SELECT * FROM (SELECT id,rollout_path,\(columns) FROM threads
       WHERE archived=0 AND id<>?1 ORDER BY updated_at DESC LIMIT 12)
       """
     guard sqlite3_prepare_v2(db, sql, -1, &q, nil) == SQLITE_OK,
@@ -95,7 +94,11 @@ package final class Catalog {
       let source = Source(
         provider: sqlite3_column_text(q, 2).map { String(cString: $0) },
         model: sqlite3_column_text(q, 3).map { String(cString: $0) })
-      list.append(Record(id: String(cString: i), url: u, source: source))
+      let settings = SessionSettings(
+        model: sqlite3_column_text(q, 3).map { String(cString: $0) },
+        effort: sqlite3_column_text(q, 4).map { String(cString: $0) },
+        cwd: sqlite3_column_text(q, 5).map { String(cString: $0) })
+      list.append(Record(id: String(cString: i), url: u, source: source, settings: settings))
     }
     if let id, list.contains(where: { $0.id == id }) {
       if id != statsID || now.timeIntervalSince(statsDate) >= 300

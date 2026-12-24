@@ -38,6 +38,7 @@ package struct Usage: Equatable {
   package var turnCalls: Int?
   package var api: APIValue?
   package var source: Source?
+  package var settings: SessionSettings?
   package var quota: Quota?
   package init?(_ line: Data) {
     guard let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
@@ -107,6 +108,7 @@ package final class UsageReader {
       defer { try? file.close() }
       let floor = append ? boundary : 0
       var source: Source?
+      var sessionSettings: SessionSettings?
       let settings = Data("\"thread_settings_applied\"".utf8)
       let meta = Data("\"session_meta\"".utf8)
       var start = false
@@ -145,6 +147,9 @@ package final class UsageReader {
             if p["type"] as? String == "thread_settings_applied",
               let d = p["thread_settings"] as? [String: Any]
             {
+              sessionSettings = SessionSettings(
+                model: d["model"] as? String, effort: d["reasoning_effort"] as? String,
+                cwd: d["cwd"] as? String)
               source = Source(
                 provider: d["model_provider_id"] as? String, model: d["model"] as? String)
             } else if row["type"] as? String == "session_meta" {
@@ -202,6 +207,7 @@ package final class UsageReader {
           calls = priorCalls + transitions + (oldest > prior.sum ? 1 : 0)
         }
       }
+      result?.settings = sessionSettings ?? (append ? value?.settings : nil)
       result?.source = source ?? (append ? value?.source : nil)
       result?.turnCalls = calls
       result?.turn = turn

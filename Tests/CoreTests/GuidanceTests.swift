@@ -1,0 +1,117 @@
+import Foundation
+import XCTest
+
+@testable import Core
+
+extension CoreTests {
+  func testContextLevelsAndRecovery() {
+    for (left, level) in [
+      (31, Guidance.Level.normal), (30, .watch), (15, .warning), (5, .critical), (0, .critical),
+    ] {
+      let context = ContextUsage(used: 100 - left, limit: 100)
+      let advice = Guidance(context: context, quota: nil, source: .unknown, now: Date())
+      XCTAssertEqual(Guidance.contextLevel(context.percent), level)
+      XCTAssertEqual(advice.message != nil, left <= 15)
+      XCTAssertEqual(advice.title != nil, left <= 15)
+      XCTAssertEqual(advice.critical, left <= 5)
+    }
+  }
+
+  func testQuotaAdviceRequiresFreshMatchingSource() throws {
+    let now = Date()
+    let q = try XCTUnwrap(Quota(snapshot(now, used: 90)))
+    for source in [Source.unknown, .external("Other")] {
+      XCTAssertNil(Guidance(context: nil, quota: q, source: source, now: now).message)
+    }
+    XCTAssertNil(
+      Guidance(context: nil, quota: q, source: .openAI, now: now.addingTimeInterval(901)).message)
+    XCTAssertEqual(Guidance(context: nil, quota: q, source: .openAI, now: now).quota?.left, 10)
+    XCTAssertEqual(Guidance.quotaLevel(10.1), .normal)
+    XCTAssertEqual(Guidance.quotaLevel(10), .warning)
+    XCTAssertEqual(Guidance.quotaLevel(5), .critical)
+    let empty = Guidance(
+      context: nil, quota: Quota(snapshot(now, used: 100)), source: .openAI, now: now)
+    XCTAssertTrue(empty.message?.contains("用完") == true)
+  }
+
+  func testLowQuotaOverridesCelebrationUntilReset() throws {
+    let now = Date()
+    let usage = try XCTUnwrap(Usage(event()))
+    let quota = try XCTUnwrap(Quota(snapshot(now, used: 98)))
+    XCTAssertEqual(
+      Reaction.pick(
+        usage: usage, source: .openAI, quota: quota, now: now, visit: 0, keeping: .tier)?.kind,
+      .guidance)
+    XCTAssertNotEqual(
+      Reaction.pick(
+        usage: usage, source: .openAI, quota: quota, now: now.addingTimeInterval(901), visit: 0,
+        keeping: .guidance)?.kind, .guidance)
+  }
+
+  func testMostDepletedActiveWindowWins() throws {
+    let now = Date()
+    var row = snapshot(now, used: 91)
+    var payload = try XCTUnwrap(row["payload"] as? [String: Any])
+    var limits = try XCTUnwrap(payload["rate_limits"] as? [String: Any])
+    limits["secondary"] = [
+      "used_percent": 96, "window_minutes": 10080, "resets_at": now.timeIntervalSince1970 + 120,
+    ]
+    payload["rate_limits"] = limits
+    row["payload"] = payload
+    let q = try XCTUnwrap(Quota(row))
+    let both = Guidance(
+      context: ContextUsage(used: 90, limit: 100), quota: q, source: .openAI, now: now)
+    XCTAssertTrue(both.critical)
+    XCTAssertEqual(both.quota?.left, 4)
+    XCTAssertTrue(both.title?.contains("上下文与额度") == true)
+    XCTAssertEqual(
+      Guidance(context: nil, quota: q, source: .openAI, now: now.addingTimeInterval(121)).quota?
+        .left, 9)
+  }
+
+  func testToolPathsAndNewChatURL() throws {
+    let nested = dir.appendingPathComponent("项目 + & #?")
+    let fm = FileManager.default
+    for folder in [
+      nested, dir.appendingPathComponent(".git"), dir.appendingPathComponent(".codex"),
+    ] {
+      try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    let config = dir.appendingPathComponent(".codex/config.toml")
+    let agents = nested.appendingPathComponent("AGENTS.md")
+    try Data().write(to: config)
+    try Data().write(to: agents)
+    let files = CodexTools.projectFiles(at: nested)
+    XCTAssertEqual(files.config?.path, config.path)
+    XCTAssertEqual(files.instructions?.path, agents.path)
+    let link = try XCTUnwrap(CodexTools.newChat(in: nested))
+    XCTAssertEqual(
+      URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems,
+      [URLQueryItem(name: "path", value: nested.path)])
+    XCTAssertFalse(link.absoluteString.contains("+"))
+    XCTAssertNil(CodexTools.newChat(in: CodexTools.usage))
+  }
+
+  func testSessionSettingsOnAppendAndSwitch() throws {
+    let settings =
+      Data(
+        #"{"payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6.3-astra","reasoning_effort":"medium","cwd":"/tmp"}}}"#
+          .utf8) + Data([10])
+    try (settings + event()).write(to: log)
+    let reader = UsageReader()
+    let first = try XCTUnwrap(reader.read(log)?.settings)
+    XCTAssertEqual(first.model, "GPT-6.3 Astra")
+    XCTAssertEqual(first.effort, "中")
+    let before = reader.bytesRead
+    try append(event(23))
+    XCTAssertEqual(reader.read(log)?.settings, first)
+    XCTAssertEqual(reader.bytesRead - before, event(23).count)
+    let other = dir.appendingPathComponent("other")
+    try event().write(to: other)
+    XCTAssertNil(reader.read(other)?.settings)
+    let invalid = SessionSettings(model: "https://invalid.example", effort: "?", cwd: "relative")
+    XCTAssertNil(invalid.model)
+    XCTAssertNil(invalid.effort)
+    XCTAssertNil(invalid.directory)
+  }
+}
