@@ -67,6 +67,9 @@ extension Monitor {
       case .turn:
         value = data?.turn.map { compact($0.sum) }
         color = blue
+      case .turnCalls:
+        value = data?.turnCalls.map { exact($0) + " 次" }
+        color = blue
       case .context: value = ctx.map { compact($0.used) }
       case .remaining:
         value = ctx?.display

@@ -63,7 +63,14 @@ extension CoreTests {
     XCTAssertEqual(Metric.toggling(.quota, in: [.quota]), [.quota])
     XCTAssertEqual(Metric.toggling(.input, in: [.quota]), [.input, .quota])
     XCTAssertEqual(Metric.toggling(.remaining, in: Metric.compactSet), [.rate, .turn, .quota])
-    XCTAssertEqual(Set(Metric.allCases.map(\.rawValue)).count, 10)
+    XCTAssertEqual(Set(Metric.allCases.map(\.rawValue)).count, 11)
+  }
+
+  func testTurnCallsAreOptionalAndPersistByName() {
+    let enabled = Metric.toggling(.turnCalls, in: Metric.standard)
+    XCTAssertEqual(enabled.map(\.rawValue).compactMap(Metric.init(rawValue:)), enabled)
+    XCTAssertTrue(enabled.contains(.turnCalls))
+    XCTAssertEqual(Metric.toggling(.turnCalls, in: enabled), Metric.standard)
   }
 
   func testSingleWindowWithIntegerTimestamp() throws {

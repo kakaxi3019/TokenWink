@@ -6,7 +6,7 @@ TokenBar is an independent menu bar companion for Codex Desktop. It shows token 
 
 ![Example using synthetic usage data](docs/preview.png)
 
-Hover for 250 ms to see the latest turn, total usage, context and recorded quota windows. The card dismisses on pointer exit and passes clicks through. Left-click to switch between the conversation and the latest turn. Right-click or Control-click and choose 显示字段 to toggle ten metrics, use 精简布局 for a compact preset or 恢复默认字段 to reset.
+Hover for 250 ms to see the latest turn, total usage, context and recorded quota windows. The card dismisses on pointer exit and passes clicks through. Left-click to switch between the conversation and the latest turn. Right-click or Control-click and choose 显示字段 to toggle eleven metrics (本轮调用 always shows the latest turn’s call count), use 精简布局 for a compact preset or 恢复默认字段 to reset.
 
 <img src="docs/details.png" width="382" alt="Hover card with simulated usage and quota windows">
 
