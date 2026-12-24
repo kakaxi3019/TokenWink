@@ -1,6 +1,6 @@
 # TokenBar user guide
 
-[Quick start](README.md) · [中文说明](README.zh-CN.md) · [Contributing](CONTRIBUTING.md) · [About and contact](README.md#behind-tokenbar)
+[Quick start](README.md) · [简体中文](GUIDE.zh-CN.md) · [Contributing](CONTRIBUTING.md) · [Contact](mailto:jupiter3019@163.com)
 
 The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 15 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. The Calls field always counts model calls in the latest turn. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
 
@@ -40,9 +40,18 @@ Right-click → **Codex tools** to copy `/status`, open settings or visit the [u
 
 ## Download and install
 
-[Download the universal DMG](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg) for Apple silicon and Intel Macs running macOS 13+. Open it, move TokenBar.app into Applications and open it with Codex Desktop. The download is ad hoc signed and has no Apple notarization. Review [Apple’s guidance](https://support.apple.com/en-us/102445) if blocked. Right-click → **TokenBar → Start with Codex** to enable automatic startup. **Check for Updates** queries GitHub only when clicked. Quit before replacing the app in the same folder. Disable automatic startup before removing the app. See [other install options](README.md#install).
+[Download the universal DMG](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg) for Apple silicon and Intel Macs running macOS 13+. Open it, move TokenBar.app into Applications and open it with Codex Desktop. The download is ad hoc signed and has no Apple notarization. Review [Apple’s guidance](https://support.apple.com/en-us/102445) if blocked. Right-click → **TokenBar → Start with Codex** to enable automatic startup. **Check for Updates** queries GitHub only when clicked. Quit before replacing the app in the same folder. Disable automatic startup before removing the app. [Verify the DMG checksum](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg.sha256).
 
 Upgrade in place to keep your startup path. A previous download with no saved preferences or launch agent looks like a fresh install. Choose **Layout & fields → Standard** to restore the older seven-field view.
+
+## Homebrew
+
+```bash
+brew tap kakaxi3019/tokenbar https://github.com/kakaxi3019/TokenBar.git
+brew install --cask kakaxi3019/tokenbar/tokenbar
+```
+
+Quit TokenBar before running `brew upgrade --cask kakaxi3019/tokenbar/tokenbar`. To remove it, turn off **Start with Codex**, quit the app and run `brew uninstall --cask kakaxi3019/tokenbar/tokenbar`.
 
 ## Build from source
 
