@@ -6,20 +6,29 @@
 <p align="center">
   <a href="https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg"><strong>下载 Mac 版 ↓</strong></a>　·　<a href="GUIDE.zh-CN.md">使用指南</a>　·　<a href="README.md">English</a>
 </p>
-<p align="center">
-  这个项目全部是用 <strong>GPT-6.3 Astra</strong> 开发的，我本人只是一直在不断通过「蹬模型」的方式迭代项目。<br>
-  <a href="mailto:jupiter3019@163.com">jupiter3019@163.com</a>
-</p>
+
+## 快速安装与使用
+
+1. **[下载 Mac 安装包（DMG）](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg)**　Apple 芯片和 Intel Mac 共用一个安装包。
+2. **安装**　双击打开 DMG，将 **TokenBar.app** 拖到 **应用程序** 文件夹。
+3. **查看用量**　启动 TokenBar，切回 Codex 的本地对话。新对话在首次模型调用完成后显示用量。
+
+应用未经 Apple 公证。如遇系统拦截，请先阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。
 
 <p align="center"><a href="docs/demo.gif"><img src="docs/demo.gif" width="720" alt="TokenBar 跟随会话、切换统计、展开用量明细，并在窗口最大化时移到顶部"></a></p>
 
-## 快速上手
-
-打开 DMG，把 **TokenBar.app** 拖到「应用程序」，与 Codex 一起打开。支持 Apple 芯片和 Intel。应用未经 Apple 公证，如遇拦截请查看 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。
+## 浮条操作
 
 - **单击**切换本轮与累计用量，**悬停**查看调用次数、API 估价、上下文和剩余额度。
-- **右键**锁定对话、切换布局或开启「随 Codex 启动」。窗口下方空间不足时，浮条自动移到顶部。
+- **右键**锁定对话、切换布局或勾选「TokenBar → 随 Codex 启动」。窗口下方空间不足时，浮条自动移到顶部。
 
 本地统计，无遥测，不调用模型。符合条件的会话首次打开菜单时会联网查询免费重置机会。[关闭查询](PRIVACY.md#中文)
 
 [Homebrew 安装](GUIDE.zh-CN.md#安装) · [更新记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [MIT](LICENSE)
+
+---
+
+<p align="center">
+  这个项目全部是用 <strong>GPT-6.3 Astra</strong> 开发的，我本人只是一直在不断通过「蹬模型」的方式迭代项目。<br>
+  <a href="mailto:jupiter3019@163.com">jupiter3019@163.com</a>
+</p>
