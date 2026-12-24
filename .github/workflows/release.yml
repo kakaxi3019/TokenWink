@@ -6,8 +6,8 @@ permissions:
   contents: read
 jobs:
   draft:
-    runs-on: macos-15
-    timeout-minutes: 15
+    runs-on: macos-26-intel
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -20,6 +20,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" .build/packages/*.zip .build/packages/*.sha256 \
+          gh release create "$GITHUB_REF_NAME" .build/packages/TokenBar-macOS-universal.zip{,.sha256} \
             --draft --verify-tag --generate-notes --title "TokenBar $GITHUB_REF_NAME" \
-            --notes "Apple silicon preview. Ad-hoc signed, not notarized. For automatic startup use the source installer in the README."
+            --notes "Universal macOS build for Apple silicon and Intel. Ad-hoc signed, not notarized. For automatic startup use the source installer in the README."
