@@ -1,0 +1,61 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+app="$HOME/Applications/TokenBar.app"
+bundle=io.github.kakaxi3019.TokenBar
+label="$bundle.Watcher"
+agent="$HOME/Library/LaunchAgents/$label.plist"
+domain="gui/$(id -u)"
+case "${1:-}" in
+  install|uninstall) ;;
+  *) echo "Usage: $0 install [--manual] | uninstall" >&2; exit 2 ;;
+esac
+if [[ -L "$app" || ( -e "$app" && "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" 2>/dev/null || true)" != "$bundle" ) ]]; then
+  echo "Refusing to replace an unrelated application at $app" >&2
+  exit 1
+fi
+if [[ -L "$agent" || ( -e "$agent" && "$(plutil -extract Label raw "$agent" 2>/dev/null || true)" != "$label" ) ]]; then
+  echo "Unexpected launch agent at $agent" >&2
+  exit 1
+fi
+if [[ "$1" = install ]]; then
+  [[ "${2:-}" = "" || "${2:-}" = --manual ]] || exit 2
+  scripts/build.sh
+  mkdir -p "$HOME/Applications" "$HOME/Library/LaunchAgents"
+  stage=$(mktemp -d "$HOME/Applications/.tokenbar.XXXXXXXX")
+  ditto .build/TokenBar.app "$stage/TokenBar.app"
+  codesign --verify --strict "$stage/TokenBar.app"
+fi
+if launchctl print "$domain/$label" >/dev/null 2>&1; then
+  launchctl bootout "$domain/$label"
+fi
+if [[ -f "$agent" ]]; then unlink "$agent"; fi
+# Stop only the installed executable owned by this user.
+for pid in $(pgrep -u "$(id -u)" -x TokenBar || true); do
+  if [[ "$(ps -p "$pid" -o comm=)" = "$app/Contents/MacOS/TokenBar" ]]; then kill "$pid"; fi
+done
+if [[ -d "$app" ]]; then
+  backup=$(mktemp -d "${TMPDIR:-/tmp}/TokenBar.XXXXXXXX")
+  mv "$app" "$backup/"
+  echo "Previous build moved to $backup"
+fi
+if [[ "$1" = uninstall ]]; then
+  defaults delete "$bundle" 2>/dev/null || true
+  echo 'TokenBar removed.'
+  exit 0
+fi
+mv "$stage/TokenBar.app" "$app"
+rmdir "$stage"
+if [[ "${2:-}" != --manual ]]; then
+  plutil -create xml1 "$agent"
+  plutil -insert Label -string "$label" "$agent"
+  plutil -insert ProgramArguments -json '[]' "$agent"
+  plutil -insert ProgramArguments.0 -string "$app/Contents/MacOS/Watcher" "$agent"
+  plutil -insert RunAtLoad -bool true "$agent"
+  plutil -insert KeepAlive -bool true "$agent"
+  plutil -insert ProcessType -string Background "$agent"
+  launchctl bootstrap "$domain" "$agent"
+else
+  open -g "$app"
+fi
+echo "Installed $app"
