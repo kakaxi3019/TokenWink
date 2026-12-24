@@ -34,7 +34,7 @@ package final class Catalog {
     if let data = try? Data(contentsOf: index) {
       titleIDs = ids
       indexDate = stamp
-      for row in data.split(separator: 10).reversed() {
+      for row in data.logLines().reversed() {
         if let d = try? JSONSerialization.jsonObject(with: row) as? [String: Any],
           let key = d["id"] as? String, ids.contains(key), titles[key] == nil,
           let name = d["thread_name"] as? String

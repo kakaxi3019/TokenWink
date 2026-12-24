@@ -112,7 +112,7 @@ extension CoreTests {
   func testColdReadSkipsLargeHistoryAndAppendOnlyReadsDelta() throws {
     let reader = UsageReader()
     let history = Data(repeating: 65, count: 8 * 1024 * 1024)
-    try (history + Data([10]) + event()).write(to: log)
+    try (history + Data([10]) + event() + startEvent + event()).write(to: log)
     XCTAssertEqual(reader.read(log)?.total.input, 12)
     XCTAssertEqual(reader.bytesRead, 32768)
     let next = event(33)

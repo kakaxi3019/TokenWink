@@ -2,7 +2,7 @@ import Cocoa
 import Core
 
 let defaults = UserDefaults.standard
-private let preview = CommandLine.arguments.contains("--preview")
+let preview = CommandLine.arguments.contains("--preview")
 // Only one outstanding refresh accesses these cursors, always off the main thread.
 final class Store {
   let catalog = Catalog(
@@ -10,6 +10,7 @@ final class Store {
       ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"))
   let routes = Routes()
   let reader = UsageReader()
+  let feed = QuotaFeed()
 }
 final class Monitor: NSObject, NSApplicationDelegate {
   let panel = NSPanel(
@@ -22,9 +23,23 @@ final class Monitor: NSObject, NSApplicationDelegate {
   let store = Store()
   var busy = false, showing = false
   private var placement: Placement?
-  var last: Bool { defaults.bool(forKey: "last") }
+  var quota: Quota?
+  var hoverTimer: Timer?
+  let card = DetailCard()
+  let details = NSPanel(
+    contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+    defer: false)
+  var lastMinute = -1
   var pin: String? { defaults.string(forKey: "pin") }
   func applicationDidFinishLaunching(_ n: Notification) {
+    details.isOpaque = false
+    details.backgroundColor = .clear
+    details.ignoresMouseEvents = true
+    details.hidesOnDeactivate = false
+    details.level = .floating
+    details.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+    details.contentView = card
+    bar.hover = { [weak self] inside in self?.hover(inside) }
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.level = .floating
@@ -66,6 +81,24 @@ final class Monitor: NSObject, NSApplicationDelegate {
         #"{"payload":{"type":"token_count","info":{"model_context_window":200000,"last_token_usage":{"input_tokens":49000,"output_tokens":1000,"cached_input_tokens":48000,"total_tokens":50000},"total_token_usage":{"input_tokens":2500000,"output_tokens":32500,"cached_input_tokens":2400000}}}}"#
           .utf8)
       data = Usage(fixture)
+      data?.turn = Usage(fixture)?.last
+      let now = Date()
+      quota = Quota([
+        "timestamp": ISO8601DateFormatter().string(from: now),
+        "payload": [
+          "type": "token_count",
+          "rate_limits": [
+            "primary": [
+              "window_minutes": 300, "used_percent": 28,
+              "resets_at": now.timeIntervalSince1970 + 12240,
+            ],
+            "secondary": [
+              "window_minutes": 10080, "used_percent": 45,
+              "resets_at": now.timeIntervalSince1970 + 194400,
+            ],
+          ],
+        ],
+      ])
       update()
       return
     }
@@ -80,7 +113,10 @@ final class Monitor: NSObject, NSApplicationDelegate {
   func position() {
     if showing { return }
     guard !defaults.bool(forKey: "hidden"), let r = target() else {
-      if panel.isVisible { panel.orderOut(nil) }
+      if panel.isVisible {
+        hover(false)
+        panel.orderOut(nil)
+      }
       return
     }
     if NSEvent.pressedMouseButtons != 0 { return }
@@ -104,11 +140,21 @@ final class Monitor: NSObject, NSApplicationDelegate {
         x: defaults.double(forKey: layout.atTop ? "topX" : "x"), y: defaults.double(forKey: yKey))
     }
     let p = layout.origin(offset: offset)
-    if panel.frame.origin != p { panel.setFrameOrigin(p) }
+    // AppKit can round a half-point anchor. Avoid moving an already aligned
+    // panel on every tick, which also cancels pending hover transitions.
+    if abs(panel.frame.minX - p.x) >= 1 || abs(panel.frame.minY - p.y) >= 1 {
+      hover(false)
+      panel.setFrameOrigin(p)
+    }
     if !panel.isVisible {
       panel.orderFrontRegardless()
       refresh()
     }
+    // A resize or Space change can put a stationary pointer on the strip
+    // without delivering a tracking-area enter or exit event.
+    let inside = panel.frame.contains(NSEvent.mouseLocation)
+    if inside && !details.isVisible && hoverTimer?.isValid != true { hover(true) }
+    if !inside && details.isVisible { hover(false) }
   }
   func refresh(force: Bool = false) {
     guard !busy, force || panel.isVisible || preview else { return }
@@ -119,6 +165,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       let chosen = store.catalog.lookup(fixed ?? store.routes.poll())
       let values = chosen.flatMap { store.reader.read($0.url) }
       let list = store.catalog.recent
+      let report = store.feed.latest(list, current: chosen?.url, sample: values?.quota)
       let index = store.catalog.titles
       DispatchQueue.main.async {
         self.busy = false
@@ -127,8 +174,13 @@ final class Monitor: NSObject, NSApplicationDelegate {
           return
         }
         self.recent = list
-        guard self.current != chosen || self.data != values || self.titles != index || preview
+        let minute = Int(Date().timeIntervalSince1970 / 60)
+        guard
+          self.current != chosen || self.data != values || self.titles != index
+            || self.quota != report || self.lastMinute != minute
         else { return }
+        self.lastMinute = minute
+        self.quota = report
         self.current = chosen
         self.data = values
         self.titles = index
@@ -137,75 +189,41 @@ final class Monitor: NSObject, NSApplicationDelegate {
     }
   }
   func update() {
-    let s = NSMutableAttributedString()
-    func add(_ t: String, _ c: NSColor) {
-      s.append(
-        NSAttributedString(
-          string: t,
-          attributes: [
-            .foregroundColor: c,
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-          ]))
-    }
-    if let v = last ? data?.last : data?.total {
-      add((pin == nil ? "" : "◆ ") + (last ? "单次" : "累计") + "   ", .lightGray)
-      let mint = NSColor(srgbRed: 0.42, green: 0.94, blue: 0.75, alpha: 1)
-      add("输入 " + compact(v.input), .white)
-      add("（", .lightGray)
-      add("未命中 " + compact(v.missed), NSColor(srgbRed: 1, green: 0.74, blue: 0.44, alpha: 1))
-      add("  ·  ", .lightGray)
-      add("命中 " + compact(v.cache), mint)
-      add("）", .lightGray)
-      add(narrow ? "\n" : " │   ", .gray)
-      add("输出 " + compact(v.output), NSColor(srgbRed: 0.55, green: 0.80, blue: 1, alpha: 1))
-      add("   │   ", .gray)
-      add("命中率 " + v.rate, mint)
-      add("   │   ", .gray)
-      if let ctx = data?.context {
-        add("上下文 " + compact(ctx.used) + "   ", .white)
-        add(
-          "剩余 " + ctx.display,
-          ctx.percent <= 10
-            ? .systemRed
-            : (ctx.percent <= 25
-              ? .systemOrange : NSColor(srgbRed: 0.79, green: 0.73, blue: 1, alpha: 1)))
-      } else {
-        add("上下文 —   剩余 —", .lightGray)
-      }
-    } else {
-      add("当前页面暂无可用的会话用量", .white)
-    }
-    let width: CGFloat = narrow ? 378 : 742
-    let height: CGFloat = narrow ? 48 : 30
-    if panel.frame.width != width { panel.setContentSize(NSSize(width: width, height: height)) }
-    label.maximumNumberOfLines = 2
+    let s = summary(now: Date())
+    let width = ceil(s.size().width) + 32
+    let h = ceil(s.size().height) + 2
+    let size = NSSize(width: width, height: max(30, h + 12))
+    if size != panel.frame.size { panel.setContentSize(size) }
+    label.maximumNumberOfLines = 0
     label.usesSingleLineMode = false
-    label.lineBreakMode = .byWordWrapping
-    for pt: CGFloat in [11.5, 11, 10.5, 10, 9.5] where s.size().width > width - 18 {
-      s.addAttribute(
-        .font, value: NSFont.monospacedDigitSystemFont(ofSize: pt, weight: .medium),
-        range: NSRange(location: 0, length: s.length))
-    }
-    let h = ceil(s.size().height) + 1
-    label.frame = NSRect(x: 4, y: floor((height - h) / 2), width: width - 8, height: h)
-    let para = NSMutableParagraphStyle()
-    para.alignment = .center
-    s.addAttribute(.paragraphStyle, value: para, range: NSRange(location: 0, length: s.length))
+    label.lineBreakMode = .byClipping
+    label.frame = NSRect(x: 4, y: floor((size.height - h) / 2), width: width - 8, height: h)
     label.attributedStringValue = s
-    if preview && data != nil, let rep = bar.bitmapImageRepForCachingDisplay(in: bar.bounds) {
-      bar.cacheDisplay(in: bar.bounds, to: rep)
-      try? rep.representation(using: .png, properties: [:])?.write(
-        to: URL(fileURLWithPath: narrow ? "narrow.png" : "preview.png"))
+    label.setAccessibilityLabel(s.string)
+    if details.isVisible { drawDetails() }
+    if preview {
+      drawDetails()
+      for (view, file) in [
+        (bar as NSView, narrow ? "narrow.png" : "preview.png"), (card as NSView, "details.png"),
+      ] {
+        if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+          view.cacheDisplay(in: view.bounds, to: rep)
+          try? rep.representation(using: .png, properties: [:])?.write(
+            to: URL(fileURLWithPath: file))
+        }
+      }
       NSApp.terminate(nil)
     }
-    let tip = (current.map { titles[$0.id] ?? $0.id } ?? "暂无会话") + " · 点击查看明细，拖动调整位置"
-    bar.toolTip = tip
-    item.button?.toolTip = tip
+    item.button?.toolTip = (current.map { titles[$0.id] ?? $0.id } ?? "暂无会话") + " · 点击查看明细"
   }
   @objc func openMenu() {
     refresh(force: true)
+    hover(false)
     showing = true
-    defer { showing = false }
+    defer {
+      showing = false
+      position()
+    }
     let m = NSMenu()
     func row(_ text: String, _ key: String = "", _ checked: Bool = false) {
       let i = m.addItem(
@@ -215,6 +233,21 @@ final class Monitor: NSObject, NSApplicationDelegate {
       i.state = checked ? .on : .off
     }
     row(current.map { titles[$0.id] ?? $0.id } ?? "暂无会话")
+    let options = m.addItem(withTitle: "自定义显示字段", action: nil, keyEquivalent: "")
+    options.submenu = fieldMenu()
+    if let q = quota {
+      let now = Date()
+      row("额度快照 · " + q.timestamp.formatted(date: .abbreviated, time: .shortened))
+      if q.isStale(at: now) {
+        row("快照已过期，等待更新")
+      } else {
+        for w in [q.primary, q.secondary].compactMap({ $0 }) {
+          row(
+            w.period + " 剩余 " + w.percent(at: now) + "    "
+              + (w.reset > now ? w.countdown(at: now) + "后重置" : "等待更新"))
+        }
+      }
+    }
     if let d = data {
       if let ctx = d.context {
         m.addItem(.separator())
@@ -222,16 +255,18 @@ final class Monitor: NSObject, NSApplicationDelegate {
         row("已用 " + exact(ctx.used) + " / " + exact(ctx.limit) + "    剩余 " + exact(ctx.remaining))
         row("根据最近一次模型调用的总 Token 数估算")
       }
-      for (name, v) in [("会话累计", d.total), ("最近一次模型调用", d.last)] {
+      for (name, sample) in [("本轮", d.turn), ("会话累计", d.total), ("最近一次模型调用", d.last)] {
+        guard let v = sample else { continue }
         m.addItem(.separator())
-        row(name + "    ·    命中率 " + v.rate)
+        row(name + " " + exact(v.sum) + "    ·    命中率 " + v.rate)
         row("输入 " + exact(v.input) + "    输出 " + exact(v.output))
         row("缓存命中 " + exact(v.cache) + "    未命中 " + exact(v.missed))
       }
     }
     m.addItem(.separator())
-    row("浮条显示会话累计", "total", !last)
-    row("浮条显示最近一次调用", "last", last)
+    row("浮条显示本轮消耗", "turn", mode == "turn")
+    row("浮条显示会话累计", "total", mode == "total")
+    row("浮条显示最近一次调用", "last", mode == "last")
     m.addItem(.separator())
     row("自动跟随当前查看的会话", "auto", pin == nil)
     for r in recent.prefix(6) {
@@ -253,7 +288,12 @@ final class Monitor: NSObject, NSApplicationDelegate {
       defaults.removeObject(forKey: "y")
       defaults.removeObject(forKey: "topX")
       defaults.removeObject(forKey: "topY")
-    case "last", "total": defaults.set(k == "last", forKey: "last")
+    case "turn", "last", "total": defaults.set(k, forKey: "mode")
+    case "standard": defaults.removeObject(forKey: "fields")
+    case "compact": defaults.set(Metric.compactSet.map(\.rawValue), forKey: "fields")
+    case let key where key.hasPrefix("field."):
+      guard let metric = Metric(rawValue: String(key.dropFirst(6))) else { return }
+      defaults.set(Metric.toggling(metric, in: fields).map(\.rawValue), forKey: "fields")
     case "auto": defaults.removeObject(forKey: "pin")
     default: defaults.set(k, forKey: "pin")
     }

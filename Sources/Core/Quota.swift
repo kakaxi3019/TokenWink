@@ -1,0 +1,102 @@
+import Foundation
+
+package struct Quota: Equatable {
+  package struct Window: Equatable {
+    package let left: Double
+    package let minutes: Int
+    package let reset: Date
+    init?(_ raw: Any?) {
+      guard let d = raw as? [String: Any], let used = (d["used_percent"] as? NSNumber)?.doubleValue,
+        used.isFinite, used >= 0, let length = (d["window_minutes"] as? NSNumber)?.doubleValue,
+        let m = Int(exactly: length), m > 0,
+        let time = (d["resets_at"] as? NSNumber)?.doubleValue, time > 0, time < 253_402_300_800
+      else { return nil }
+      left = max(0, 100 - used)
+      minutes = m
+      reset = Date(timeIntervalSince1970: time)
+    }
+    package var period: String {
+      if minutes % 1440 == 0 { return "\(minutes/1440) 天" }
+      if minutes % 60 == 0 { return "\(minutes/60) 小时" }
+      return "\(minutes) 分钟"
+    }
+    package func percent(at now: Date) -> String {
+      guard reset > now else { return "—" }
+      return String(format: left.rounded() == left ? "%.0f%%" : "%.1f%%", left)
+    }
+    package func countdown(at now: Date) -> String {
+      guard reset > now else { return "等待更新" }
+      let n = Int(ceil(reset.timeIntervalSince(now) / 60))
+      if n >= 1440 { return "\(n/1440)天 \(n%1440/60)时" }
+      if n >= 60 { return "\(n/60)时 \(n%60)分" }
+      return "\(n)分"
+    }
+  }
+  package let primary, secondary: Window?
+  package let timestamp: Date
+  package init?(_ row: [String: Any]) {
+    guard let payload = row["payload"] as? [String: Any],
+      payload["type"] as? String == "token_count",
+      let limits = payload["rate_limits"] as? [String: Any],
+      (limits["limit_id"] as? String ?? "codex") == "codex",
+      let raw = row["timestamp"] as? String
+    else { return nil }
+    let f = ISO8601DateFormatter()
+    if raw.contains(".") { f.formatOptions.insert(.withFractionalSeconds) }
+    guard let date = f.date(from: raw) else { return nil }
+    timestamp = date
+    primary = Window(limits["primary"])
+    secondary = Window(limits["secondary"])
+  }
+  package func isStale(at now: Date) -> Bool {
+    now.timeIntervalSince(timestamp) >= 900 || timestamp.timeIntervalSince(now) > 60
+  }
+}
+
+// Quotas belong to the account. Use the newest observed report, never the sum
+// of threads or a mix of windows from different reports.
+package final class QuotaFeed {
+  private var checked = Date.distantPast
+  private var cache = [URL: (Date, Quota?)]()
+  package init() {}
+  package func latest(_ recent: [Record], current: URL?, sample: Quota?, now: Date = Date())
+    -> Quota?
+  {
+    if now.timeIntervalSince(checked) >= 15 {
+      checked = now
+      var next = [URL: (Date, Quota?)]()
+      for record in recent.prefix(8) where record.url != current {
+        let url = record.url
+        guard
+          let date = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+            .contentModificationDate,
+          now.timeIntervalSince(date) < 900
+        else { continue }
+        if let saved = cache[url], saved.0 == date {
+          next[url] = saved
+          continue
+        }
+        guard let file = try? FileHandle(forReadingFrom: url) else { continue }
+        defer { try? file.close() }
+        guard let n = try? file.seekToEnd() else { continue }
+        do { try file.seek(toOffset: n > 65536 ? n - 65536 : 0) } catch { continue }
+        guard let data = try? file.read(upToCount: 65536) else { continue }
+        let key = Data("\"rate_limits\"".utf8)
+        var q: Quota?
+        for line in data.logLines().reversed() where line.range(of: key) != nil {
+          if let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+            let v = Quota(row)
+          {
+            q = v
+            break
+          }
+        }
+        next[url] = (date, q)
+      }
+      cache = next
+    }
+    return (cache.values.compactMap { $0.1 } + [sample].compactMap { $0 }).max {
+      $0.timestamp < $1.timestamp
+    }
+  }
+}

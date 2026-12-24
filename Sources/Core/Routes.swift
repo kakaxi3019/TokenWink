@@ -73,7 +73,7 @@ package final class Routes {
       if part.isEmpty { break }
       offset += UInt64(part.count)
       pending.append(part)
-      var lines = pending.split(separator: 10, omittingEmptySubsequences: false)
+      var lines = pending.logLines()
       pending = Data(lines.removeLast().prefix(8192))
       for l in lines where l.range(of: key) != nil {
         let s = String(decoding: l, as: UTF8.self)

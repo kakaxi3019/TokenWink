@@ -30,6 +30,17 @@ func target() -> NSRect? {
   return nil
 }
 class Strip: NSView {
+  var hover: ((Bool) -> Void)?
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
+    addTrackingArea(
+      NSTrackingArea(
+        rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self,
+        userInfo: nil))
+  }
+  override func mouseEntered(with event: NSEvent) { hover?(true) }
+  override func mouseExited(with event: NSEvent) { hover?(false) }
   var click: (() -> Void)?
   var dropped: (() -> Void)?
   var origin = NSPoint.zero, start = NSPoint.zero
@@ -37,6 +48,7 @@ class Strip: NSView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func mouseDown(with event: NSEvent) {
     guard let window else { return }
+    hover?(false)
     origin = window.frame.origin
     start = NSEvent.mouseLocation
     dragged = false

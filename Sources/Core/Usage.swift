@@ -2,6 +2,13 @@ import Foundation
 
 package struct Counts: Equatable {
   package let input, output, cache: Int
+  package var sum: Int { input + output }
+  func minus(_ other: Counts) -> Counts? {
+    Counts([
+      "input_tokens": input - other.input, "output_tokens": output - other.output,
+      "cached_input_tokens": cache - other.cache,
+    ])
+  }
   package var missed: Int { input - cache }
   package var rate: String {
     input == 0 ? "—" : String(format: "%.1f%%", 100 * Double(cache) / Double(input))
@@ -9,7 +16,7 @@ package struct Counts: Equatable {
   init?(_ raw: Any?) {
     guard let d = raw as? [String: Any], let i = d["input_tokens"] as? Int,
       let o = d["output_tokens"] as? Int, let c = d["cached_input_tokens"] as? Int,
-      i >= 0, o >= 0, c >= 0, c <= i
+      i >= 0, o >= 0, i <= Int.max - o, c >= 0, c <= i
     else { return nil }
     input = i
     output = o
@@ -27,12 +34,15 @@ package struct ContextUsage: Equatable {
 package struct Usage: Equatable {
   package let total, last: Counts
   package let context: ContextUsage?
+  package var turn: Counts?
+  package var quota: Quota?
   package init?(_ line: Data) {
     guard let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
       let p = row["payload"] as? [String: Any], p["type"] as? String == "token_count",
       let info = p["info"] as? [String: Any], let total = Counts(info["total_token_usage"]),
       let last = Counts(info["last_token_usage"])
     else { return nil }
+    quota = Quota(row)
     self.total = total
     self.last = last
     if let limit = info["model_context_window"] as? Int, limit > 0,
@@ -46,10 +56,32 @@ package struct Usage: Equatable {
   }
 }
 
+// Split byte ranges, avoiding Foundation Data's per-byte collection overhead.
+// Preserve the leading fragment for reverse scans and the trailing one for forward scans.
+extension Data {
+  func logLines() -> [Data] {
+    let ends = withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> [Int] in
+      var offsets = [Int]()
+      for i in bytes.indices where bytes[i] == 10 { offsets.append(i) }
+      return offsets
+    }
+    var rows = [Data]()
+    var start = startIndex
+    for end in ends {
+      rows.append(self[start..<(startIndex + end)])
+      start = startIndex + end + 1
+    }
+    rows.append(self[start..<endIndex])
+    return rows
+  }
+}
+
 // A single cursor follows the selected file. Revisit an unterminated last line on append.
 package final class UsageReader {
   private var path: URL?, inode: UInt64 = 0, size: UInt64 = 0, modified: Date?, boundary: UInt64 = 0
   private var value: Usage?
+  private var baseline: Counts?
+  private var hasStart = false
   package private(set) var bytesRead = 0
   private let chunk: Int
   package init(chunk: Int = 32768) { self.chunk = max(1, chunk) }
@@ -65,12 +97,20 @@ package final class UsageReader {
       let file = try FileHandle(forReadingFrom: url)
       defer { try? file.close() }
       let floor = append ? boundary : 0
+      var start = false
+      var before: Counts?
+      var earliest: Data?
+      var quota: Quota?
+      let marker = Data("\"task_started\"".utf8)
       var end = n
       var carry = Data()
       var found: Usage?
       var next: UInt64?
       let key = Data("\"token_count\"".utf8)
-      while end > floor && found == nil {
+      // A cold read seeks back to the last turn boundary. Bound that extra
+      // work for very long tasks or older clients without task markers.
+      while end > floor && before == nil {
+        if !append && found != nil && n - end >= 16 * 1024 * 1024 { break }
         let count = Int(min(end - floor, UInt64(chunk)))
         end -= UInt64(count)
         try file.seek(toOffset: end)
@@ -78,22 +118,56 @@ package final class UsageReader {
         bytesRead += count
         if next == nil, let i = block.lastIndex(of: 10) { next = end + UInt64(i + 1) }
         block.append(carry)
-        var lines = block.split(separator: 10, omittingEmptySubsequences: false)
+        var lines = block.logLines()
         // Cap fragments of huge unrelated tool outputs when crossing blocks.
         if end > floor { carry = Data(lines.removeFirst().prefix(262144)) }
-        for line in lines.reversed() where line.range(of: key) != nil {
-          if let u = Usage(line) {
-            found = u
+        for line in lines.reversed() {
+          if line.range(of: marker) != nil,
+            let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+            let p = row["payload"] as? [String: Any], p["type"] as? String == "task_started"
+          {
+            start = true
+            continue
+          }
+          guard line.range(of: key) != nil else { continue }
+          if quota == nil, let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
+          {
+            quota = Quota(row)
+          }
+          if start {
+            guard let u = Usage(line) else { continue }
+            before = u.total
+            if found == nil { found = u }
             break
           }
+          if found == nil { found = Usage(line) }
+          if found != nil { earliest = line }
         }
       }
+      if !append {
+        baseline = nil
+        hasStart = false
+      }
+      if start {
+        hasStart = true
+        baseline = before ?? (append ? value?.total : nil)
+      }
+      if hasStart && baseline == nil && end == floor && (!append || value == nil),
+        let first = earliest.flatMap({ Usage($0) })
+      {
+        baseline = first.total.minus(first.last)
+      }
+      var result = found ?? (append ? value : nil)
+      let turn = baseline.flatMap { result?.total.minus($0) }
+      let report = quota ?? (append ? value?.quota : nil)
+      result?.turn = turn
+      result?.quota = report
       path = url
       size = n
       inode = id
       modified = date
       boundary = next ?? floor
-      value = found ?? (append ? value : nil)
+      value = result
       return value
     } catch { return nil }
   }

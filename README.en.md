@@ -6,6 +6,10 @@ TokenBar is an independent menu bar companion for Codex Desktop. It shows token 
 
 ![Example using synthetic usage data](docs/preview.png)
 
+Hover for 250 ms to see the latest turn, total usage, context and recorded quota windows. The card dismisses on pointer exit and passes clicks through. Click the strip and choose 自定义显示字段 to toggle ten metrics, use 精简布局 for a compact preset or 恢复默认字段 to reset.
+
+<img src="docs/details.png" width="366" alt="Hover card with simulated usage and quota windows">
+
 ## Build and install
 
 Use macOS 13 or later with Swift 5.9+ and a Codex desktop installation that writes local session logs. Install Apple's developer tools with `xcode-select --install` if needed. No third-party packages or elevated privileges are required.
@@ -24,10 +28,12 @@ Open a local thread and wait for a model call to finish. The bar appears near th
 
 | Label | Meaning |
 | --- | --- |
-| 累计 / 单次 | Conversation total or last model call. One prompt may cause several calls. |
+| 累计 / 本轮 / 单次 | Conversation total, latest task or last model call. One prompt may cause several calls. |
 | 输入 / 未命中 / 命中 | Input includes cache misses and hits. Do not add hits again. |
 | 输出 / 命中率 | Output tokens and cached input divided by all input |
 | 上下文 / 剩余 | Last call's total tokens and estimated percentage left in the model window |
+
+Turn totals use the change in cumulative input and output since task_started. Missing markers or tasks exceeding the 16 MiB cold lookup budget can leave this blank. The quota fields (额度余量 and 额度重置) use the latest local snapshot across recent threads. The strip shows the primary window when present. The card shows both when available. After 15 minutes or a reset, wait for a new sample. Check the timestamp after account switches, as local snapshots may belong to a previous account.
 
 Context figures are estimates and can lag after compaction. Usage does not determine charges or plan limits. The ◆ mark indicates a pinned thread. Choose 自动跟随当前查看的会话 to follow navigation again. Use 显示浮条 to unhide or 重置位置 to reset the position.
 
