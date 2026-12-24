@@ -6,7 +6,7 @@ TokenBar is an independent menu bar companion for Codex Desktop. It shows token 
 
 ![Example using synthetic usage data](docs/preview.png)
 
-Hover for 250 ms to see the latest turn, total usage, context and recorded quota windows. The card dismisses on pointer exit and passes clicks through. Click the strip and choose 自定义显示字段 to toggle ten metrics, use 精简布局 for a compact preset or 恢复默认字段 to reset.
+Hover for 250 ms to see the latest turn, total usage, context and recorded quota windows. The card dismisses on pointer exit and passes clicks through. Left-click to switch between the conversation and the latest turn. Right-click or Control-click and choose 显示字段 to toggle ten metrics, use 精简布局 for a compact preset or 恢复默认字段 to reset.
 
 <img src="docs/details.png" width="366" alt="Hover card with simulated usage and quota windows">
 
@@ -24,7 +24,7 @@ The installer compiles and ad hoc signs the app locally, installs it in `~/Appli
 
 ## Reading the bar
 
-Open a local thread and wait for a model call to finish. The bar appears near the frontmost Codex window. When there is no room below the window, the bar moves to the top to keep the composer clear. Drag to reposition it. Each layout remembers its own position. Click the bar or the gauge in the menu bar to see full counts and controls.
+Open a local thread and wait for a model call to finish. The bar appears near the frontmost Codex window. When there is no room below the window, the bar moves to the top to keep the composer clear. Drag to reposition it. Each layout remembers its own position. Right-click the bar or click the menu bar gauge. Choose 用量明细 for exact counts or 统计范围 for the last model call.
 
 | Label | Meaning |
 | --- | --- |
@@ -35,7 +35,7 @@ Open a local thread and wait for a model call to finish. The bar appears near th
 
 Turn totals use the change in cumulative input and output since task_started. Missing markers or tasks exceeding the 16 MiB cold lookup budget can leave this blank. The quota fields (额度余量 and 额度重置) use the latest local snapshot across recent threads. The strip shows the primary window when present. The card shows both when available. After 15 minutes or a reset, wait for a new sample. Check the timestamp after account switches, as local snapshots may belong to a previous account.
 
-Context figures are estimates and can lag after compaction. Usage does not determine charges or plan limits. The ◆ mark indicates a pinned thread. Choose 自动跟随当前查看的会话 to follow navigation again. Use 显示浮条 to unhide or 重置位置 to reset the position.
+Context figures are estimates and can lag after compaction. Usage does not determine charges or plan limits. The ◆ mark indicates a pinned thread. Choose 会话 → 自动跟随 to follow navigation again. Use 显示浮条 to unhide or 重置位置 to reset the position.
 
 ## Privacy and limitations
 

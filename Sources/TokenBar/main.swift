@@ -60,7 +60,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
     if item.button?.image == nil { item.button?.title = "T" }
     item.button?.target = self
     item.button?.action = #selector(openMenu)
-    bar.click = { [weak self] in self?.openMenu() }
+    bar.click = { [weak self] in self?.toggleScope() }
+    bar.contextMenu = { [weak self] in self?.openMenu() }
     bar.dropped = { [weak self] in
       guard let self, let placement else { return }
       let offset = placement.offset(for: panel.frame)
@@ -214,8 +215,15 @@ final class Monitor: NSObject, NSApplicationDelegate {
       }
       NSApp.terminate(nil)
     }
-    item.button?.toolTip = (current.map { titles[$0.id] ?? $0.id } ?? "暂无会话") + " · 点击查看明细"
+    item.button?.toolTip = (current.map { titles[$0.id] ?? $0.id } ?? "暂无会话") + " · 点击打开菜单"
   }
+  func toggleScope() {
+    hover(false)
+    defaults.set(mode == "total" ? "turn" : "total", forKey: "mode")
+    update()
+    position()
+  }
+
   @objc func openMenu() {
     refresh(force: true)
     hover(false)
@@ -224,59 +232,71 @@ final class Monitor: NSObject, NSApplicationDelegate {
       showing = false
       position()
     }
-    let m = NSMenu()
-    func row(_ text: String, _ key: String = "", _ checked: Bool = false) {
-      let i = m.addItem(
+    makeMenu().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+  }
+
+  func makeMenu() -> NSMenu {
+    let menu = NSMenu()
+    func row(_ parent: NSMenu, _ text: String, _ key: String = "", _ checked: Bool = false) {
+      let item = parent.addItem(
         withTitle: text, action: key.isEmpty ? nil : #selector(select(_:)), keyEquivalent: "")
-      i.target = self
-      i.representedObject = key
-      i.state = checked ? .on : .off
+      item.target = self
+      item.representedObject = key
+      item.state = checked ? .on : .off
     }
-    row(current.map { titles[$0.id] ?? $0.id } ?? "暂无会话")
-    let options = m.addItem(withTitle: "自定义显示字段", action: nil, keyEquivalent: "")
-    options.submenu = fieldMenu()
-    if let q = quota {
-      let now = Date()
-      row("额度快照 · " + q.timestamp.formatted(date: .abbreviated, time: .shortened))
-      if q.isStale(at: now) {
-        row("快照已过期，等待更新")
-      } else {
-        for w in [q.primary, q.secondary].compactMap({ $0 }) {
-          row(
-            w.period + " 剩余 " + w.percent(at: now) + "    "
-              + (w.reset > now ? w.countdown(at: now) + "后重置" : "等待更新"))
+    func group(_ title: String, _ child: NSMenu = NSMenu()) -> NSMenu {
+      menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = child
+      return child
+    }
+    let scope = group("统计范围 · " + modeName)
+    row(scope, "会话累计", "total", mode == "total")
+    row(scope, "本轮提问", "turn", mode == "turn")
+    row(scope, "最近一次调用", "last", mode == "last")
+    _ = group("显示字段", fieldMenu())
+    let sessions = group(pin == nil ? "会话 · 自动跟随" : "会话 · 已锁定")
+    row(sessions, "自动跟随", "auto", pin == nil)
+    if !recent.isEmpty { sessions.addItem(.separator()) }
+    for r in recent.prefix(6) {
+      row(sessions, titles[r.id] ?? String(r.id.suffix(10)), r.id, pin == r.id)
+    }
+    if let d = data {
+      let info = group("用量明细")
+      row(info, current.flatMap { titles[$0.id] } ?? "当前会话")
+      for (name, sample) in [("本轮", d.turn), ("累计", d.total), ("单次", d.last)] {
+        guard let v = sample else { continue }
+        info.addItem(.separator())
+        row(info, name + " " + exact(v.sum) + "    命中率 " + v.rate)
+        row(info, "输入 " + exact(v.input) + "    输出 " + exact(v.output))
+        row(info, "命中 " + exact(v.cache) + "    未命中 " + exact(v.missed))
+      }
+      if let ctx = d.context {
+        info.addItem(.separator())
+        row(
+          info,
+          "上下文 " + exact(ctx.used) + " / " + exact(ctx.limit) + "    剩余 " + exact(ctx.remaining))
+      }
+      if let q = quota {
+        info.addItem(.separator())
+        let now = Date()
+        row(info, "额度快照 · " + q.timestamp.formatted(date: .abbreviated, time: .shortened))
+        if q.isStale(at: now) {
+          row(info, "快照已过期，等待更新")
+        } else {
+          for w in [q.primary, q.secondary].compactMap({ $0 }) {
+            row(
+              info,
+              w.period + " 剩余 " + w.percent(at: now) + "    "
+                + (w.reset > now ? w.countdown(at: now) + "后重置" : "等待更新"))
+          }
         }
       }
     }
-    if let d = data {
-      if let ctx = d.context {
-        m.addItem(.separator())
-        row("上下文估算    ·    剩余 " + ctx.display)
-        row("已用 " + exact(ctx.used) + " / " + exact(ctx.limit) + "    剩余 " + exact(ctx.remaining))
-        row("根据最近一次模型调用的总 Token 数估算")
-      }
-      for (name, sample) in [("本轮", d.turn), ("会话累计", d.total), ("最近一次模型调用", d.last)] {
-        guard let v = sample else { continue }
-        m.addItem(.separator())
-        row(name + " " + exact(v.sum) + "    ·    命中率 " + v.rate)
-        row("输入 " + exact(v.input) + "    输出 " + exact(v.output))
-        row("缓存命中 " + exact(v.cache) + "    未命中 " + exact(v.missed))
-      }
-    }
-    m.addItem(.separator())
-    row("浮条显示本轮消耗", "turn", mode == "turn")
-    row("浮条显示会话累计", "total", mode == "total")
-    row("浮条显示最近一次调用", "last", mode == "last")
-    m.addItem(.separator())
-    row("自动跟随当前查看的会话", "auto", pin == nil)
-    for r in recent.prefix(6) {
-      row("锁定 · " + (titles[r.id] ?? String(r.id.suffix(10))), r.id, pin == r.id)
-    }
-    m.addItem(.separator())
-    row(defaults.bool(forKey: "hidden") ? "显示浮条" : "隐藏浮条", "hide")
-    row("重置位置", "reset")
-    row("退出 TokenBar", "quit")
-    m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    menu.addItem(.separator())
+    row(menu, defaults.bool(forKey: "hidden") ? "显示浮条" : "隐藏浮条", "hide")
+    row(menu, "重置位置", "reset")
+    menu.addItem(.separator())
+    row(menu, "退出 TokenBar", "quit")
+    return menu
   }
   @objc func select(_ i: NSMenuItem) {
     guard let k = i.representedObject as? String else { return }
