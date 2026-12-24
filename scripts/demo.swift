@@ -53,19 +53,37 @@ func shadow(_ radius: CGFloat, _ alpha: CGFloat, _ body: () -> Void) {
   NSGraphicsContext.restoreGraphicsState()
 }
 let titles = [
-  "优化图片加载", "设计周报页面", "添加键盘快捷键", "整理组件文档", "实现深色模式", "检查链接状态", "添加导出功能", "更新示例数据", "调整卡片间距",
+  "优化图片加载", "周报", "添加键盘快捷键", "整理组件文档", "实现深色模式", "检查链接状态", "添加导出功能", "更新示例数据", "调整卡片间距",
   "修复滚动位置", "优化搜索体验",
 ]
-func chat(_ second: Bool) {
+// Coordinates are in Retina pixels. Reflow the window without scaling its controls.
+struct Window {
+  var inset: CGFloat = 0
+  var expanded: CGFloat = 0
+  var x: CGFloat { 112 * inset }
+  var y: CGFloat { 42 * inset }
+  var width: CGFloat { 2688 - 368 * inset }
+  var height: CGFloat { 1484 - 150 * inset + 72 * expanded }
+  var bottomSpace: CGFloat { 1556 - y - height }
+  var barY: CGFloat { bottomSpace < 68 ? y + 12 : y + height + 8 }
+}
+func chat(_ second: Bool, _ window: Window) {
   box(0, 0, 2688, 1556, 0, gray(0.87))
-  shadow(28, 0.27) { box(0, 0, 2688, 1484, 32, gray(0.975)) }
-  box(519, 0, 2169, 1484, 27, gray(0.88))
-  box(520, 0, 2168, 1483, 26, .white)
+  let ctx = NSGraphicsContext.current!.cgContext
+  ctx.saveGState()
+  defer { ctx.restoreGState() }
+  ctx.translateBy(x: window.x, y: -window.y)
+  let h = window.height
+  let w = window.width
+  shadow(28, 0.27) { box(0, 0, w, h, 32, gray(0.975)) }
+  NSBezierPath(roundedRect: rect(0, 0, w, h), xRadius: 32, yRadius: 32).addClip()
+  box(519, 0, w - 519, h, 27, gray(0.88))
+  box(520, 0, w - 520, h - 1, 26, .white)
   tile(0, 0, 541, 266, 0, 0)
   tile(0, 266, 72, 64, 0, 266)
   label("助手", 80, 292, 28, false, gray(0.28))
   box(0, 329, 498, 1, 0, gray(0.91))
-  tile(548, 0, 228, 94, 2460, 0)
+  tile(548, 0, 228, 94, w - 228, 0)
   tile(1090, 12, 17, 169, 501, 384)
   for (i, project) in ["Gallery", "Dashboard", "Desktop", "DesignKit", "Playground"].enumerated() {
     let y = CGFloat(368 + i * 140)
@@ -74,6 +92,7 @@ func chat(_ second: Bool) {
   }
   for (i, title) in titles.enumerated() {
     let y = CGFloat(i < 5 ? 430 + i * 140 : 990 + (i - 4) * 62)
+    if y > h - 92 { break }
     let selected = i == (second ? 1 : 0)
     if selected {
       box(16, y - 30, 466, 60, 21, gray(0.93))
@@ -81,9 +100,9 @@ func chat(_ second: Bool) {
     }
     label(title, 80, y, 28, true, selected ? ink : gray(0.29))
   }
-  box(32, 1420, 36, 36, 18, .systemTeal)
-  label("D", 43, 1438, 18, true, .white)
-  label("Demo", 80, 1438, 28, false, gray(0.52))
+  box(32, h - 64, 36, 36, 18, .systemTeal)
+  label("D", 43, h - 46, 18, true, .white)
+  label("Demo", 80, h - 46, 28, false, gray(0.52))
   for i in 0..<52 {
     let y = CGFloat(229 + i * 20)
     box(
@@ -91,7 +110,11 @@ func chat(_ second: Bool) {
       gray(i < 5 ? 0.98 - CGFloat(i) * 0.03 : i == 51 ? 0.6 : 0.82))
   }
   label(titles[second ? 1 : 0], 550, 46, 26, true)
-  tile(850, 120, 40, 42, 725, 25)
+  tile(850, 120, 40, 42, second ? 612 : 725, 25)
+  ctx.translateBy(x: (w - 2688) / 2, y: 0)
+  ctx.saveGState()
+  rect(780, 89, 1650, h - 325).clip()
+  ctx.translateBy(x: 0, y: 1484 - h)
   label(second ? "周报页面已经接入了示例数据，可以切换最近四周的记录。" : "图片列表现在只加载可视区域附近的内容，首屏可以更快显示。", 869, 123, 28, true)
   label(second ? "这次调整了三个地方" : "主要改动", 869, 197, 29, true)
   let list =
@@ -106,15 +129,17 @@ func chat(_ second: Bool) {
   label(second ? "桌面和窄窗口布局都已检查，图表与表格使用同一组数据。" : "重复访问时会直接复用缓存，原图仍然可以在详情页查看。", 869, 422, 28, true)
   label(second ? "可以在预览里切换日期，查看每周的变化。" : "已补充首次加载、快速滚动和加载失败的测试。", 869, 495)
   let prompt = second ? "再加一个和上周对比的数字。" : "如果图片加载失败呢？"
-  let w = CGFloat(prompt.count * 28 + 64)
-  box(2341 - w, 647, w, 86, 43, gray(0.953))
-  label(prompt, 2373 - w, 690, 28, true)
+  let bubbleWidth = CGFloat(prompt.count * 28 + 64)
+  box(2341 - bubbleWidth, 647, bubbleWidth, 86, 43, gray(0.953))
+  label(prompt, 2373 - bubbleWidth, 690, 28, true)
   label(second ? "用时 30 秒  ›" : "用时 18 秒  ›", 869, 846, 27, false, gray(0.56))
   label(second ? "已在本周访问量旁边加上环比变化。" : "图片加载失败时会显示一个占位框。", 869, 922, 28, true)
   label(second ? "•   上周 1,200 次，本周 1,380 次，显示增长 15%。" : "•   点击占位框即可重新加载，不用刷新整个页面。", 889, 974)
   label(second ? "•   上周没有记录时，显示「暂无对比数据」。" : "•   重试成功后，图片会直接替换占位框。", 889, 1020)
   label(second ? "已验证增长、下降和上周为零的情况，测试全部通过。" : "断网后恢复连接的测试也通过了。", 869, 1080)
   tile(554, 120, 275, 55, 864, 1114)
+  ctx.restoreGState()
+  ctx.translateBy(x: 0, y: 1484 - h)
   shadow(35, 0.07) { box(867, 1254, 1476, 200, 46, gray(0.93)) }
   box(869, 1256, 1472, 196, 44, .white)
   label(second ? "把周报导出为 PDF，保留图表和对比数据。" : "继续完善图片预览。", 893, 1306, 28, false, gray(0.76))
@@ -149,20 +174,21 @@ func layouts(_ highlight: Bool) {
 }
 func menu(_ overlay: Overlay) {
   let showLayouts = overlay == .layouts || overlay == .standard
-  let left: CGFloat = 915
+  let left: CGFloat = 792
   let top: CGFloat = 1025
-  shadow(28, 0.28) { box(left, top, 425, 454, 24, gray(0.968)) }
+  shadow(28, 0.28) { box(left, top, 548, 454, 24, gray(0.968)) }
   let labels = [
-    "用量明细", "统计范围 · 本轮", "布局与字段 · 精简", "会话 · 自动跟随", "Codex 工具箱", "隐藏浮条", "重置位置", "退出 TokenBar",
+    "用量明细", "统计范围 · 本轮", "布局与字段 · 精简", "会话 · 自动跟随 · 1 个对话进行中", "Codex 工具箱", "隐藏浮条", "重置位置",
+    "退出 TokenBar",
   ]
   for (i, text) in labels.enumerated() {
     let y = top + CGFloat(34 + i * 48 + (i >= 4 ? 24 : 0) + (i >= 7 ? 24 : 0))
-    if i == 4 || i == 7 { box(left + 25, y - 37, 375, 2, 0, gray(0.86)) }
+    if i == 4 || i == 7 { box(left + 25, y - 37, 498, 2, 0, gray(0.86)) }
     let active = (i == 0 && overlay == .usage) || (i == 2 && showLayouts)
     let tint: NSColor = active ? .white : ink
-    if active { box(left + 6, y - 24, 413, 48, 12, .systemBlue) }
+    if active { box(left + 6, y - 24, 536, 48, 12, .systemBlue) }
     label(text, left + 26, y, 26, true, tint)
-    if i <= 4 { label("›", left + 385, y - 1, 38, true, tint) }
+    if i <= 4 { label("›", left + 508, y - 1, 38, true, tint) }
   }
   if showLayouts { layouts(overlay == .standard) }
   if overlay == .usage {
@@ -185,6 +211,7 @@ func menu(_ overlay: Overlay) {
   }
 }
 struct Frame {
+  var window = Window()
   var x: CGFloat = 316, y: CGFloat = 440, zoom: CGFloat = 1, hold: Double = 1.35
   var bar = 0, mode: Overlay = .none, click = false
 }
@@ -211,7 +238,7 @@ f.bar = 1
 pause(0.13, true)
 pause(1.55)
 move(805, 1212, 5)
-move(1098, 1518, 6, 1.42)
+move(980, 1518, 6, 1.42)
 pause(0.15)
 f.bar = 2
 pause(0.12, true)
@@ -243,13 +270,33 @@ f.mode = .none
 f.bar = 3
 move(1310, 1390, 5)
 pause(2.0)
-move(814, 1518, 5)
+move(710, 1518, 5)
 f.bar = 4
 pause(0.12, true)
 move(788, 1395, 2)
 pause(0.85)
 move(640, 1150, 4, 1)
-move(316, 440, 5)
+// Show a smaller window, click the green control, then restore the same window.
+func resize(to end: Window, steps: Int) {
+  let start = f.window
+  for i in 1...steps {
+    let t = (1 - cos(CGFloat.pi * CGFloat(i) / CGFloat(steps))) / 2
+    f.window = Window(
+      inset: start.inset + (end.inset - start.inset) * t,
+      expanded: start.expanded + (end.expanded - start.expanded) * t)
+    pause(0.075)
+  }
+}
+resize(to: Window(inset: 1), steps: 3)
+move(250, 86, 6)
+pause(1.15)
+pause(0.14, true)
+resize(to: Window(expanded: 1), steps: 6)
+pause(2.15)
+move(138, 44, 3)
+pause(0.14, true)
+resize(to: Window(inset: 1), steps: 6)
+pause(1.55)
 // Loop back to the initial compact demonstration.
 let dest = CGImageDestinationCreateWithURL(
   output as CFURL, UTType.gif.identifier as CFString, frames.count, nil)!
@@ -269,10 +316,12 @@ for (index, frame) in frames.enumerated() {
     ctx.scaleBy(x: scale, y: scale)
     ctx.translateBy(x: -1344, y: 0)
     ctx.interpolationQuality = .high
-    chat(frame.bar != 0)
+    chat(frame.bar != 0, frame.window)
     let bar = bars[frame.bar]
     let w = CGFloat(bar.representations[0].pixelsWide)
-    shadow(11, 0.25) { bar.draw(in: rect(1344 - w / 2, 1492, w, 60)) }
+    shadow(11, 0.25) {
+      bar.draw(in: rect(frame.window.x + (frame.window.width - w) / 2, frame.window.barY, w, 60))
+    }
     if frame.mode == .card { shadow(27, 0.26) { detail.draw(in: rect(962, 636, 764, 840)) } }
     if frame.mode != .none && frame.mode != .card { menu(frame.mode) }
     let x = frame.x

@@ -3,6 +3,9 @@ import Core
 
 extension Monitor {
   func loadPreview() {
+    if CommandLine.arguments.contains("--demo-running") {
+      runningChats = [URL(fileURLWithPath: "/demo"): Activity.label(1)]
+    }
     let fixture = Data(
       #"{"payload":{"type":"token_count","info":{"model_context_window":200000,"last_token_usage":{"input_tokens":49000,"output_tokens":1000,"cached_input_tokens":48000,"total_tokens":50000},"total_token_usage":{"input_tokens":2500000,"output_tokens":32500,"cached_input_tokens":2400000}}}}"#
         .utf8)
