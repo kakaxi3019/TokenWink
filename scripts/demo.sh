@@ -1,16 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+lang=${1:-zh}
+[[ "$lang" == zh || "$lang" == en ]] || exit 2
 bin="$PWD/.build/TokenBar.app/Contents/MacOS/TokenBar"
 capture() {
-  local dir=".build/demo/zh-$1"
+  local dir=".build/demo/$lang-$1"
   shift
   mkdir -p "$dir"
-  (cd "$dir" && TOKENBAR_LANGUAGE=zh "$bin" --preview --demo-running "$@")
+  (cd "$dir" && TOKENBAR_LANGUAGE="$lang" "$bin" --preview --demo-running "$@")
 }
 capture other --high-usage --compact
 capture total --compact
 capture turn --turn --compact
 capture standard --standard --turn
 capture session --standard
-swift scripts/demo.swift
+swift scripts/demo.swift "$lang"

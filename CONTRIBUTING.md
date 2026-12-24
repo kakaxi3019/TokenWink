@@ -1,6 +1,6 @@
 # Contributing
 
-Use Swift 5.9+ on macOS. Keep token accounting local. The only online lookup is the saved-reset check (once per launch on the first eligible menu open unless disabled, then only by explicit request) through the bundled Codex CLI. Keep it read-only and match both the account and user. Never start a model turn, redeem a reset or change account settings on the user’s behalf. Keep the request list covered by the stdio test. Do not include raw logs, databases, conversation titles, private paths or credentials in issues, fixtures or screenshots.
+Use Swift 5.9+ on macOS. Keep token accounting local. Update checks must stay manual and use only the public GitHub releases API. The only account lookup is the saved-reset check (once per launch on the first eligible menu open unless disabled, then only by explicit request) through the bundled Codex CLI. Keep it read-only and match both the account and user. Never start a model turn, redeem a reset or change account settings on the user’s behalf. Keep the request list covered by the stdio test. Do not include raw logs, databases, conversation titles, private paths or credentials in issues, fixtures or screenshots.
 
 ## Checks
 
@@ -12,7 +12,8 @@ scripts/package.sh
 Run `swift format format -i -r Sources Tests` if your toolchain includes swift-format. To regenerate mock screenshots in a logged-in desktop session:
 
 ```bash
-scripts/demo.sh
+scripts/demo.sh zh
+scripts/demo.sh en
 ```
 
 ## Design
@@ -34,4 +35,4 @@ Run `swift scripts/icon.swift` only when the artwork changes. It uses Xcode’s 
 
 The build strips local symbols from the packaged executables before signing. Retain the matching SwiftPM binaries and dSYMs for debugging.
 
-For a release, update both bundle version fields in `scripts/build.sh` and the changelog, then run `scripts/check.sh` and `scripts/package.sh vX.Y.Z`. An authorized maintainer pushing a matching semantic version tag triggers a **draft** with a universal Apple silicon and Intel ZIP and SHA-256 checksum. The package script rejects mismatched versions, keeps the native app intact and verifies signatures, executable permissions and both architectures after extraction. Keep the asset name stable for the README download links. Verify the extracted app on a separate Mac and review signing, installation and release notes before publishing. The current workflow does not notarize or publish automatically.
+For a release, update both bundle version fields in `scripts/build.sh` and the changelog, then run `scripts/check.sh` and `scripts/package.sh vX.Y.Z`. An authorized maintainer pushing a matching semantic version tag triggers a **draft** with a universal Apple silicon and Intel DMG and ZIP with separate SHA-256 checksums. The package script rejects mismatched versions, keeps the native app intact and verifies signatures, executable permissions and both architectures after extraction. Keep the asset name stable for the README download links. Verify the extracted app on a separate Mac and review signing, installation and release notes before publishing. The current workflow does not notarize or publish automatically.

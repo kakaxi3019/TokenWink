@@ -3,19 +3,24 @@ import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 
+let english = CommandLine.arguments.last == "en"
+let lang = english ? "en" : "zh"
+func tr(_ zh: String, _ en: String) -> String { english ? en : zh }
 let width = 1344
 let height = 778
-let output = URL(fileURLWithPath: "docs/demo.gif")
+let output = URL(fileURLWithPath: tr("docs/demo.gif", "docs/demo.en.gif"))
 let chrome = NSImage(contentsOfFile: "scripts/demo-assets/chrome.png")!
 chrome.size = NSSize(width: 1480, height: 460)
 let bars = ["other", "total", "turn", "standard", "session"].map {
-  NSImage(contentsOfFile: ".build/demo/zh-\($0)/preview.png")!
+  NSImage(contentsOfFile: ".build/demo/\(lang)-\($0)/preview.png")!
 }
-let detail = NSImage(contentsOfFile: ".build/demo/zh-turn/details.png")!
-let snapshot = try URL(fileURLWithPath: ".build/demo/zh-turn/details.png").resourceValues(forKeys: [
-  .contentModificationDateKey
-]).contentModificationDate!
-let usage = NSImage(contentsOfFile: "scripts/demo-assets/usage.png")!
+let detail = NSImage(contentsOfFile: ".build/demo/\(lang)-turn/details.png")!
+let snapshot = try URL(fileURLWithPath: ".build/demo/\(lang)-turn/details.png").resourceValues(
+  forKeys: [
+    .contentModificationDateKey
+  ]).contentModificationDate!
+let usage = NSImage(
+  contentsOfFile: tr("scripts/demo-assets/usage.png", "scripts/demo-assets/usage.en.png"))!
 let ink = NSColor(srgbRed: 0.10, green: 0.11, blue: 0.12, alpha: 1)
 func gray(_ v: CGFloat) -> NSColor { NSColor(srgbRed: v, green: v, blue: v, alpha: 1) }
 // The reference window uses 2688 × 1556 pixels, measured from the top left.
@@ -35,7 +40,10 @@ func label(
   _ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat = 28, _ bold: Bool = false,
   _ color: NSColor = ink
 ) {
-  let font = NSFont(name: bold ? "PingFangSC-Semibold" : "PingFangSC-Regular", size: size)!
+  let font =
+    english
+    ? NSFont.systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+    : NSFont(name: bold ? "PingFangSC-Semibold" : "PingFangSC-Regular", size: size)!
   let string = text as NSString
   let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
   string.draw(
@@ -53,8 +61,11 @@ func shadow(_ radius: CGFloat, _ alpha: CGFloat, _ body: () -> Void) {
   NSGraphicsContext.restoreGraphicsState()
 }
 let titles = [
-  "优化图片加载", "周报", "添加键盘快捷键", "整理组件文档", "实现深色模式", "检查链接状态", "添加导出功能", "更新示例数据", "调整卡片间距",
-  "修复滚动位置", "优化搜索体验",
+  tr("优化图片加载", "Load photos"), tr("周报", "Stats"), tr("添加键盘快捷键", "Add keyboard shortcuts"),
+  tr("整理组件文档", "Document components"), tr("实现深色模式", "Build dark mode"), tr("检查链接状态", "Check links"),
+  tr("添加导出功能", "Add export options"), tr("更新示例数据", "Refresh sample data"),
+  tr("调整卡片间距", "Adjust card spacing"),
+  tr("修复滚动位置", "Fix scroll position"), tr("优化搜索体验", "Improve search"),
 ]
 // Coordinates are in Retina pixels. Reflow the window without scaling its controls.
 struct Window {
@@ -80,8 +91,12 @@ func chat(_ second: Bool, _ window: Window) {
   box(519, 0, w - 519, h, 27, gray(0.88))
   box(520, 0, w - 520, h - 1, 26, .white)
   tile(0, 0, 541, 266, 0, 0)
+  if english {
+    box(74, 204, 110, 54, 0, gray(0.975))
+    label("New chat", 80, 230, 28, false, gray(0.28))
+  }
   tile(0, 266, 72, 64, 0, 266)
-  label("助手", 80, 292, 28, false, gray(0.28))
+  label(tr("助手", "Assistant"), 80, 292, 28, false, gray(0.28))
   box(0, 329, 498, 1, 0, gray(0.91))
   tile(548, 0, 228, 94, w - 228, 0)
   tile(1090, 12, 17, 169, 501, 384)
@@ -110,51 +125,128 @@ func chat(_ second: Bool, _ window: Window) {
       gray(i < 5 ? 0.98 - CGFloat(i) * 0.03 : i == 51 ? 0.6 : 0.82))
   }
   label(titles[second ? 1 : 0], 550, 46, 26, true)
-  tile(850, 120, 40, 42, second ? 612 : 725, 25)
+  tile(850, 120, 40, 42, second ? (english ? 620 : 612) : (english ? 714 : 725), 25)
   ctx.translateBy(x: (w - 2688) / 2, y: 0)
   ctx.saveGState()
   rect(780, 89, 1650, h - 325).clip()
   ctx.translateBy(x: 0, y: 1484 - h)
-  label(second ? "周报页面已经接入了示例数据，可以切换最近四周的记录。" : "图片列表现在只加载可视区域附近的内容，首屏可以更快显示。", 869, 123, 28, true)
-  label(second ? "这次调整了三个地方" : "主要改动", 869, 197, 29, true)
+  label(
+    second
+      ? tr("周报页面已经接入了示例数据，可以切换最近四周的记录。", "The weekly report now shows four weeks of sample data.")
+      : tr(
+        "图片列表现在只加载可视区域附近的内容，首屏可以更快显示。",
+        "The gallery loads images near the viewport first, so the first screen appears sooner."),
+    869, 123, 28, true)
+  label(second ? tr("这次调整了三个地方", "Three changes") : tr("主要改动", "What changed"), 869, 197, 29, true)
   let list =
     second
-    ? ["图表按周展示访问量，鼠标悬停时显示当天的数值。", "列表按日期排序，切换周次后保留当前筛选条件。", "空白日期显示短横线，避免和实际为零的数据混淆。"]
-    : ["缩略图按实际显示尺寸加载，减少传输的数据量。", "为图片预留固定宽高，加载完成后列表不会跳动。", "滚动到下一行之前，提前加载附近的图片。"]
+    ? [
+      tr("图表按周展示访问量，鼠标悬停时显示当天的数值。", "Hover over the weekly chart to see daily visits."),
+      tr("列表按日期排序，切换周次后保留当前筛选条件。", "The list keeps your filters as you switch weeks."),
+      tr(
+        "空白日期显示短横线，避免和实际为零的数据混淆。", "A dash marks missing data so you can tell it apart from zero."),
+    ]
+    : [
+      tr("缩略图按实际显示尺寸加载，减少传输的数据量。", "Thumbnails match their display size to reduce downloads."),
+      tr(
+        "为图片预留固定宽高，加载完成后列表不会跳动。", "Each image has a reserved space to keep the list from jumping."),
+      tr("滚动到下一行之前，提前加载附近的图片。", "The next row loads just before you scroll to it."),
+    ]
   for (i, s) in list.enumerated() {
     let y = CGFloat(269 + 46 * i)
     label("\(i+1).", 891, y, 28, true)
     label(s, 935, y)
   }
-  label(second ? "桌面和窄窗口布局都已检查，图表与表格使用同一组数据。" : "重复访问时会直接复用缓存，原图仍然可以在详情页查看。", 869, 422, 28, true)
-  label(second ? "可以在预览里切换日期，查看每周的变化。" : "已补充首次加载、快速滚动和加载失败的测试。", 869, 495)
-  let prompt = second ? "再加一个和上周对比的数字。" : "如果图片加载失败呢？"
-  let bubbleWidth = CGFloat(prompt.count * 28 + 64)
+  label(
+    second
+      ? tr(
+        "桌面和窄窗口布局都已检查，图表与表格使用同一组数据。",
+        "I checked both layouts. The chart and table use the same data.")
+      : tr(
+        "重复访问时会直接复用缓存，原图仍然可以在详情页查看。",
+        "Repeat visits use cached thumbnails. Open a photo to see the original."), 869, 422, 28,
+    true)
+  label(
+    second
+      ? tr("可以在预览里切换日期，查看每周的变化。", "Try switching weeks in the preview.")
+      : tr(
+        "已补充首次加载、快速滚动和加载失败的测试。", "I added tests for first load, fast scrolling and failed requests."
+      ), 869, 495)
+  let prompt =
+    second
+    ? tr("再加一个和上周对比的数字。", "Can you add a comparison with last week?")
+    : tr("如果图片加载失败呢？", "What if an image fails to load?")
+  let bubbleWidth =
+    english
+    ? (prompt as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 28)]).width + 64
+    : CGFloat(prompt.count * 28 + 64)
   box(2341 - bubbleWidth, 647, bubbleWidth, 86, 43, gray(0.953))
   label(prompt, 2373 - bubbleWidth, 690, 28, true)
-  label(second ? "用时 30 秒  ›" : "用时 18 秒  ›", 869, 846, 27, false, gray(0.56))
-  label(second ? "已在本周访问量旁边加上环比变化。" : "图片加载失败时会显示一个占位框。", 869, 922, 28, true)
-  label(second ? "•   上周 1,200 次，本周 1,380 次，显示增长 15%。" : "•   点击占位框即可重新加载，不用刷新整个页面。", 889, 974)
-  label(second ? "•   上周没有记录时，显示「暂无对比数据」。" : "•   重试成功后，图片会直接替换占位框。", 889, 1020)
-  label(second ? "已验证增长、下降和上周为零的情况，测试全部通过。" : "断网后恢复连接的测试也通过了。", 869, 1080)
+  label(
+    second ? tr("用时 30 秒  ›", "Worked for 30s  ›") : tr("用时 18 秒  ›", "Worked for 18s  ›"), 869,
+    846, 27, false, gray(0.56))
+  label(
+    second
+      ? tr("已在本周访问量旁边加上环比变化。", "The weekly total now includes the change from last week.")
+      : tr("图片加载失败时会显示一个占位框。", "A placeholder now appears if an image fails to load."), 869, 922,
+    28, true)
+  label(
+    second
+      ? tr(
+        "•   上周 1,200 次，本周 1,380 次，显示增长 15%。",
+        "•   Visits rose 15%, from 1,200 last week to 1,380 this week.")
+      : tr(
+        "•   点击占位框即可重新加载，不用刷新整个页面。",
+        "•   Click the placeholder to retry without refreshing the page."), 889, 974)
+  label(
+    second
+      ? tr(
+        "•   上周没有记录时，显示「暂无对比数据」。",
+        "•   If last week has no data, the report says “No comparison available”.")
+      : tr("•   重试成功后，图片会直接替换占位框。", "•   The photo replaces the placeholder as soon as it loads."),
+    889, 1020)
+  label(
+    second
+      ? tr(
+        "已验证增长、下降和上周为零的情况，测试全部通过。", "Tests passed for increases, decreases and a baseline of zero.")
+      : tr("断网后恢复连接的测试也通过了。", "The test for reconnecting after going offline also passed."), 869,
+    1080)
   tile(554, 120, 275, 55, 864, 1114)
   ctx.restoreGState()
   ctx.translateBy(x: 0, y: 1484 - h)
   shadow(35, 0.07) { box(867, 1254, 1476, 200, 46, gray(0.93)) }
   box(869, 1256, 1472, 196, 44, .white)
-  label(second ? "把周报导出为 PDF，保留图表和对比数据。" : "继续完善图片预览。", 893, 1306, 28, false, gray(0.76))
+  label(
+    second
+      ? tr("把周报导出为 PDF，保留图表和对比数据。", "Export the report as a PDF with charts and comparisons.")
+      : tr("继续完善图片预览。", "Keep refining the image preview."), 893, 1306, 28, false, gray(0.76))
   tile(12, 365, 1468, 73, 870, 1372)
+  if english {
+    box(950, 1380, 180, 54, 0, .white)
+    label("Full access", 958, 1408, 26, false, NSColor.systemBrown)
+    box(2134, 1384, 57, 46, 0, .white)
+    label("Med", 2137, 1408, 23, false, gray(0.55))
+  }
 }
 enum Overlay { case none, card, menu, usage, layouts, standard }
 func layouts(_ highlight: Bool) {
   let groups = [
-    ["精简", "标准", "专业"],
-    ["会员 / 接入来源", "模型与推理强度", "仅显示推理强度"],
-    ["输入", "未缓存输入", "缓存命中量", "输出", "命中率", "本轮总用量", "本轮调用", "API 折合"],
-    ["上下文已用量", "上下文剩余比例"],
-    ["额度余量", "额度重置"],
+    [tr("精简", "Compact"), tr("标准", "Standard"), tr("专业", "Pro")],
+    [
+      tr("会员 / 接入来源", "Plan / provider"), tr("模型与推理强度", "Model and effort"),
+      tr("仅显示推理强度", "Effort only"),
+    ],
+    [
+      tr("输入", "Input"), tr("未缓存输入", "Uncached input"), tr("缓存命中量", "Cached input"),
+      tr("输出", "Output"), tr("命中率", "Hit rate"), tr("本轮总用量", "Turn total"), tr("本轮调用", "Calls"),
+      tr("API 折合", "API est."),
+    ],
+    [tr("上下文已用量", "Context used"), tr("上下文剩余比例", "Context remaining")],
+    [tr("额度余量", "Quota"), tr("额度重置", "Reset")],
   ]
-  let checked = ["精简", "输入", "缓存命中量", "输出"]
+  let checked = [
+    tr("精简", "Compact"), tr("输入", "Input"), tr("缓存命中量", "Cached input"), tr("输出", "Output"),
+  ]
   let top: CGFloat = 497
   shadow(28, 0.26) { box(1344, top, 352, 980, 24, gray(0.968)) }
   var y = top + 34
@@ -164,7 +256,7 @@ func layouts(_ highlight: Bool) {
       y += 24
     }
     for title in group {
-      let active = title == "标准" && highlight
+      let active = title == tr("标准", "Standard") && highlight
       if active { box(1350, y - 24, 340, 48, 12, .systemBlue) }
       if checked.contains(title) { label("✓", 1362, y, 25, true) }
       label(title, 1400, y, 26, true, active ? .white : ink)
@@ -175,11 +267,14 @@ func layouts(_ highlight: Bool) {
 func menu(_ overlay: Overlay) {
   let showLayouts = overlay == .layouts || overlay == .standard
   let left: CGFloat = 792
-  let top: CGFloat = 1025
-  shadow(28, 0.28) { box(left, top, 548, 454, 24, gray(0.968)) }
+  let top: CGFloat = 977
+  shadow(28, 0.28) { box(left, top, 548, 500, 24, gray(0.968)) }
   let labels = [
-    "用量明细", "统计范围 · 本轮", "布局与字段 · 精简", "会话 · 自动跟随 · 1 个对话进行中", "Codex 工具箱", "隐藏浮条", "重置位置",
-    "退出 TokenBar",
+    tr("用量明细", "Usage details"), tr("统计范围 · 本轮", "Scope · Turn"),
+    tr("布局与字段 · 精简", "Layout & fields · Compact"),
+    tr("会话 · 自动跟随 · 1 个对话进行中", "Chat · Following · 1 active chat"), tr("Codex 工具箱", "Codex tools"),
+    tr("隐藏浮条", "Hide bar"), tr("重置位置", "Reset position"),
+    "TokenBar · 0.4.0", tr("退出 TokenBar", "Quit TokenBar"),
   ]
   for (i, text) in labels.enumerated() {
     let y = top + CGFloat(34 + i * 48 + (i >= 4 ? 24 : 0) + (i >= 7 ? 24 : 0))
@@ -188,7 +283,7 @@ func menu(_ overlay: Overlay) {
     let tint: NSColor = active ? .white : ink
     if active { box(left + 6, y - 24, 536, 48, 12, .systemBlue) }
     label(text, left + 26, y, 26, true, tint)
-    if i <= 4 { label("›", left + 508, y - 1, 38, true, tint) }
+    if i <= 4 || i == 7 { label("›", left + 508, y - 1, 38, true, tint) }
   }
   if showLayouts { layouts(overlay == .standard) }
   if overlay == .usage {
@@ -197,8 +292,8 @@ func menu(_ overlay: Overlay) {
     usage.draw(in: rect(1344, 1477 - h, 820, h))
     // The native menu fixture and the freshly rendered hover card share a snapshot time.
     let stamp = DateFormatter()
-    stamp.locale = Locale(identifier: "zh_CN")
-    stamp.dateFormat = "yyyy年M月d日 HH:mm"
+    stamp.locale = Locale(identifier: tr("zh_CN", "en_US"))
+    stamp.dateFormat = tr("yyyy年M月d日 HH:mm", "MMM d, yyyy HH:mm")
     let value = stamp.string(from: snapshot) as NSString
     let attrs: [NSAttributedString.Key: Any] = [
       .font: NSFont.monospacedDigitSystemFont(ofSize: 26, weight: .medium), .foregroundColor: ink,
@@ -254,14 +349,14 @@ move(1098, 1515, 3)
 f.mode = .menu
 pause(0.15, true)
 pause(1.4)
-move(1080, 1060, 6)
+move(1080, 1012, 6)
 f.mode = .usage
 pause(2.95)
 f.mode = .menu
-move(1200, 1155, 3)
+move(1200, 1107, 3)
 f.mode = .layouts
 pause(1.45)
-move(1430, 1155, 3)
+move(1430, 1107, 3)
 move(1475, 579, 6)
 f.mode = .standard
 pause(0.7)

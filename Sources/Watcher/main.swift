@@ -2,8 +2,8 @@ import Cocoa
 
 let bundle = "com.openai.codex"
 let center = NSWorkspace.shared.notificationCenter
-let dest = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
-  "Applications/TokenBar.app")
+let dest = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+  .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 func start() {
   if !NSRunningApplication.runningApplications(
     withBundleIdentifier: "io.github.kakaxi3019.TokenBar"

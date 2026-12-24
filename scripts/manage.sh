@@ -20,6 +20,9 @@ if [[ -L "$agent" || ( -e "$agent" && "$(plutil -extract Label raw "$agent" 2>/d
 fi
 if [[ "$1" = install ]]; then
   [[ "${2:-}" = "" || "${2:-}" = --manual ]] || exit 2
+  # Preserve manual startup on upgrades, including a switch made in the app.
+  manual=false
+  if [[ "${2:-}" = --manual || ( -d "$app" && ! -f "$agent" ) ]]; then manual=true; fi
   scripts/build.sh
   mkdir -p "$HOME/Applications" "$HOME/Library/LaunchAgents"
   stage=$(mktemp -d "$HOME/Applications/.tokenbar.XXXXXXXX")
@@ -47,6 +50,13 @@ for pid in $(pgrep -u "$(id -u)" -x TokenBar || true); do
     fi
   fi
 done
+if [[ "$1" = install ]] && ! defaults read "$bundle" fields >/dev/null 2>&1; then
+  if [[ -d "$app" ]]; then
+    defaults write "$bundle" fields -array input miss hit output rate context remaining
+  elif ! defaults read "$bundle" >/dev/null 2>&1; then
+    defaults write "$bundle" fields -array input output hit
+  fi
+fi
 if [[ -d "$app" ]]; then
   backup=$(mktemp -d "${TMPDIR:-/tmp}/TokenBar.XXXXXXXX")
   mv "$app" "$backup/"
@@ -59,7 +69,7 @@ if [[ "$1" = uninstall ]]; then
 fi
 mv "$stage/TokenBar.app" "$app"
 rmdir "$stage"
-if [[ "${2:-}" != --manual ]]; then
+if [[ "$manual" = false ]]; then
   plutil -create xml1 "$agent"
   plutil -insert Label -string "$label" "$agent"
   plutil -insert ProgramArguments -json '[]' "$agent"

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Install from a universal DMG or ZIP. Enable **Start with Codex** from the TokenBar submenu in either build.
+- Start with Input, Output and Cached on fresh installs. Preserve saved layouts and manual startup on upgrades.
+- Check for updates explicitly from the same submenu. No background checks, automatic downloads or installs.
+
 ## 0.3.0
 
 - Download a universal macOS ZIP for Apple silicon and Intel. The app starts manually and requires no development tools.

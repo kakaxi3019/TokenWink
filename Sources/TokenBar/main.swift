@@ -30,6 +30,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var recent = [Record](), current: Record?, data: Usage?, titles = [String: String]()
   var narrow = CommandLine.arguments.contains("--narrow")
   let store = Store()
+  let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+  var changingStartup = false, checkingRelease = false
   let resetMenu = ResetMenu()
   var waiting = Waiting.loading
   var overflow = [String]()
@@ -384,6 +386,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
 
 }
 let app = NSApplication.shared
+if !preview, Bundle.main.bundleIdentifier == Installation.id {
+  Installation.initializeLayout(defaults, domain: Installation.id, legacyAgent: Startup.configured)
+}
 let controller = Monitor()
 app.setActivationPolicy(.accessory)
 app.delegate = controller

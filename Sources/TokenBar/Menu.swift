@@ -124,12 +124,20 @@ extension Monitor: NSMenuDelegate {
       "hide")
     row(menu, tr("重置位置", "Reset position"), "reset")
     menu.addItem(.separator())
+    let settings = group("TokenBar · " + version)
+    settings.autoenablesItems = false
+    row(settings, tr("随 Codex 启动", "Start with Codex"), "startup", Startup.configured)
+    settings.items.last?.isEnabled = !changingStartup
+    row(settings, checkingRelease ? tr("正在检查…", "Checking…") : tr("检查更新…", "Check for Updates…"), "updates")
+    settings.items.last?.isEnabled = !checkingRelease
     row(menu, tr("退出 TokenBar", "Quit TokenBar"), "quit")
     return menu
   }
   @objc func select(_ i: NSMenuItem) {
     guard let k = i.representedObject as? String else { return }
     switch k {
+    case "startup": toggleStartup(enable: i.state != .on); return
+    case "updates": checkRelease(); return
     case "quit": NSApp.terminate(nil)
     case "hide": defaults.set(!defaults.bool(forKey: "hidden"), forKey: "hidden")
     case "reset":
@@ -138,7 +146,7 @@ extension Monitor: NSMenuDelegate {
       defaults.removeObject(forKey: "topX")
       defaults.removeObject(forKey: "topY")
     case "turn", "last", "total": defaults.set(k, forKey: "mode")
-    case "standard": defaults.removeObject(forKey: "fields")
+    case "standard": defaults.set(Metric.standard.map(\.rawValue), forKey: "fields")
     case "pro": defaults.set(Metric.pro.map(\.rawValue), forKey: "fields")
     case "compact": defaults.set(Metric.compactSet.map(\.rawValue), forKey: "fields")
     case let key where key.hasPrefix("field."):

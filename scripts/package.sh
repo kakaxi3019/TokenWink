@@ -43,8 +43,14 @@ for tool in TokenBar Watcher; do
     *) echo "Missing architecture in $tool" >&2; exit 1 ;;
   esac
 done
+dmg=TokenBar-macOS-universal.dmg
+ln -s /Applications "$stage/check/Applications"
+hdiutil create -volname TokenBar -fs HFS+ -format UDZO -srcfolder "$stage/check" "$stage/$dmg"
+hdiutil verify "$stage/$dmg"
 mkdir -p .build/packages
-mv "$stage/$name" .build/packages/
+mv "$stage/$name" "$stage/$dmg" .build/packages/
 cd .build/packages
-shasum -a 256 "$name" > "$name.sha256"
-shasum -a 256 -c "$name.sha256"
+for asset in "$name" "$dmg"; do
+  shasum -a 256 "$asset" > "$asset.sha256"
+  shasum -a 256 -c "$asset.sha256"
+done
