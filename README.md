@@ -2,7 +2,7 @@
 <h1 align="center">TokenBar</h1>
 <p align="center"><strong>A floating token monitor for Codex Desktop on macOS.</strong></p>
 <p align="center">
-  <a href="README.zh-CN.md">简体中文</a> · <a href="#install">Install</a> · <a href="README.en.md">User guide</a> · <a href="CHANGELOG.md">Changelog</a>
+  <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip"><strong>Download for Mac ↓</strong></a> · <a href="#install">Install</a> · <a href="README.en.md">User guide</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 <p align="center">
   <a href="https://github.com/kakaxi3019/TokenBar/actions/workflows/macos.yml"><img src="https://github.com/kakaxi3019/TokenBar/actions/workflows/macos.yml/badge.svg" alt="macOS checks"></a>
@@ -12,11 +12,20 @@
 
 TokenBar follows your active chat. Switch between turn and session totals. Check cache hits, remaining context and estimated API cost without leaving Codex.
 
-![TokenBar switching between session and turn usage, a custom provider and a low-context warning using sample data](docs/demo.gif)
+![Switch chats in Codex, click the floating bar to see turn totals, then hover to expand usage details. Illustrative chat with sample data.](docs/demo.gif)
 
 ## Install
 
-Build from source on **macOS 13+** with **Swift 5.9+** and Codex Desktop. TokenBar needs local session logs. If you need Apple’s command line tools, run `xcode-select --install` first.
+**[Download TokenBar for macOS](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip)** · Apple silicon and Intel · macOS 13+ · [SHA-256](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip.sha256)
+
+Unzip, drag **TokenBar.app** to Applications and open it alongside Codex Desktop. No Swift installation or API key needed. TokenBar reads local session logs. Reopen it after quitting Codex.
+
+The download is ad hoc signed and has no Apple notarization. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before proceeding.
+
+<details>
+<summary>Build from source for automatic startup with Codex</summary>
+
+Requires Swift 5.9+. Run `xcode-select --install` if you need Apple’s command line tools.
 
 ```bash
 git clone https://github.com/kakaxi3019/TokenBar.git
@@ -24,7 +33,9 @@ cd TokenBar
 scripts/manage.sh install
 ```
 
-TokenBar installs in `~/Applications` and starts with Codex. For manual startup, use `scripts/manage.sh install --manual` instead. No sudo or API key required.
+TokenBar installs in `~/Applications` and starts with Codex. For manual startup, use `scripts/manage.sh install --manual` instead. No sudo required.
+
+</details>
 
 **Privacy** · Token counts and estimates work offline. No telemetry or model calls. Once per launch, opening a menu on an identified OpenAI chat checks available resets online through Codex. [Disable this check or review data access](PRIVACY.md#english).
 
@@ -46,7 +57,9 @@ Bring Codex to the front and open a local chat with a completed model call.
 
 ## Update or remove
 
-From the repository directory, run `git pull --ff-only` and repeat your install command. To remove TokenBar, run `scripts/manage.sh uninstall`. Your Codex files stay intact.
+**Downloaded app** · Quit TokenBar and replace it with the latest copy, or move it to the Trash to uninstall.
+
+**Source install** · From the repository directory, run `git pull --ff-only` and repeat your install command. To remove TokenBar, run `scripts/manage.sh uninstall`. Your Codex files stay intact.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased · 0.3.0
+## 0.3.0
+
+- Download a universal macOS ZIP for Apple silicon and Intel. The app starts manually and requires no development tools.
 
 - Check saved resets once per launch on the first eligible menu open. Allow manual retry and opt-out. Show the nearest known expiry and leave redemption to the user. See [Privacy](PRIVACY.md).
 - Show the available reset count and local expiry date. Opening Usage never redeems a reset. Ask for a retry when the balance and expiry details conflict.
@@ -9,7 +11,7 @@
 - Scope quota sharing to matching account, user and plan. Unknown identities use the current chat only.
 - Add English and Simplified Chinese UI, actionable waiting states, a two-line strip with hover overflow, and three layouts.
 - Pause tracking away from Codex, back off during idle periods and yield before deep log searches.
-- Add a native app icon, bilingual guides, macOS checks and a tag-driven draft release workflow.
+- Add a native app icon, bilingual guides, macOS checks and a tag-driven draft release workflow. The demo shows chat tracking, scope switching and hover details.
 
 ## Earlier development builds
 

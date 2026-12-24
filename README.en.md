@@ -38,7 +38,11 @@ Only identified OpenAI chats offer this action. The bundled CLI checks online on
 
 Right-click → **Codex tools** to copy `/status`, open settings or visit the [usage page](https://chatgpt.com/settings/usage) in your browser. If redirected home, open Codex settings and select Usage & billing. Open existing global and project `config.toml` and `AGENTS.md` files in TextEdit or locate working, Codex and Skills directories in Finder. Project paths are resolved up to the Git root or in the working directory outside Git. Missing entries stay disabled. Choose Model and effort under Layout & fields to see both (for example, GPT-6.3 Astra · Persistent), or select Effort only. Pro shows both. In every layout, hover to see the latest available model and effort. TokenBar reads local thread settings and turn records, with the session index as a fallback. Composer changes may appear only once Codex records them.
 
-## Build and install
+## Download and install
+
+[Download the universal ZIP](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip) for Apple silicon and Intel Macs running macOS 13+. Unzip it, move TokenBar.app into Applications and open it with Codex Desktop. The download is ad hoc signed and has no Apple notarization. Review [Apple’s guidance](https://support.apple.com/en-us/102445) if blocked. This version starts manually. Quit the app before replacing it or moving it to the Trash.
+
+## Build from source for automatic startup
 
 Use macOS 13 or later with Swift 5.9+ and a Codex desktop installation that writes local session logs. Install Apple's developer tools with `xcode-select --install` if needed. No third-party packages or elevated privileges are required.
 
@@ -73,4 +77,4 @@ The strip shows the number of running chats. Token totals still apply only to th
 
 Navigation detection relies on undocumented events in `~/Library/Logs/com.openai.codex/`. It can miss focus changes across windows. Reopen a conversation or pin it from the menu if the bar does not follow. Live usage comes from uncompressed session JSONL, a read-only state database and the title index in `~/.codex` or the app process's CODEX_HOME. Remote-only sessions and changed log formats may have no data. This project is unaffiliated with OpenAI.
 
-To update, run `git pull --ff-only` and repeat the installation command. To uninstall, run `scripts/manage.sh uninstall` from this checkout. This removes the user agent and preferences and moves the installed app to temporary storage. Your Codex files and source checkout are preserved.
+To update a source installation, run `git pull --ff-only` and repeat the installation command. To uninstall, run `scripts/manage.sh uninstall` from this checkout. This removes the user agent and preferences and moves the installed app to temporary storage. Your Codex files and source checkout are preserved.
