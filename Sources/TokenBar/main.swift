@@ -120,12 +120,16 @@ final class Monitor: NSObject, NSApplicationDelegate {
           ? APIValue() : APIValue(session: highUsage ? 306 : 3.06, turn: 0.7558, last: 0.0672)
       }
       let now = Date()
+      if CommandLine.arguments.contains("--pro-500") { card.visit = 1 }
+      let previewPlan =
+        CommandLine.arguments.contains("--free")
+        ? "free" : (CommandLine.arguments.contains("--pro-500") ? "promax" : "prolite")
       quota = Quota([
         "timestamp": ISO8601DateFormatter().string(from: now),
         "payload": [
           "type": "token_count",
           "rate_limits": [
-            "plan_type": CommandLine.arguments.contains("--free") ? "free" : "prolite",
+            "plan_type": previewPlan,
             "primary": [
               "window_minutes": 300, "used_percent": 28,
               "resets_at": now.timeIntervalSince1970 + 12240,

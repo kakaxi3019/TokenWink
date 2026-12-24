@@ -13,13 +13,15 @@ extension CoreTests {
     ])
     u.turnCalls = 13
     u.api = APIValue(session: 306)
-    let picks = (0..<6).compactMap {
+    let picks = (0..<5).compactMap {
       Reaction.pick(usage: u, source: .openAI, quota: quota, now: now, visit: $0)
     }
-    XCTAssertEqual(picks.first?.text, "这波赚麻了！")
+    XCTAssertEqual(picks.first?.text, "这波灵感，赚麻了！")
     XCTAssertEqual(
-      picks.map(\.kind), [.subscription, .cache, .subscription, .calls, .subscription, .volume])
-    XCTAssertEqual(Set(picks.map(\.text)).count, 6)
+      picks.map(\.kind), [.subscription, .cache, .tier, .calls, .volume])
+    XCTAssertEqual(Set(picks.map(\.text)).count, 5)
+    XCTAssertTrue(picks[1].text.contains("99.5%"))
+    XCTAssertTrue(picks[3].text.contains("13 次"))
     XCTAssertEqual(
       Reaction.pick(usage: u, source: .openAI, quota: quota, now: now, visit: 0)?.text,
       picks.first?.text)
@@ -40,12 +42,12 @@ extension CoreTests {
     XCTAssertEqual(kind(.openAI, Quota(snapshot(now, plan: "free"))), .free)
     XCTAssertNil(kind(.openAI, Quota(snapshot(now.addingTimeInterval(-901)))))
     u.api = APIValue(session: 99, turn: 9)
-    XCTAssertNil(kind(.openAI, paid))
+    XCTAssertEqual(kind(.openAI, paid), .tier)
     u.api = APIValue(turn: 10)
     XCTAssertEqual(kind(.openAI, paid), .subscription)
     u.api = nil
     u.turnCalls = 1
-    XCTAssertEqual(kind(.openAI, paid), .start)
+    XCTAssertEqual(kind(.openAI, paid), .tier)
     u.turnCalls = 10
     XCTAssertEqual(kind(.external("DeepSeek"), nil), .calls)
   }
@@ -88,5 +90,25 @@ extension CoreTests {
           ).utf8)))
     XCTAssertEqual(
       Reaction.pick(usage: full, source: .openAI, quota: nil, now: now, visit: 0)?.kind, .context)
+  }
+
+  func testTierGreetingsAndLiveStatistics() throws {
+    let now = Date()
+    var u = try XCTUnwrap(Usage(event()))
+    let greetings = ["go", "plus", "prolite", "pro", "promax"].compactMap { code in
+      Reaction.pick(
+        usage: u, source: .openAI, quota: Quota(snapshot(now, plan: code)), now: now, visit: 0)?
+        .text
+    }
+    XCTAssertEqual(Set(greetings).count, 5)
+    u.turnCalls = 17
+    let paid = Quota(snapshot(now, plan: "promax"))
+    let live = Reaction.pick(
+      usage: u, source: .openAI, quota: paid, now: now, visit: 0, keeping: .calls)
+    XCTAssertTrue(live?.text.contains("17 次") == true)
+    let expired = Reaction.pick(
+      usage: u, source: .openAI, quota: paid, now: now.addingTimeInterval(901), visit: 0,
+      keeping: .tier)
+    XCTAssertEqual(expired?.kind, .calls)
   }
 }

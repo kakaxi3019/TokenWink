@@ -1,77 +1,70 @@
 import Foundation
 
-// Lighthearted milestones for the current conversation, never a billing calculation.
-package enum Reaction: CaseIterable {
-  case subscription, free, local, custom, context, longReply, flow, cache, calls, volume, start
+// Only fixed phrases and local counters reach the card. No prompt or account text.
+package enum Reaction {
+  case subscription, tier, free, local, custom, context, longReply, flow, cache, calls, volume,
+    session, start
 
-  var lines: [String] {
-    switch self {
-    case .subscription:
-      return ["这波赚麻了！", "这订阅，真香！", "这波，会员上大分！", "开会员的我真有远见"]
-    case .free:
-      return ["免费档，高手局！", "月费为零，脑洞无价", "这波，钱包也点赞！", "省钱这块，你是专业的", "免费版也能玩出花"]
-    case .local:
-      return ["显卡，轮到你上场了！", "今天的主角是这台电脑", "算力小灶，开张！"]
-    case .custom:
-      return ["模型任选，你来掌舵", "这套装备，有点东西", "自选外援已就位！"]
-    case .context:
-      return ["这聊天框快装不下了", "上下文快满啦，记得收尾", "脑洞太大，窗口太小"]
-    case .longReply:
-      return ["一开口就是长篇！", "这笔一落，洋洋洒洒", "这一轮，键盘放假"]
-    case .flow:
-      return ["渐入佳境！", "搭档上线，配合默契", "这节奏，稳了！"]
-    case .cache:
-      return ["缓存 MVP，实至名归", "这把缓存带飞了！", "缓存：这题我会！"]
-    case .calls:
-      return ["你一句话，模型跑断腿", "这套连招，漂亮！", "一个提问，一支施工队"]
-    case .volume:
-      return ["百万 Token，大场面！", "这一轮，信息量爆表！", "这段对话能出书了"]
-    case .start:
-      return ["好戏开场！", "开工，灵感上线！", "主角就位，开干！"]
-    }
-  }
+  private static let greetings = [
+    "Go": ["灵感就位，轻快出发", "带上好奇心，出发！"],
+    "Plus": ["创意加号，今天也闪亮", "好点子，再加一点光"],
+    "Pro 100": ["灵感领航员，欢迎回来", "今天的主场，交给你", "为你的好点子加冕"],
+    "Pro 200": ["星光领航员，欢迎回来", "灵感双翼，准备起飞", "愿每个构想都有回响"],
+    "Pro 500": ["星河领航员，欢迎回来", "星辰就位，等你落笔", "为你的想象力铺开星河"],
+  ]
 
-  package static func pick(usage: Usage, source: Source, quota: Quota?, now: Date, visit: Int)
-    -> (kind: Reaction, text: String)?
-  {
-    var choices = [Reaction]()
-    if source == .openAI, let quota, !quota.isStale(at: now),
-      let plan = quota.plan, ["Go", "Plus", "Pro 100", "Pro 200", "Pro 500"].contains(plan),
-      let api = usage.api, (api.session ?? 0) >= 100 || (api.turn ?? 0) >= 10
-    {
-      choices.append(.subscription)
+  package static func pick(
+    usage: Usage, source: Source, quota: Quota?, now: Date, visit: Int,
+    keeping previous: Reaction? = nil
+  ) -> (kind: Reaction, text: String)? {
+    var choices = [(Reaction, [String])]()
+    let plan = source == .openAI && quota?.isStale(at: now) == false ? quota?.plan : nil
+    let welcome = plan.flatMap { greetings[$0] }
+    if welcome != nil, let api = usage.api, (api.session ?? 0) >= 100 || (api.turn ?? 0) >= 10 {
+      choices.append((.subscription, ["这波灵感，赚麻了！", "灵感满格，创意尽兴！", "这场创作，酣畅淋漓！"]))
     }
-    if source == .openAI, let quota, !quota.isStale(at: now), quota.plan == "Free" {
-      choices.append(.free)
+    if plan == "Free" {
+      choices.append((.free, ["灵感无价，尽情发挥！", "好奇心，自带无限可能", "一个点子，万种可能", "今天也有灵感相伴", "小小开场，大大想象"]))
     }
-    if let context = usage.context, context.percent <= 10 { choices.append(.context) }
-    if usage.turnCalls == 1, (usage.turn?.output ?? 0) >= 2_000 { choices.append(.longReply) }
     if let turn = usage.turn, turn.input >= 10_000, Double(turn.cache) / Double(turn.input) >= 0.95
     {
-      choices.append(.cache)
+      choices.append((.cache, ["\(turn.rate) 命中，默契拉满！", "缓存接力，灵感继续", "命中率 \(turn.rate)，好配合！"]))
     }
-    if (usage.turnCalls ?? 0) >= 10 { choices.append(.calls) }
-    if (usage.turn?.sum ?? 0) >= 1_000_000 { choices.append(.volume) }
+    if let welcome { choices.append((.tier, welcome)) }
+    if let calls = usage.turnCalls, calls >= 10 {
+      choices.append((.calls, ["\(calls) 次调用，一气呵成！", "\(calls) 次接力，灵感不停", "这套连招，漂亮！"]))
+    }
+    if let turn = usage.turn, turn.sum >= 1_000_000 {
+      choices.append(
+        (.volume, ["本轮 \(turn.sum / 1_000_000)M+，精彩！", "百万 Token，大场面！", "这一轮，灵感如泉涌"]))
+    }
+    if usage.total.sum >= 10_000_000 {
+      let millions = usage.total.sum / 1_000_000
+      choices.append((.session, ["累计 \(millions)M+，一路生花", "长篇对话，精彩还在继续"]))
+    }
+    if let context = usage.context, context.percent <= 10 {
+      choices.append((.context, ["上下文余 \(context.display)，留个小结吧", "聊了这么多，值得收藏", "给这段灵感留个书签"]))
+    }
+    if usage.turnCalls == 1, let output = usage.turn?.output, output >= 2_000 {
+      choices.append((.longReply, ["一气呵成，输出 \(output) Token", "一开篇就洋洋洒洒", "灵感落笔，长卷展开"]))
+    }
     if case .external(let provider) = source, usage.turnCalls != nil {
-      choices.append(["Ollama", "LM Studio"].contains(provider) ? .local : .custom)
+      if ["Ollama", "LM Studio"].contains(provider) {
+        choices.append((.local, ["专属工作台，灵感就位", "你的创意小天地", "小小工作台，大大想象"]))
+      } else {
+        choices.append((.custom, ["模型任选，你来掌舵", "专属搭档，默契开场", "创作搭档已就位！"]))
+      }
     }
     if choices.isEmpty {
       guard let calls = usage.turnCalls, calls > 0 else { return nil }
-      choices.append(calls <= 3 ? .start : .flow)
+      if calls <= 3 {
+        choices.append((.start, ["好戏开场！", "灵感上线，欢迎回来", "主角就位，故事开始"]))
+      } else {
+        choices.append((.flow, ["渐入佳境！", "\(calls) 次调用，节奏正好", "创作正当时"]))
+      }
     }
-    // Alternate plan-specific quips with other milestones on repeat visits.
     let index = max(0, visit)
-    let kind: Reaction
-    let variant: Int
-    if (choices.first == .subscription || choices.first == .free) && choices.count > 1 {
-      let otherCount = choices.count - 1
-      kind = index.isMultiple(of: 2) ? choices[0] : choices[1 + (index / 2) % otherCount]
-      variant = index.isMultiple(of: 2) ? index / 2 : index / 2 / otherCount
-    } else {
-      kind = choices[index % choices.count]
-      variant = index / choices.count
-    }
-    let lines = kind.lines
-    return (kind, lines[variant % lines.count])
+    let (kind, lines) = choices.first { $0.0 == previous } ?? choices[index % choices.count]
+    return (kind, lines[(index / choices.count) % lines.count])
   }
 }
