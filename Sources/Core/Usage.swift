@@ -131,6 +131,7 @@ package final class UsageReader {
       var source: Source?
       var sessionSettings: SessionSettings?
       let settings = Data("\"thread_settings_applied\"".utf8)
+      let contextKey = Data(#""turn_context""#.utf8)
       let meta = Data("\"session_meta\"".utf8)
       var start = false
       var activity: Bool?
@@ -174,6 +175,16 @@ package final class UsageReader {
         // Cap fragments of huge unrelated tool outputs when crossing blocks.
         if end > floor { carry = Data(lines.removeFirst().prefix(262144)) }
         for line in lines.reversed() {
+          // A turn can record its actual model without a thread settings event.
+          if sessionSettings == nil, line.range(of: contextKey) != nil,
+            let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+            row["type"] as? String == "turn_context",
+            let p = row["payload"] as? [String: Any], let model = p["model"] as? String
+          {
+            sessionSettings = SessionSettings(
+              model: model, effort: p["effort"] as? String,
+              cwd: p["cwd"] as? String)
+          }
           if source == nil, line.range(of: settings) != nil || line.range(of: meta) != nil,
             let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
             let p = row["payload"] as? [String: Any]
@@ -181,9 +192,11 @@ package final class UsageReader {
             if p["type"] as? String == "thread_settings_applied",
               let d = p["thread_settings"] as? [String: Any]
             {
-              sessionSettings = SessionSettings(
-                model: d["model"] as? String, effort: d["reasoning_effort"] as? String,
-                cwd: d["cwd"] as? String)
+              sessionSettings =
+                sessionSettings
+                ?? SessionSettings(
+                  model: d["model"] as? String, effort: d["reasoning_effort"] as? String,
+                  cwd: d["cwd"] as? String)
               source = Source(
                 provider: d["model_provider_id"] as? String, model: d["model"] as? String)
             } else if row["type"] as? String == "session_meta" {

@@ -15,7 +15,7 @@ package enum Metric: String, CaseIterable {
     if stored == [.turn, .rate, .remaining, .quota] || Set(stored) == Set(compactSet) {
       return compactSet
     }
-    return stored
+    return stored.contains(.model) ? stored.filter { $0 != .effort } : stored
   }
   package enum Layout: String {
     case compact, standard, pro, custom
@@ -65,6 +65,8 @@ package enum Metric: String, CaseIterable {
     if selected.contains(metric) {
       if selected.count > 1 { selected.remove(metric) }
     } else {
+      if metric == .model { selected.remove(.effort) }
+      if metric == .effort { selected.remove(.model) }
       selected.insert(metric)
     }
     return allCases.filter { selected.contains($0) }

@@ -27,7 +27,7 @@ package struct SessionSettings: Equatable {
       [
         "none": tr("关闭", "Off"), "minimal": tr("最低", "Minimal"), "low": tr("低", "Low"),
         "medium": tr("中", "Medium"), "high": tr("高", "High"), "xhigh": tr("极高", "Extra high"),
-        "max": tr("最高", "Max"),
+        "max": tr("最高", "Max"), "ultra": "Ultra", "persistent": "Persistent",
       ][$0.lowercased()]
     }
     if let cwd, cwd.hasPrefix("/"), !cwd.contains("\0") {

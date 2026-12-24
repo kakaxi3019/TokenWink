@@ -112,7 +112,6 @@ final class Monitor: NSObject, NSApplicationDelegate {
       return
     }
     update()
-    position()
     refresh(force: true)
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -129,9 +128,15 @@ final class Monitor: NSObject, NSApplicationDelegate {
       scan?.cancel()
       return
     }
-    positionTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
-      self?.position()
-      self?.refresh()
+    positionTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) {
+      [weak self] timer in
+      guard let self else { return }
+      self.position()
+      self.refresh()
+      // While idle, coalesce window probes. Activation and hover still use AppKit events.
+      if self.idleCount >= 10 && !self.details.isVisible && NSEvent.pressedMouseButtons == 0 {
+        timer.fireDate = Date().addingTimeInterval(0.8)
+      }
     }
     positionTimer?.tolerance = 0.08
   }

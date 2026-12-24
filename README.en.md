@@ -6,6 +6,8 @@ The interface follows your system language at launch. Hover for 250 ms to see th
 
 ![TokenBar with the English interface and sample data](docs/english.png)
 
+The strip, hover card and chat list show exact token counts below 10,000. Larger counts use decimal K, M, B and T for thousands, millions, billions and trillions. K shows up to one decimal place and the other units show up to two. Each number rounds independently. Right-click → **Usage details** for exact counts when comparing totals. Calls and API estimates keep their own formats.
+
 ## Plans, estimates and usage
 
 The optional Plan / provider badge shows the plan reported by recent OpenAI usage data, or a provider label. Names follow [Codex status](https://github.com/openai/codex/blob/main/codex-rs/tui/src/subscription.rs). Individual plans include Free, Go, Plus, and [Pro 100, Pro 200, and Pro 500](https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers). The three Pro tiers correspond to `prolite`, `pro`, and `promax`, respectively. Detected custom, local and unidentified connections hide ChatGPT quotas. This is a log-based hint. It cannot authenticate proxies that reuse official metadata.
@@ -30,7 +32,7 @@ Context and remaining capacity share a smooth color scale from cyan (60% or more
 
 Outside Compact layout, fresh OpenAI quota snapshots trigger a temporary indicator at 10%, a stronger warning at 5% and reset information at zero. Expired windows and third-party providers do not trigger quota warnings. Warnings take priority over greetings without system notifications.
 
-Right-click → **Codex tools** to copy `/status`, open settings or visit the [usage page](https://chatgpt.com/settings/usage) in your browser. If redirected home, open Codex settings and select Usage & billing. Open existing global and project `config.toml` and `AGENTS.md` files in TextEdit or locate working, Codex and Skills directories in Finder. Project paths are resolved up to the Git root or in the working directory outside Git. Missing entries stay disabled. Enable Model and Effort under Layout & fields to show the recorded model and reasoning effort. Missing values display as —.
+Right-click → **Codex tools** to copy `/status`, open settings or visit the [usage page](https://chatgpt.com/settings/usage) in your browser. If redirected home, open Codex settings and select Usage & billing. Open existing global and project `config.toml` and `AGENTS.md` files in TextEdit or locate working, Codex and Skills directories in Finder. Project paths are resolved up to the Git root or in the working directory outside Git. Missing entries stay disabled. Choose Model and effort under Layout & fields to see both (for example, GPT-6.3 Astra · Persistent), or select Effort only. Pro shows both. In every layout, hover to see the latest available model and effort. TokenBar reads local thread settings and turn records, with the session index as a fallback. Composer changes may appear only once Codex records them.
 
 ## Build and install
 

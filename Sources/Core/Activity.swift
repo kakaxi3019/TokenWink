@@ -60,7 +60,7 @@ package final class Activity {
     guard let turn = usage?.turn, let calls = usage?.turnCalls, calls > 0 else {
       return tr("进行中", "Running")
     }
-    let tokens = NumberFormatter.localizedString(from: NSNumber(value: turn.sum), number: .decimal)
+    let tokens = compact(turn.sum)
     return tr("本轮 \(calls) 次调用 · \(tokens) Token", "Turn · \(calls) calls · \(tokens) tokens")
   }
 }

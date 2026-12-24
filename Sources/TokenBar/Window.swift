@@ -1,21 +1,15 @@
 import Cocoa
 import Core
 
-func compact(_ n: Int) -> String {
-  n < 10000
-    ? String(n)
-    : n < 1_000_000
-      ? String(format: "%.1fK", Double(n) / 1000) : String(format: "%.2fM", Double(n) / 1_000_000)
-}
 func exact(_ n: Int) -> String {
   NumberFormatter.localizedString(from: NSNumber(value: n), number: .decimal)
 }
 func target() -> NSRect? {
   guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == codexID,
     let windows = CGWindowListCopyWindowInfo(
-      [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+      [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as NSArray?
   else { return nil }
-  for w in windows
+  for case let w as NSDictionary in windows
   where w["kCGWindowOwnerPID"] as? Int == Int(app.processIdentifier)
     && w["kCGWindowLayer"] as? Int == 0
   {

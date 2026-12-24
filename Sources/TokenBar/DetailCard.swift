@@ -4,6 +4,8 @@ import Core
 // A separate, click-through panel keeps the anchor and keyboard focus stable.
 final class DetailCard: NSView {
   private var extra = [(String, String?)]()
+  var modelInfo: (model: String?, effort: String?) = (nil, nil)
+  var modelHeight: CGFloat { modelInfo.model == nil && modelInfo.effort == nil ? 0 : 27 }
   var extraHeight: CGFloat { extra.isEmpty ? 0 : CGFloat(extra.count) * 22 + 12 }
   func layoutExtras(_ fields: [String]) {
     extra.removeAll(keepingCapacity: true)
@@ -102,13 +104,6 @@ final class DetailCard: NSView {
       }
     }
     let turn = sample?.turn
-    func number(_ n: Int?, maxWidth: CGFloat, size: CGFloat) -> String {
-      guard let n else { return "—" }
-      let value = exact(n)
-      let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
-      if (value as NSString).size(withAttributes: [.font: font]).width <= maxWidth { return value }
-      return String(format: "%.1fM", Double(n) / 1_000_000)
-    }
     let badge = source.badge(quota, at: now)
     let color = source == .openAI ? NSColor(srgbRed: 1, green: 0.82, blue: 0.46, alpha: 1) : lilac
     let font = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
@@ -201,12 +196,27 @@ final class DetailCard: NSView {
         }
       }
     }
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    if modelHeight > 0 {
+      let effort = tr("推理强度 ", "Effort ") + (modelInfo.effort ?? "—")
+      let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+      let width = ceil((effort as NSString).size(withAttributes: [.font: font]).width)
+      let style = NSMutableParagraphStyle()
+      style.lineBreakMode = .byTruncatingTail
+      let model = tr("模型 ", "Model ") + (modelInfo.model ?? "—")
+      (model as NSString).draw(
+        in: CGRect(x: 20, y: 49, width: edge - 32 - width, height: 20),
+        withAttributes: [.font: font, .foregroundColor: blue, .paragraphStyle: style])
+      label(effort, edge, 49, 12, lilac, true)
+      NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: modelHeight)
+    }
     let api = source == .openAI ? sample?.api : nil
     func usageRow(_ title: String, _ count: Int?, _ amount: Double?, _ y: CGFloat) {
       label(title, 20, y, 13, .white)
       let showAPI = source == .openAI
       label(
-        number(count, maxWidth: showAPI ? 127 : 210, size: 16), showAPI ? 213 : edge, y - 3, 16,
+        count.map(compact) ?? "—", showAPI ? 213 : edge, y - 3, 16,
         .white, true)
       guard showAPI else { return }
       if pending {
@@ -224,7 +234,7 @@ final class DetailCard: NSView {
     mint.withAlphaComponent(0.075).setFill()
     NSBezierPath(roundedRect: band, xRadius: 9, yRadius: 9).fill()
     label(tr("缓存输入", "Cached"), 24, 116, 12, mint)
-    label(number(turn?.cache, maxWidth: 140, size: 14), 90, 114, 14, mint)
+    label(turn.map { compact($0.cache) } ?? "—", 90, 114, 14, mint)
     label(tr("命中率 ", "Hit rate ") + (turn?.rate ?? "—"), edge - 4, 116, 12, mint, true)
     for (x, name, value, color) in [
       (CGFloat(20), tr("模型调用", "Calls"), sample?.turnCalls, blue),
@@ -233,7 +243,7 @@ final class DetailCard: NSView {
     ] {
       label(name, x, 152)
       let count = name == tr("模型调用", "Calls")
-      let text = number(value, maxWidth: count ? 76 : (x == 132 ? 128 : 98), size: 18)
+      let text = value.map(count ? exact : compact) ?? "—"
       label(text + (count && value != nil ? tr(" 次", "") : ""), x, 170, 18, color)
     }
     NSColor.white.withAlphaComponent(0.12).setFill()

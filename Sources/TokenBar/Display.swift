@@ -55,10 +55,20 @@ private let pinIcon: NSAttributedString? = {
 extension Monitor {
   var showsPin: Bool { preview ? CommandLine.arguments.contains("--pinned") : pin != nil }
 
+  var modelInfo: (model: String?, effort: String?) {
+    let recent = data?.settings
+    let indexed = current?.settings
+    let model = recent?.model ?? indexed?.model
+    let fallback = model == indexed?.model ? indexed?.effort : nil
+    return (model, recent?.effort ?? fallback)
+  }
   var fields: [Metric] {
     let selected = defaults.stringArray(forKey: "fields")?.compactMap(Metric.init(rawValue:)) ?? []
-    if preview && CommandLine.arguments.contains("--all") { return Metric.allCases }
+    if preview && CommandLine.arguments.contains("--all") {
+      return Metric.resolved(Metric.allCases)
+    }
     if preview && CommandLine.arguments.contains("--compact") { return Metric.compactSet }
+    if preview && CommandLine.arguments.contains("--persistent") { return Metric.pro }
     if preview { return [.membership] + Metric.standard + [.apiValue] }
     return Metric.resolved(selected)
   }
@@ -121,10 +131,15 @@ extension Monitor {
       switch field {
       case .membership: continue
       case .model:
-        value = data?.settings?.model ?? current?.settings?.model
-        color = blue
+        let info = modelInfo
+        let title = info.model ?? tr("模型 —", "Model —")
+        let combined = NSMutableAttributedString(
+          attributedString: part(title, info.model == nil ? muted : blue))
+        if let effort = info.effort { combined.append(part(" · " + effort, lilac)) }
+        parts.append(combined)
+        continue
       case .effort:
-        value = data?.settings?.effort ?? current?.settings?.effort
+        value = modelInfo.effort
         color = lilac
       case .input: value = counts.map { compact($0.input) }
       case .hit:
@@ -173,7 +188,7 @@ extension Monitor {
         priority.append(parts.count)
       }
       let name = minimal && field == .hit ? tr("缓存命中", "Cached") : field.name
-      let title = field == .model && value != nil ? "" : name + " "
+      let title = name + " "
       add(title + (value ?? "—"), value == nil ? muted : color)
     }
     let gap = part("   ", muted)
@@ -230,6 +245,8 @@ extension Monitor {
       if field == .input || field == .context || field == .quota { menu.addItem(.separator()) }
       let name: String
       switch field {
+      case .model: name = tr("模型与推理强度", "Model and effort")
+      case .effort: name = tr("仅显示推理强度", "Effort only")
       case .remaining: name = tr("上下文剩余比例", "Context remaining")
       case .context: name = tr("上下文已用量", "Context used")
       case .turn: name = tr("本轮总用量", "Turn total")
@@ -265,6 +282,7 @@ extension Monitor {
       hover(false)
       return
     }
+    card.modelInfo = modelInfo
     card.layoutExtras(overflow)
     let now = Date()
     let changed =
@@ -281,7 +299,7 @@ extension Monitor {
     card.quota = quota
     card.chooseReaction(newTurn: changed, entering: !details.isVisible && !preview)
     let two = quota?.secondary != nil && quota?.primary != nil && quota?.isStale(at: now) == false
-    let size = NSSize(width: 382, height: (two ? 393 : 347) + card.extraHeight)
+    let size = NSSize(width: 382, height: (two ? 393 : 347) + card.extraHeight + card.modelHeight)
     details.setContentSize(size)
     guard let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
     let r = panel.frame

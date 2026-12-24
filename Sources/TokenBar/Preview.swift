@@ -67,6 +67,8 @@ extension Monitor {
       quota = nil
     }
     if narrow { stripLimit = 352 }
-    data?.settings = SessionSettings(model: "gpt-6.3-astra", effort: "medium", cwd: nil)
+    data?.settings = SessionSettings(
+      model: source == .openAI ? "gpt-6.3-astra" : "DeepSeek",
+      effort: CommandLine.arguments.contains("--persistent") ? "persistent" : "medium", cwd: nil)
   }
 }
