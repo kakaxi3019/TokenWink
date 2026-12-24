@@ -43,6 +43,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     return current?.source ?? .unknown
   }
   var hoverTimer: Timer?
+  var reactionSession: String?
   let card = DetailCard()
   let details = NSPanel(
     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
@@ -99,7 +100,14 @@ final class Monitor: NSObject, NSApplicationDelegate {
       let fixture = Data(
         #"{"payload":{"type":"token_count","info":{"model_context_window":200000,"last_token_usage":{"input_tokens":49000,"output_tokens":1000,"cached_input_tokens":48000,"total_tokens":50000},"total_token_usage":{"input_tokens":2500000,"output_tokens":32500,"cached_input_tokens":2400000}}}}"#
           .utf8)
+      let highUsage = CommandLine.arguments.contains("--high-usage")
       data = Usage(fixture)
+      if highUsage {
+        data = Usage(
+          Data(
+            #"{"payload":{"type":"token_count","info":{"model_context_window":200000,"last_token_usage":{"input_tokens":49000,"output_tokens":1000,"cached_input_tokens":48000,"total_tokens":50000},"total_token_usage":{"input_tokens":250000000,"output_tokens":3250000,"cached_input_tokens":240000000}}}}"#
+              .utf8))
+      }
       data?.turn =
         Usage(
           Data(
@@ -109,7 +117,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       if source == .openAI {
         data?.api =
           CommandLine.arguments.contains("--unpriced")
-          ? APIValue() : APIValue(session: 3.06, turn: 0.7558, last: 0.0672)
+          ? APIValue() : APIValue(session: highUsage ? 306 : 3.06, turn: 0.7558, last: 0.0672)
       }
       let now = Date()
       quota = Quota([

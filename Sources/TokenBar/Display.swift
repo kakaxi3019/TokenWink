@@ -127,6 +127,20 @@ extension Monitor {
 // A separate, click-through panel keeps the anchor and keyboard focus stable.
 final class DetailCard: NSView {
   var sample: Usage?
+  var visit = 0
+  private var reaction: (kind: Reaction, text: String)?
+  func chooseReaction(newVisit: Bool) {
+    if newVisit { reaction = nil }
+    guard let sample else {
+      reaction = nil
+      return
+    }
+    if reaction?.kind == .subscription && quota?.isStale(at: now) != false { reaction = nil }
+    guard !pending else { return }
+    if reaction == nil || reaction?.kind == .subscription {
+      reaction = Reaction.pick(usage: sample, source: source, quota: quota, now: now, visit: visit)
+    }
+  }
   var pending = false
   var source: Source = .unknown
   var quota: Quota?
@@ -181,6 +195,47 @@ final class DetailCard: NSView {
       roundedRect: CGRect(x: 14, y: 11, width: width, height: 27), xRadius: 13.5, yRadius: 13.5
     ).fill()
     label(badge, 25, 15, 14, color)
+    if let reaction {
+      let icon: String
+      let tint: NSColor
+      switch reaction.kind {
+      case .subscription:
+        icon = "crown.fill"
+        tint = color
+      case .cache:
+        icon = "bolt.fill"
+        tint = mint
+      case .calls:
+        icon = "flame.fill"
+        tint = gold
+      case .volume:
+        icon = "sparkles"
+        tint = lilac
+      case .start:
+        icon = "paperplane.fill"
+        tint = blue
+      }
+      let text = NSAttributedString(
+        string: reaction.text,
+        attributes: [
+          .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: tint,
+        ])
+      let x = edge - ceil(text.size().width)
+      if x >= 14 + width + 32 {
+        text.draw(at: NSPoint(x: x, y: floor(24.5 - text.size().height / 2)))
+        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+          .applying(.init(paletteColors: [tint]))
+        if let symbol = NSImage(systemSymbolName: icon, accessibilityDescription: nil)?
+          .withSymbolConfiguration(config)
+        {
+          symbol.draw(
+            in: CGRect(
+              x: x - symbol.size.width - 5, y: floor(24.5 - symbol.size.height / 2),
+              width: symbol.size.width, height: symbol.size.height), from: .zero,
+            operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+      }
+    }
     let api = source == .openAI ? sample?.api : nil
     func usageRow(_ title: String, _ count: Int?, _ amount: Double?, _ y: CGFloat) {
       label(title, 20, y, 13, .white)
@@ -267,11 +322,21 @@ extension Monitor {
   }
   func drawDetails() {
     let now = Date()
+    let newVisit = !details.isVisible || reactionSession != current?.id || card.source != source
+    if newVisit && !preview {
+      if reactionSession == current?.id {
+        card.visit &+= 1
+      } else {
+        reactionSession = current?.id
+        card.visit = 0
+      }
+    }
     card.now = now
     card.sample = data
     card.pending = pricingPending || (preview && CommandLine.arguments.contains("--pending"))
     card.source = source
     card.quota = quota
+    card.chooseReaction(newVisit: newVisit)
     let two = quota?.secondary != nil && quota?.primary != nil && quota?.isStale(at: now) == false
     let size = NSSize(width: 382, height: two ? 393 : 347)
     details.setContentSize(size)
