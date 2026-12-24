@@ -8,6 +8,8 @@ mkdir -p "$dest/Contents/MacOS" "$dest/Contents/Resources"
 install -m 644 assets/TokenBar.icns "$dest/Contents/Resources/TokenBar.icns"
 install -m 755 "$bin/TokenBar" "$dest/Contents/MacOS/TokenBar"
 install -m 755 "$bin/Watcher" "$dest/Contents/MacOS/Watcher"
+# Strip only the packaged copies. SwiftPM keeps the full binaries and dSYMs.
+strip -x "$dest/Contents/MacOS/TokenBar" "$dest/Contents/MacOS/Watcher"
 cat > "$dest/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

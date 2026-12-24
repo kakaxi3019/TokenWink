@@ -39,7 +39,10 @@ package struct SessionSettings: Equatable {
 }
 
 package struct Guidance {
-  package enum Level: Int { case normal, watch, warning, critical }
+  package enum Level {
+    case normal, watch, warning, critical
+    var needsAttention: Bool { self == .warning || self == .critical }
+  }
   package static func contextLevel(_ left: Double) -> Level {
     left <= 5 ? .critical : left <= 15 ? .warning : left <= 30 ? .watch : .normal
   }
@@ -51,16 +54,19 @@ package struct Guidance {
   package let now: Date
   package init(context: ContextUsage?, quota: Quota?, source: Source, now: Date) {
     self.now = now
-    self.context = context.flatMap { $0.percent <= 15 ? $0 : nil }
+    self.context = context.flatMap { Self.contextLevel($0.percent).needsAttention ? $0 : nil }
     if source == .openAI, let quota, !quota.isStale(at: now) {
       self.quota = [quota.primary, quota.secondary].compactMap { $0 }
-        .filter { $0.reset > now && $0.left <= 10 }
+        .filter { $0.reset > now && Self.quotaLevel($0.left).needsAttention }
         .min { $0.left < $1.left }
     } else {
       self.quota = nil
     }
   }
-  package var critical: Bool { (context?.percent ?? 100) <= 5 || (quota?.left ?? 100) <= 5 }
+  package var critical: Bool {
+    Self.contextLevel(context?.percent ?? 100) == .critical
+      || Self.quotaLevel(quota?.left ?? 100) == .critical
+  }
   package var message: String? {
     if quota?.left == 0 { return tr("额度用完了，右键查看重置时间", "Quota used up · Check reset") }
     if context != nil && quota != nil { return tr("上下文和额度都偏低，先做小结", "Low context & quota · Recap") }

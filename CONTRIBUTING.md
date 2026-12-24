@@ -13,7 +13,6 @@ Run `swift format format -i -r Sources Tests` if your toolchain includes swift-f
 
 ```bash
 scripts/demo.sh
-swift scripts/icon.swift
 ```
 
 ## Design
@@ -31,6 +30,8 @@ For reader changes compare bytes read for a cold sample, 100 unchanged refreshes
 
 Pull requests and main pushes run the macOS workflow. It tests English and Chinese, builds the app, verifies the ad hoc signature and checks the archive checksum. AppKit snapshots require a logged-in Mac and stay outside CI.
 
-Rebuild the icon with `swift scripts/icon.swift` when the artwork changes. To refresh the motion demo after building, run `scripts/demo.sh`. Use the executable's `--preview --chinese` or `--preview --english` flags in a scratch directory for individual screenshots. Add `--narrow --all`, `--warning`, `--empty`, `--unpriced` or `--third-party` to check edge cases.
+Run `swift scripts/icon.swift` only when the artwork changes. It uses Xcode’s `pngcrush` for the large PNGs and preserves all ten icon representations. Normal builds use the checked-in ICNS. Use the executable's `--preview --chinese` or `--preview --english` flags in a scratch directory for individual screenshots. Add `--narrow --all`, `--warning`, `--empty`, `--unpriced` or `--third-party` to check edge cases.
+
+The build strips local symbols from the packaged executables before signing. Retain the matching SwiftPM binaries and dSYMs for debugging.
 
 For a release, update both bundle version fields in `scripts/build.sh` and the changelog, then run `scripts/check.sh` and `scripts/package.sh vX.Y.Z`. An authorized maintainer pushing a matching semantic version tag triggers a **draft** with an Apple silicon ZIP and SHA-256 checksum. The package script rejects mismatched versions. Verify the extracted app on a separate Mac and review signing, installation and release notes before publishing. The current workflow does not notarize or publish automatically.

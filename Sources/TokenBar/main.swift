@@ -261,7 +261,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         let minute = Int(Date().timeIntervalSince1970 / 60)
         guard
           !unchanged || self.titles != index
-            || self.quota != report || self.lastMinute != minute || self.milestones != stats
+            || self.lastMinute != minute || self.milestones != stats
         else { return }
         self.waiting = status
         self.lastMinute = minute

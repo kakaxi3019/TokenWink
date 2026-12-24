@@ -285,7 +285,7 @@ final class DetailCard: NSView {
     for (index, w) in windows.enumerated() {
       let y = CGFloat(301 + index * 46)
       let left = w.reset > now ? w.left : nil
-      let quotaColor = tintForLevel(Guidance.quotaLevel(left ?? 100), normal: mint)
+      let quotaColor = quotaTint(left ?? 100)
       label(w.period + "   " + w.percent(at: now), 20, y, 12, quotaColor)
       label(
         w.countdown(at: now) + (left == nil ? "" : tr("后重置", " to reset")), edge, y, 12, muted, true

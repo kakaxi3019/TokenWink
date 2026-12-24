@@ -9,7 +9,8 @@ func color(_ rgb: Int) -> NSColor {
 
 func icon(_ size: Int) throws -> Data {
   let rep = NSBitmapImageRep(
-    bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4,
+    bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: size >= 512 ? 16 : 8,
+    samplesPerPixel: 4,
     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
   let ctx = NSGraphicsContext(bitmapImageRep: rep)!
   NSGraphicsContext.saveGraphicsState()
@@ -32,21 +33,63 @@ func icon(_ size: Int) throws -> Data {
   capsule(272, 382, 124, 208, 0x488fe9, 0x86dafa)
   capsule(450, 246, 124, 344, 0x34c3ac, 0x7af5cf)
   capsule(628, 466, 124, 124, 0xa191fa, 0xd5caff)
-  return rep.representation(using: .png, properties: [:])!
-}
-let folder = URL(fileURLWithPath: ".build/TokenBar.iconset")
-try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-for size in [16, 32, 128, 256, 512] {
-  for scale in 1...2 {
-    let name = "icon_\(size)x\(size)" + (scale == 1 ? "" : "@2x") + ".png"
-    let data = try icon(size * scale)
-    try data.write(to: folder.appendingPathComponent(name))
-    if size == 128 && scale == 2 { try data.write(to: URL(fileURLWithPath: "docs/icon.png")) }
+  if size < 512 { return rep.representation(using: .png, properties: [:])! }
+  // Render large gradients at higher precision, then round once to avoid random
+  // 8-bit dithering that compresses poorly. This runs only when rebuilding artwork.
+  ctx.flushGraphics()
+  let output = NSBitmapImageRep(
+    bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4,
+    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+  for y in 0..<size {
+    let src = UnsafeRawPointer(rep.bitmapData! + y * rep.bytesPerRow).assumingMemoryBound(
+      to: UInt16.self)
+    let dest = output.bitmapData! + y * output.bytesPerRow
+    for x in 0..<(size * 4) {
+      dest[x] = UInt8((Int(src[x]) + 128) / 257)
+    }
   }
+  return output.representation(using: .png, properties: [:])!
 }
-let task = Process()
-task.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
-task.arguments = ["-c", "icns", folder.path, "-o", "assets/TokenBar.icns"]
-try task.run()
-task.waitUntilExit()
-exit(task.terminationStatus)
+
+func run(_ executable: String, _ arguments: [String]) throws {
+  let task = Process()
+  task.executableURL = URL(fileURLWithPath: executable)
+  task.arguments = arguments
+  try task.run()
+  task.waitUntilExit()
+  if task.terminationStatus != 0 { exit(task.terminationStatus) }
+}
+
+func generate() throws {
+  let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  let folder = temp.appendingPathComponent("TokenBar.iconset")
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: temp) }
+  for size in [16, 32, 128, 256] {
+    for scale in 1...2 where size * scale < 512 {
+      let name = "icon_\(size)x\(size)" + (scale == 1 ? "" : "@2x") + ".png"
+      let data = try icon(size * scale)
+      try data.write(to: folder.appendingPathComponent(name))
+      if size == 128 && scale == 2 { try data.write(to: URL(fileURLWithPath: "docs/icon.png")) }
+    }
+  }
+  let base = temp.appendingPathComponent("base.icns")
+  try run("/usr/bin/iconutil", ["-c", "icns", folder.path, "-o", base.path])
+  // iconutil re-encodes PNGs. Store the optimized large representations directly.
+  func chunk(_ type: String, _ payload: Data) -> Data {
+    var length = UInt32(payload.count + 8).bigEndian
+    return Data(type.utf8) + Data(bytes: &length, count: 4) + payload
+  }
+  var contents = Data(try Data(contentsOf: base).dropFirst(8))
+  for size in [512, 1024] {
+    let input = temp.appendingPathComponent("\(size).png")
+    let output = temp.appendingPathComponent("\(size)-optimized.png")
+    try icon(size).write(to: input)
+    try run("/usr/bin/xcrun", ["pngcrush", "-q", input.path, output.path])
+    let png = try Data(contentsOf: output)
+    for type in size == 512 ? ["ic09", "ic14"] : ["ic10"] { contents.append(chunk(type, png)) }
+  }
+  try chunk("icns", contents).write(
+    to: URL(fileURLWithPath: "assets/TokenBar.icns"), options: .atomic)
+}
+try generate()

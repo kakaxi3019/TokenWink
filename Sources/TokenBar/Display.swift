@@ -9,10 +9,9 @@ let muted = NSColor(srgbRed: 0.65, green: 0.71, blue: 0.78, alpha: 1)
 
 let cyanContext = NSColor(srgbRed: 0.36, green: 0.87, blue: 1, alpha: 1)
 let coral = NSColor(srgbRed: 1, green: 0.55, blue: 0.51, alpha: 1)
-func tintForLevel(_ level: Guidance.Level, normal: NSColor) -> NSColor {
-  switch level {
-  case .normal: return normal
-  case .watch: return NSColor(srgbRed: 1, green: 0.85, blue: 0.49, alpha: 1)
+func quotaTint(_ left: Double) -> NSColor {
+  switch Guidance.quotaLevel(left) {
+  case .normal, .watch: return mint
   case .warning: return gold
   case .critical: return coral
   }
@@ -119,7 +118,7 @@ extension Monitor {
     let valid = source == .openAI && quota?.isStale(at: now) == false
     let q = advice.quota ?? quota?.primary.flatMap { $0.reset > now ? $0 : nil } ?? quota?.secondary
     if !minimal, let low = advice.quota, !metrics.contains(.quota) {
-      add(low.period + tr("额度 ", " quota ") + low.percent(at: now), low.left <= 5 ? coral : gold)
+      add(low.period + tr("额度 ", " quota ") + low.percent(at: now), quotaTint(low.left))
     }
     let ctx = data?.context
     let contextColor = ctx.map { contextTint($0.percent) } ?? muted
@@ -177,7 +176,7 @@ extension Monitor {
         } else {
           value = valid ? q?.percent(at: now) : nil
         }
-        color = tintForLevel(Guidance.quotaLevel(advice.quota?.left ?? 100), normal: mint)
+        color = quotaTint(advice.quota?.left ?? 100)
       case .reset:
         value = valid ? q?.countdown(at: now) : nil
         color = muted
