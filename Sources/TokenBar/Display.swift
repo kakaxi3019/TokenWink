@@ -10,7 +10,7 @@ let muted = NSColor(srgbRed: 0.65, green: 0.71, blue: 0.78, alpha: 1)
 extension Monitor {
   var fields: [Metric] {
     let selected = defaults.stringArray(forKey: "fields")?.compactMap(Metric.init(rawValue:)) ?? []
-    if preview { return [.membership] + Metric.standard }
+    if preview { return [.membership] + Metric.standard + [.apiValue] }
     return selected.isEmpty ? Metric.standard : selected
   }
   var mode: String {
@@ -42,7 +42,9 @@ extension Monitor {
       text.append(a)
     }
     let metrics = fields
-    let scoped = metrics.contains { [Metric.input, .miss, .hit, .output, .rate].contains($0) }
+    let scoped = metrics.contains {
+      [Metric.input, .miss, .hit, .output, .rate, .apiValue].contains($0)
+    }
     let prefix = (pin == nil || preview ? "" : "◆ ") + (scoped ? modeName : "")
     if metrics.contains(.membership) {
       add(source.badge(quota, at: now), source == .openAI ? gold : lilac)
@@ -75,6 +77,11 @@ extension Monitor {
       case .turnCalls:
         value = data?.turnCalls.map { exact($0) + " 次" }
         color = blue
+      case .apiValue:
+        let api = data?.api
+        let amount = mode == "turn" ? api?.turn : mode == "last" ? api?.last : api?.session
+        value = amount.map(APIValue.dollars)
+        color = mint
       case .context: value = ctx.map { compact($0.used) }
       case .remaining:
         value = ctx?.display
@@ -173,16 +180,13 @@ final class DetailCard: NSView {
       roundedRect: CGRect(x: 14, y: 11, width: width, height: 27), xRadius: 13.5, yRadius: 13.5
     ).fill()
     label(badge, 25, 15, 14, color)
-    let message: String
-    switch sample?.turnCalls ?? 0 {
-    case 0: message = "今天，想做点什么？"
-    case 1...3: message = "好想法，已经动手了"
-    case 4...9: message = "灵感正在变成作品"
-    default: message = "一步一步，做到这里了"
-    }
-    let messageFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+    let api = source == .openAI ? sample?.api : nil
+    let plan = quota?.isStale(at: now) == false ? quota?.plan : nil
+    let message =
+      api?.comparison(plan: plan) ?? (api?.session != nil || api?.turn != nil ? "按标准 API 价格估算" : "")
+    let messageFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
     if width + 26 + (message as NSString).size(withAttributes: [.font: messageFont]).width <= edge {
-      label(message, edge, 17, 12, .white, true)
+      label(message, edge, 17, 12, mint, true)
     }
     for (x, name, value, color) in [
       (CGFloat(20), "模型调用", sample?.turnCalls, blue),
@@ -200,10 +204,18 @@ final class DetailCard: NSView {
     label("缓存输入", 24, 116, 12, mint)
     label(number(turn?.cache, maxWidth: 140, size: 14), 90, 114, 14, mint)
     label("命中率 " + (turn?.rate ?? "—"), edge - 4, 116, 12, mint, true)
-    label("本轮总处理量", 20, 155)
-    label(number(turn?.sum, maxWidth: 205, size: 14), edge, 153, 14, .white, true)
-    label("会话累计", 20, 178)
-    label(number(sample?.total.sum, maxWidth: 205, size: 14), edge, 176, 14, muted, true)
+    func usageRow(_ title: String, _ count: Int?, _ amount: Double?, _ y: CGFloat) {
+      label(title, 20, y)
+      if let amount {
+        label(number(count, maxWidth: 114, size: 14), 206, y - 2, 14, .white, true)
+        let prefix = amount > 0 && amount < 0.01 ? "API " : "API ≈ "
+        label(prefix + APIValue.dollars(amount), edge, y - 1, 13, mint, true)
+      } else {
+        label(number(count, maxWidth: 205, size: 14), edge, y - 2, 14, .white, true)
+      }
+    }
+    usageRow("本轮总处理量", turn?.sum, api?.turn, 155)
+    usageRow("会话累计", sample?.total.sum, api?.session, 178)
     NSColor.white.withAlphaComponent(0.12).setFill()
     CGRect(x: 20, y: 207, width: edge - 20, height: 1).fill()
     let ctx = sample?.context

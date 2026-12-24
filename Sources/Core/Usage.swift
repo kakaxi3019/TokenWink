@@ -36,6 +36,7 @@ package struct Usage: Equatable {
   package let context: ContextUsage?
   package var turn: Counts?
   package var turnCalls: Int?
+  package var api: APIValue?
   package var source: Source?
   package var quota: Quota?
   package init?(_ line: Data) {
@@ -44,7 +45,7 @@ package struct Usage: Equatable {
     }
     self.init(row: row)
   }
-  fileprivate init?(row: [String: Any], includeQuota: Bool = true) {
+  init?(row: [String: Any], includeQuota: Bool = true) {
     guard let p = row["payload"] as? [String: Any], p["type"] as? String == "token_count",
       let info = p["info"] as? [String: Any], let total = Counts(info["total_token_usage"]),
       let last = Counts(info["last_token_usage"])

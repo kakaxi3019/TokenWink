@@ -10,6 +10,7 @@ final class Store {
       ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"))
   let routes = Routes()
   let reader = UsageReader()
+  let prices = ValueReader()
   let feed = QuotaFeed()
 }
 final class Monitor: NSObject, NSApplicationDelegate {
@@ -94,6 +95,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
             #"{"payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1250000,"output_tokens":3450,"cached_input_tokens":1234500},"total_token_usage":{"input_tokens":1250000,"output_tokens":3450,"cached_input_tokens":1234500}}}}"#
               .utf8))?.total
       data?.turnCalls = 8
+      if source == .openAI {
+        data?.api = APIValue(session: 3.06, turn: 0.7558, last: 0.0672)
+      }
       let now = Date()
       quota = Quota([
         "timestamp": ISO8601DateFormatter().string(from: now),
@@ -177,13 +181,19 @@ final class Monitor: NSObject, NSApplicationDelegate {
     let store = self.store
     DispatchQueue.global(qos: .utility).async {
       let record = store.catalog.lookup(fixed ?? store.routes.poll())
-      let values = record.flatMap { store.reader.read($0.url) }
+      let raw = record.flatMap { store.reader.read($0.url) }
       let chosen = record.map { r -> Record in
         var updated = r
-        if let hint = values?.source, r.source == .unknown || hint != .openAI {
+        if let hint = raw?.source, r.source == .unknown || hint != .openAI {
           updated.source = hint
         }
         return updated
+      }
+      let values = raw.map { usage -> Usage in
+        guard let chosen, chosen.source == .openAI else { return usage }
+        var result = usage
+        result.api = store.prices.read(chosen.url, usage: usage)
+        return result
       }
       let list = store.catalog.recent.map { $0.id == chosen?.id ? chosen ?? $0 : $0 }
       let report = store.feed.latest(list, current: chosen?.url, sample: values?.quota)
