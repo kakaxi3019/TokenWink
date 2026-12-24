@@ -20,7 +20,7 @@ The installer compiles and ad hoc signs the app locally, installs it in `~/Appli
 
 ## Reading the bar
 
-Open a local thread and wait for a model call to finish. The bar appears near the frontmost Codex window. Drag to reposition it. Click the bar or the gauge in the menu bar to see full counts and controls.
+Open a local thread and wait for a model call to finish. The bar appears near the frontmost Codex window. When there is no room below the window, the bar moves to the top to keep the composer clear. Drag to reposition it. Each layout remembers its own position. Click the bar or the gauge in the menu bar to see full counts and controls.
 
 | Label | Meaning |
 | --- | --- |

@@ -21,6 +21,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var narrow = CommandLine.arguments.contains("--narrow")
   let store = Store()
   var busy = false, showing = false
+  private var placement: Placement?
   var last: Bool { defaults.bool(forKey: "last") }
   var pin: String? { defaults.string(forKey: "pin") }
   func applicationDidFinishLaunching(_ n: Notification) {
@@ -46,9 +47,10 @@ final class Monitor: NSObject, NSApplicationDelegate {
     item.button?.action = #selector(openMenu)
     bar.click = { [weak self] in self?.openMenu() }
     bar.dropped = { [weak self] in
-      guard let s = self, let r = target() else { return }
-      defaults.set(s.panel.frame.midX - r.midX, forKey: "x")
-      defaults.set(s.panel.frame.minY - r.minY, forKey: "y")
+      guard let self, let placement else { return }
+      let offset = placement.offset(for: panel.frame)
+      defaults.set(offset.x, forKey: placement.atTop ? "topX" : "x")
+      defaults.set(offset.y, forKey: placement.atTop ? "topY" : "y")
     }
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
@@ -94,16 +96,14 @@ final class Monitor: NSObject, NSApplicationDelegate {
       narrow = small
       update()
     }
-    let size = panel.frame.size
-    let left = r.midX - size.width / 2 + defaults.double(forKey: "x")
-    let bottom =
-      r.minY
-      + ((defaults.object(forKey: "y") != nil)
-        ? defaults.double(forKey: "y")
-        : (r.minY - screen.minY >= size.height + 6 ? -size.height - 4 : 5))
-    let p = NSPoint(
-      x: min(max(left, screen.minX), screen.maxX - size.width),
-      y: min(max(bottom, screen.minY), screen.maxY - size.height))
+    let layout = Placement(window: r, screen: screen, size: panel.frame.size)
+    placement = layout
+    let yKey = layout.atTop ? "topY" : "y"
+    let offset = defaults.object(forKey: yKey).map { _ in
+      CGPoint(
+        x: defaults.double(forKey: layout.atTop ? "topX" : "x"), y: defaults.double(forKey: yKey))
+    }
+    let p = layout.origin(offset: offset)
     if panel.frame.origin != p { panel.setFrameOrigin(p) }
     if !panel.isVisible {
       panel.orderFrontRegardless()
@@ -251,6 +251,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
     case "reset":
       defaults.removeObject(forKey: "x")
       defaults.removeObject(forKey: "y")
+      defaults.removeObject(forKey: "topX")
+      defaults.removeObject(forKey: "topY")
     case "last", "total": defaults.set(k == "last", forKey: "last")
     case "auto": defaults.removeObject(forKey: "pin")
     default: defaults.set(k, forKey: "pin")
