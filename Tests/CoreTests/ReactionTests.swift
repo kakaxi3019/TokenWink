@@ -13,15 +13,15 @@ extension CoreTests {
     ])
     u.turnCalls = 13
     u.api = APIValue(session: 306)
-    let picks = (0..<5).compactMap {
+    let picks = (0..<7).compactMap {
       Reaction.pick(usage: u, source: .openAI, quota: quota, now: now, visit: $0)
     }
     XCTAssertEqual(picks.first?.text, "这波灵感，赚麻了！")
     XCTAssertEqual(
-      picks.map(\.kind), [.subscription, .cache, .tier, .calls, .volume])
-    XCTAssertEqual(Set(picks.map(\.text)).count, 5)
-    XCTAssertTrue(picks[1].text.contains("99.5%"))
-    XCTAssertTrue(picks[3].text.contains("13 次"))
+      picks.map(\.kind), [.subscription, .weeklyQuota, .easterEgg, .cache, .tier, .calls, .volume])
+    XCTAssertEqual(Set(picks.map(\.text)).count, 7)
+    XCTAssertTrue(picks[3].text.contains("99.5%"))
+    XCTAssertTrue(picks[5].text.contains("13 次"))
     XCTAssertEqual(
       Reaction.pick(usage: u, source: .openAI, quota: quota, now: now, visit: 0)?.text,
       picks.first?.text)

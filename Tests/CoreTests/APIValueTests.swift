@@ -40,6 +40,7 @@ extension CoreTests {
     let b = try XCTUnwrap(usage.read(log))
     let result = try XCTUnwrap(reader.read(log, usage: b))
     XCTAssertEqual(result.turn, 0.115)
+    XCTAssertEqual(result.sessionCalls, 2)
     XCTAssertEqual(try XCTUnwrap(result.session), 0.575, accuracy: 1e-9)
     XCTAssertEqual(ValueReader().read(log, usage: b), result)
   }
@@ -74,6 +75,7 @@ extension CoreTests {
     try (header(mid, bytes: second.count) + pricedTurn("gpt-6.3-astra", index: 3)).write(to: final)
     let u = try XCTUnwrap(UsageReader().read(final))
     let v = try XCTUnwrap(ValueReader(root: dir).read(final, usage: u))
+    XCTAssertEqual(v.sessionCalls, 3)
     XCTAssertEqual(try XCTUnwrap(v.session), 1.035, accuracy: 1e-8)
     XCTAssertEqual(v.turn, 0.46)
   }
@@ -148,6 +150,7 @@ extension CoreTests {
     task.waitUntilExit()
     XCTAssertEqual(task.terminationStatus, 0)
     let v = try XCTUnwrap(ValueReader(root: dir).read(child, usage: usage))
+    XCTAssertEqual(v.sessionCalls, 2)
     XCTAssertEqual(try XCTUnwrap(v.session), 0.575, accuracy: 1e-9)
     XCTAssertEqual(v.turn, 0.115)
   }

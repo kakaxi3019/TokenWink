@@ -10,6 +10,9 @@ package final class Catalog {
   private var previous = Date.distantPast, cachedID: String?
   package private(set) var recent = [Record](), titles = [String: String]()
   private var current: Record?
+  package private(set) var milestones: Milestones?
+  private var statsID: String?
+  private var statsDate = Date.distantPast
   private var titleIDs = Set<String>()
   private var indexDate: Date?
   package init(home: URL) { self.home = home }
@@ -22,12 +25,18 @@ package final class Catalog {
     let dbName = ((try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []).filter {
       $0.hasPrefix("state_") && $0.hasSuffix(".sqlite") && Int($0.dropFirst(6).dropLast(7)) != nil
     }.max { $0.localizedStandardCompare($1) == .orderedAscending }
-    if let name = dbName, let list = query(home.appendingPathComponent(name), id: id) {
+    if let name = dbName, let list = query(home.appendingPathComponent(name), id: id, now: now) {
       recent = list
     } else {
+      milestones = nil
+      statsID = nil
       recent = fallback(id)
     }
     current = recent.first { $0.id == id }
+    if current == nil {
+      statsID = nil
+      milestones = nil
+    }
     let ids = Set(recent.map(\.id))
     let index = home.appendingPathComponent("session_index.jsonl")
     let stamp = try? index.resourceValues(forKeys: [.contentModificationDateKey])
@@ -49,7 +58,7 @@ package final class Catalog {
     }
     return current
   }
-  private func query(_ url: URL, id: String?) -> [Record]? {
+  private func query(_ url: URL, id: String?, now: Date) -> [Record]? {
     var db: OpaquePointer?
     var q: OpaquePointer?
     defer {
@@ -76,7 +85,7 @@ package final class Catalog {
     let root = home.appendingPathComponent("sessions").resolvingSymlinksInPath().path + "/"
     while true {
       let result = sqlite3_step(q)
-      if result == SQLITE_DONE { return list }
+      if result == SQLITE_DONE { break }
       guard result == SQLITE_ROW else { return nil }
       guard let i = sqlite3_column_text(q, 0), let p = sqlite3_column_text(q, 1) else { continue }
       let u = URL(fileURLWithPath: String(cString: p)).standardizedFileURL.resolvingSymlinksInPath()
@@ -88,6 +97,16 @@ package final class Catalog {
         model: sqlite3_column_text(q, 3).map { String(cString: $0) })
       list.append(Record(id: String(cString: i), url: u, source: source))
     }
+    if let id, list.contains(where: { $0.id == id }) {
+      if id != statsID || now.timeIntervalSince(statsDate) >= 300
+        || !Calendar.current.isDate(now, inSameDayAs: statsDate)
+      {
+        statsID = id
+        statsDate = now
+        milestones = Milestones.read(db, current: id, now: now)
+      }
+    }
+    return list
   }
   private func fallback(_ id: String?) -> [Record] {
     let keys: [URLResourceKey] = [

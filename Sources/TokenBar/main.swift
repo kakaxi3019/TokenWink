@@ -36,6 +36,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var pricingPending: Bool { pricing != nil }
   private var placement: Placement?
   var quota: Quota?
+  var milestones: Milestones?
   var source: Source {
     if preview {
       return CommandLine.arguments.contains("--third-party") ? .external("DeepSeek") : .openAI
@@ -120,7 +121,13 @@ final class Monitor: NSObject, NSApplicationDelegate {
           ? APIValue() : APIValue(session: highUsage ? 306 : 3.06, turn: 0.7558, last: 0.0672)
       }
       let now = Date()
-      if CommandLine.arguments.contains("--pro-500") { card.visit = 1 }
+      if CommandLine.arguments.contains("--pro-500") { card.visit = 3 }
+      if CommandLine.arguments.contains("--weekly") { card.visit = 1 }
+      if CommandLine.arguments.contains("--egg") { card.visit = 2 }
+      if CommandLine.arguments.contains("--milestone") {
+        data?.api?.sessionCalls = 128
+        card.visit = 2
+      }
       let previewPlan =
         CommandLine.arguments.contains("--free")
         ? "free" : (CommandLine.arguments.contains("--pro-500") ? "promax" : "prolite")
@@ -218,6 +225,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       let list = store.catalog.recent.map { $0.id == chosen?.id ? chosen ?? $0 : $0 }
       let report = store.feed.latest(list, current: chosen?.url, sample: raw?.quota)
       let index = store.catalog.titles
+      let stats = store.catalog.milestones
       DispatchQueue.main.async {
         self.busy = false
         if fixed != self.pin {
@@ -229,10 +237,11 @@ final class Monitor: NSObject, NSApplicationDelegate {
         let minute = Int(Date().timeIntervalSince1970 / 60)
         guard
           self.current != chosen || self.data != values || self.titles != index
-            || self.quota != report || self.lastMinute != minute
+            || self.quota != report || self.lastMinute != minute || self.milestones != stats
         else { return }
         self.lastMinute = minute
         self.quota = report
+        self.milestones = stats
         self.current = chosen
         self.data = values
         self.titles = index

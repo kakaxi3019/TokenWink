@@ -2,8 +2,10 @@ import Foundation
 
 package struct APIValue: Equatable {
   package var session, turn, last: Double?
+  package var sessionCalls: Int?
   package init(session: Double? = nil, turn: Double? = nil, last: Double? = nil) {
     self.session = session
+    sessionCalls = session == 0 ? 0 : nil
     self.turn = turn
     self.last = last
   }
@@ -72,7 +74,7 @@ package final class ValueReader {
             }
           } catch is CancellationError { return nil } catch {
             c.state = Ledger()
-            c.state.value.session = nil
+            c.state.value = APIValue()
             c.retry = Date().addingTimeInterval(60)
           }
         }
@@ -145,6 +147,7 @@ private struct Ledger {
           value = APIValue()
           return
         }
+        value.sessionCalls = value.sessionCalls.map { $0 + 1 }
         value.last = cost
         value.session = value.session.map { $0 + cost }
         value.turn = value.turn.map { $0 + cost }

@@ -127,6 +127,7 @@ extension Monitor {
 // A separate, click-through panel keeps the anchor and keyboard focus stable.
 final class DetailCard: NSView {
   var sample: Usage?
+  var milestones: Milestones?
   var visit = 0
   private var reaction: (kind: Reaction, text: String)?
   func chooseReaction(newVisit: Bool) {
@@ -136,13 +137,16 @@ final class DetailCard: NSView {
       return
     }
     guard !pending else {
-      if reaction?.kind == .free || reaction?.kind == .subscription || reaction?.kind == .tier {
+      if let kind = reaction?.kind,
+        [.free, .subscription, .tier, .weeklyQuota, .easterEgg, .milestone].contains(kind)
+      {
         reaction = nil
       }
       return
     }
     reaction = Reaction.pick(
-      usage: sample, source: source, quota: quota, now: now, visit: visit, keeping: reaction?.kind)
+      usage: sample, source: source, quota: quota, now: now, visit: visit, keeping: reaction?.kind,
+      milestones: milestones)
   }
   var pending = false
   var source: Source = .unknown
@@ -202,6 +206,15 @@ final class DetailCard: NSView {
       let icon: String
       let tint: NSColor
       switch reaction.kind {
+      case .weeklyQuota:
+        icon = "leaf.fill"
+        tint = mint
+      case .milestone:
+        icon = "medal.fill"
+        tint = gold
+      case .easterEgg:
+        icon = "sparkles"
+        tint = lilac
       case .subscription:
         icon = "crown.fill"
         tint = color
@@ -360,6 +373,7 @@ extension Monitor {
     }
     card.now = now
     card.sample = data
+    card.milestones = milestones
     card.pending = pricingPending || (preview && CommandLine.arguments.contains("--pending"))
     card.source = source
     card.quota = quota
