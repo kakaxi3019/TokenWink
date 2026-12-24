@@ -10,7 +10,8 @@ let muted = NSColor(srgbRed: 0.65, green: 0.71, blue: 0.78, alpha: 1)
 extension Monitor {
   var fields: [Metric] {
     let selected = defaults.stringArray(forKey: "fields")?.compactMap(Metric.init(rawValue:)) ?? []
-    return preview || selected.isEmpty ? Metric.standard : selected
+    if preview { return [.membership] + Metric.standard }
+    return selected.isEmpty ? Metric.standard : selected
   }
   var mode: String {
     preview
@@ -43,6 +44,9 @@ extension Monitor {
     let metrics = fields
     let scoped = metrics.contains { [Metric.input, .miss, .hit, .output, .rate].contains($0) }
     let prefix = (pin == nil || preview ? "" : "◆ ") + (scoped ? modeName : "")
+    if metrics.contains(.membership) {
+      add(source.badge(quota, at: now), source == .openAI ? gold : lilac)
+    }
     if !prefix.isEmpty { add(prefix, muted) }
     let q = quota?.primary ?? quota?.secondary
     let valid = quota?.isStale(at: now) == false
@@ -51,6 +55,7 @@ extension Monitor {
       var value: String?
       var color = NSColor.white
       switch field {
+      case .membership: continue
       case .input: value = counts.map { compact($0.input) }
       case .hit:
         value = counts.map { compact($0.cache) }
@@ -115,6 +120,7 @@ extension Monitor {
 // A separate, click-through panel keeps the anchor and keyboard focus stable.
 final class DetailCard: NSView {
   var sample: Usage?
+  var source: Source = .unknown
   var quota: Quota?
   var now = Date()
   override var isFlipped: Bool { true }
@@ -158,8 +164,23 @@ final class DetailCard: NSView {
       if (value as NSString).size(withAttributes: [.font: font]).width <= maxWidth { return value }
       return String(format: "%.1fM", Double(n) / 1_000_000)
     }
-    label("本轮统计", 20, 16, 14, .white)
-    label("Token", edge, 18, 11, muted, true)
+    let badge = source.badge(quota, at: now)
+    let color = source == .openAI ? NSColor(srgbRed: 1, green: 0.82, blue: 0.46, alpha: 1) : lilac
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
+    let width = ceil((badge as NSString).size(withAttributes: [.font: font]).width) + 22
+    color.withAlphaComponent(0.13).setFill()
+    NSBezierPath(
+      roundedRect: CGRect(x: 14, y: 11, width: width, height: 27), xRadius: 13.5, yRadius: 13.5
+    ).fill()
+    label(badge, 25, 15, 14, color)
+    let message: String
+    switch sample?.turnCalls ?? 0 {
+    case 0: message = "今天，想做点什么？"
+    case 1...3: message = "好想法，已经动手了"
+    case 4...9: message = "灵感正在变成作品"
+    default: message = "一步一步，做到这里了"
+    }
+    label(message, edge, 17, 12, .white, true)
     for (x, name, value, color) in [
       (CGFloat(20), "模型调用", sample?.turnCalls, blue),
       (132, "未缓存输入", turn?.missed, gold),
@@ -188,6 +209,12 @@ final class DetailCard: NSView {
       ctx.map { compact($0.remaining) + " / " + compact($0.limit) + "   " + $0.display } ?? "—",
       edge, 223, 12, lilac, true)
     track(248, ctx?.percent, lilac)
+    if source != .openAI {
+      label("接入方式", 20, 272, 13, .white)
+      label(source == .unknown ? "来源待确认" : "自定义服务", edge, 272, 12, lilac, true)
+      label("此会话不显示 ChatGPT 套餐和额度", 20, 303)
+      return
+    }
     label("订阅额度剩余", 20, 272, 13, .white)
     let stale = quota?.isStale(at: now) ?? true
     if let q = quota {
@@ -227,6 +254,7 @@ extension Monitor {
     let now = Date()
     card.now = now
     card.sample = data
+    card.source = source
     card.quota = quota
     let two = quota?.secondary != nil && quota?.primary != nil && quota?.isStale(at: now) == false
     let size = NSSize(width: 382, height: two ? 393 : 347)

@@ -36,6 +36,7 @@ package struct Usage: Equatable {
   package let context: ContextUsage?
   package var turn: Counts?
   package var turnCalls: Int?
+  package var source: Source?
   package var quota: Quota?
   package init?(_ line: Data) {
     guard let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
@@ -103,6 +104,9 @@ package final class UsageReader {
       let file = try FileHandle(forReadingFrom: url)
       defer { try? file.close() }
       let floor = append ? boundary : 0
+      var source: Source?
+      let settings = Data("\"thread_settings_applied\"".utf8)
+      let meta = Data("\"session_meta\"".utf8)
       var start = false
       var before: Counts?
       // In reverse order, count transitions between cumulative usage samples.
@@ -132,6 +136,19 @@ package final class UsageReader {
         // Cap fragments of huge unrelated tool outputs when crossing blocks.
         if end > floor { carry = Data(lines.removeFirst().prefix(262144)) }
         for line in lines.reversed() {
+          if source == nil, line.range(of: settings) != nil || line.range(of: meta) != nil,
+            let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+            let p = row["payload"] as? [String: Any]
+          {
+            if p["type"] as? String == "thread_settings_applied",
+              let d = p["thread_settings"] as? [String: Any]
+            {
+              source = Source(
+                provider: d["model_provider_id"] as? String, model: d["model"] as? String)
+            } else if row["type"] as? String == "session_meta" {
+              source = Source(provider: p["model_provider"] as? String, model: nil)
+            }
+          }
           if line.range(of: marker) != nil,
             let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
             let p = row["payload"] as? [String: Any], p["type"] as? String == "task_started"
@@ -182,6 +199,7 @@ package final class UsageReader {
           calls = priorCalls + transitions + (oldest > prior.sum ? 1 : 0)
         }
       }
+      result?.source = source ?? (append ? value?.source : nil)
       result?.turnCalls = calls
       result?.turn = turn
       result?.quota = report

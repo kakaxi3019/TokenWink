@@ -34,6 +34,7 @@ package struct Quota: Equatable {
   }
   package let primary, secondary: Window?
   package let timestamp: Date
+  package let plan: String?
   package init?(_ row: [String: Any]) {
     guard let payload = row["payload"] as? [String: Any],
       payload["type"] as? String == "token_count",
@@ -44,6 +45,13 @@ package struct Quota: Equatable {
     let f = ISO8601DateFormatter()
     if raw.contains(".") { f.formatOptions.insert(.withFractionalSeconds) }
     guard let date = f.date(from: raw) else { return nil }
+    let code =
+      (limits["plan_type"] as? String)?.lowercased().replacingOccurrences(of: "_", with: "") ?? ""
+    plan =
+      [
+        "plus": "Plus", "prolite": "Pro Lite", "pro": "Pro", "free": "Free", "go": "Go",
+        "team": "Team", "business": "Business", "enterprise": "Enterprise", "edu": "Edu",
+      ][code]
     timestamp = date
     primary = Window(limits["primary"])
     secondary = Window(limits["secondary"])
@@ -62,10 +70,13 @@ package final class QuotaFeed {
   package func latest(_ recent: [Record], current: URL?, sample: Quota?, now: Date = Date())
     -> Quota?
   {
+    guard let current, recent.contains(where: { $0.url == current && $0.source == .openAI }),
+      let sample, let plan = sample.plan
+    else { return nil }
     if now.timeIntervalSince(checked) >= 15 {
       checked = now
       var next = [URL: (Date, Quota?)]()
-      for record in recent.prefix(8) where record.url != current {
+      for record in recent.prefix(8) where record.url != current && record.source == .openAI {
         let url = record.url
         guard
           let date = try? url.resourceValues(forKeys: [.contentModificationDateKey])
@@ -95,8 +106,9 @@ package final class QuotaFeed {
       }
       cache = next
     }
-    return (cache.values.compactMap { $0.1 } + [sample].compactMap { $0 }).max {
-      $0.timestamp < $1.timestamp
+    return cache.values.compactMap { $0.1 }.reduce(sample) { best, candidate in
+      candidate.plan == plan && candidate.timestamp > best.timestamp && !candidate.isStale(at: now)
+        ? candidate : best
     }
   }
 }

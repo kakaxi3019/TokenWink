@@ -6,9 +6,12 @@ TokenBar is an independent menu bar companion for Codex Desktop. It shows token 
 
 ![Example using synthetic usage data](docs/preview.png)
 
-Hover for 250 ms to see the latest turn, total usage, context and recorded quota windows. The card dismisses on pointer exit and passes clicks through. Left-click to switch between the conversation and the latest turn. Right-click or Control-click and choose 显示字段 to toggle eleven metrics (本轮调用 always shows the latest turn’s call count), use 精简布局 for a compact preset or 恢复默认字段 to reset.
+Hover for 250 ms to see the latest turn, total usage, context and recorded quota windows. The card dismisses on pointer exit and passes clicks through. Left-click to switch between the conversation and the latest turn. Right-click or Control-click and choose 显示字段 to toggle twelve metrics (本轮调用 always shows the latest turn’s call count), use 精简布局 for a compact preset or 恢复默认字段 to reset.
 
-<img src="docs/details.png" width="382" alt="Hover card with simulated usage and quota windows">
+<img src="docs/details.png" width="345" alt="Hover card with simulated usage and quota windows">
+<img src="docs/custom-provider.png" width="345" alt="Custom provider example">
+
+The optional 会员 / 接入来源 badge shows the plan reported by recent OpenAI usage data, or a provider label. Detected custom, local and unidentified connections hide ChatGPT quotas. This is a log-based hint. It cannot authenticate proxies that reuse official metadata or distinguish accounts with the same plan.
 
 The hover card counts increases in cumulative usage during the current task as model calls. Repeated snapshots and quota-only updates do not count. Missing boundaries or counter resets can leave the count unavailable. Calls with no recorded usage are invisible. Total processed tokens include uncached input, cached input and output, including history read across calls.
 
@@ -35,7 +38,7 @@ Open a local thread and wait for a model call to finish. The bar appears near th
 | 输出 / 命中率 | Output tokens and cached input divided by all input |
 | 上下文 / 剩余 | Last call's total tokens and estimated percentage left in the model window |
 
-Turn totals use the change in cumulative input and output since task_started. Missing markers or tasks exceeding the 16 MiB cold lookup budget can leave this blank. The quota fields (额度余量 and 额度重置) use the latest local snapshot across recent threads. The strip shows the primary window when present. The card shows both when available. After 15 minutes or a reset, wait for a new sample. Check the timestamp after account switches, as local snapshots may belong to a previous account.
+Turn totals use the change in cumulative input and output since task_started. Missing markers or tasks exceeding the 16 MiB cold lookup budget can leave this blank. The quota fields (额度余量 and 额度重置) use the latest local snapshot across recent OpenAI threads with a matching plan. The strip shows the primary window when present. The card shows both when available. After 15 minutes or a reset, wait for a new sample. Check the timestamp after account switches, as local snapshots may belong to a previous account.
 
 Context figures are estimates and can lag after compaction. Usage does not determine charges or plan limits. The ◆ mark indicates a pinned thread. Choose 会话 → 自动跟随 to follow navigation again. Use 显示浮条 to unhide or 重置位置 to reset the position.
 

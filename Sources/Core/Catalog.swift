@@ -3,6 +3,7 @@ import SQLite3
 
 package struct Record: Equatable {
   package let id: String, url: URL
+  package var source: Source = .unknown
 }
 package final class Catalog {
   private let home: URL
@@ -54,9 +55,15 @@ package final class Catalog {
       sqlite3_close(db)
     }
     guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
+    let provider =
+      sqlite3_table_column_metadata(db, nil, "threads", "model_provider", nil, nil, nil, nil, nil)
+        == SQLITE_OK ? "model_provider" : "NULL"
+    let model =
+      sqlite3_table_column_metadata(db, nil, "threads", "model", nil, nil, nil, nil, nil)
+        == SQLITE_OK ? "model" : "NULL"
     let sql = """
-      SELECT id,rollout_path FROM threads WHERE archived=0 AND id=?1
-      UNION ALL SELECT * FROM (SELECT id,rollout_path FROM threads
+      SELECT id,rollout_path,\(provider),\(model) FROM threads WHERE archived=0 AND id=?1
+      UNION ALL SELECT * FROM (SELECT id,rollout_path,\(provider),\(model) FROM threads
       WHERE archived=0 AND id<>?1 ORDER BY updated_at DESC LIMIT 12)
       """
     guard sqlite3_prepare_v2(db, sql, -1, &q, nil) == SQLITE_OK,
@@ -74,7 +81,10 @@ package final class Catalog {
       guard u.path.hasPrefix(root), u.pathExtension == "jsonl",
         FileManager.default.fileExists(atPath: u.path)
       else { continue }
-      list.append(Record(id: String(cString: i), url: u))
+      let source = Source(
+        provider: sqlite3_column_text(q, 2).map { String(cString: $0) },
+        model: sqlite3_column_text(q, 3).map { String(cString: $0) })
+      list.append(Record(id: String(cString: i), url: u, source: source))
     }
   }
   private func fallback(_ id: String?) -> [Record] {

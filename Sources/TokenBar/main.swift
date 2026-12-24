@@ -24,6 +24,12 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var busy = false, showing = false
   private var placement: Placement?
   var quota: Quota?
+  var source: Source {
+    if preview {
+      return CommandLine.arguments.contains("--third-party") ? .external("DeepSeek") : .openAI
+    }
+    return current?.source ?? .unknown
+  }
   var hoverTimer: Timer?
   let card = DetailCard()
   let details = NSPanel(
@@ -94,6 +100,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         "payload": [
           "type": "token_count",
           "rate_limits": [
+            "plan_type": "prolite",
             "primary": [
               "window_minutes": 300, "used_percent": 28,
               "resets_at": now.timeIntervalSince1970 + 12240,
@@ -105,6 +112,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
           ],
         ],
       ])
+      if source != .openAI { quota = nil }
       update()
       return
     }
@@ -168,9 +176,16 @@ final class Monitor: NSObject, NSApplicationDelegate {
     let fixed = pin
     let store = self.store
     DispatchQueue.global(qos: .utility).async {
-      let chosen = store.catalog.lookup(fixed ?? store.routes.poll())
-      let values = chosen.flatMap { store.reader.read($0.url) }
-      let list = store.catalog.recent
+      let record = store.catalog.lookup(fixed ?? store.routes.poll())
+      let values = record.flatMap { store.reader.read($0.url) }
+      let chosen = record.map { r -> Record in
+        var updated = r
+        if let hint = values?.source, r.source == .unknown || hint != .openAI {
+          updated.source = hint
+        }
+        return updated
+      }
+      let list = store.catalog.recent.map { $0.id == chosen?.id ? chosen ?? $0 : $0 }
       let report = store.feed.latest(list, current: chosen?.url, sample: values?.quota)
       let index = store.catalog.titles
       DispatchQueue.main.async {

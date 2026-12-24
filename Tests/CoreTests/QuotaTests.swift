@@ -10,7 +10,7 @@ extension CoreTests {
       "payload": [
         "type": "token_count",
         "rate_limits": [
-          "limit_id": "codex",
+          "limit_id": "codex", "plan_type": "plus",
           "primary": [
             "used_percent": used, "window_minutes": 300,
             "resets_at": date.timeIntervalSince1970 + 5400,
@@ -41,11 +41,15 @@ extension CoreTests {
     let now = Date()
     let q = Quota(snapshot(now.addingTimeInterval(-30)))
     let feed = QuotaFeed()
-    let other = Record(id: id, url: log)
+    let other = Record(id: id, url: log, source: .openAI)
+    let active = Record(id: "active", url: dir.appendingPathComponent("active"), source: .openAI)
     try JSONSerialization.data(withJSONObject: snapshot(now, used: 80)).write(to: log)
-    XCTAssertEqual(feed.latest([other], current: nil, sample: q, now: now)?.primary?.left, 20)
+    XCTAssertEqual(
+      feed.latest([active, other], current: active.url, sample: q, now: now)?.primary?.left, 20)
     let newest = Quota(snapshot(now.addingTimeInterval(10), used: 90))
-    XCTAssertEqual(feed.latest([other], current: nil, sample: newest, now: now)?.primary?.left, 10)
+    XCTAssertEqual(
+      feed.latest([active, other], current: active.url, sample: newest, now: now)?.primary?.left, 10
+    )
   }
   func testQuotaOnlyUpdateDoesNotChangeTokenUsage() throws {
     let reader = UsageReader()
@@ -63,7 +67,7 @@ extension CoreTests {
     XCTAssertEqual(Metric.toggling(.quota, in: [.quota]), [.quota])
     XCTAssertEqual(Metric.toggling(.input, in: [.quota]), [.input, .quota])
     XCTAssertEqual(Metric.toggling(.remaining, in: Metric.compactSet), [.rate, .turn, .quota])
-    XCTAssertEqual(Set(Metric.allCases.map(\.rawValue)).count, 11)
+    XCTAssertEqual(Set(Metric.allCases.map(\.rawValue)).count, 12)
   }
 
   func testTurnCallsAreOptionalAndPersistByName() {

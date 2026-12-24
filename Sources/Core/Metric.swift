@@ -1,11 +1,12 @@
 package enum Metric: String, CaseIterable {
-  case input, miss, hit, output, rate, turn, turnCalls, context, remaining, quota, reset
+  case membership, input, miss, hit, output, rate, turn, turnCalls, context, remaining, quota, reset
   package static let standard: [Metric] = [
     .input, .miss, .hit, .output, .rate, .context, .remaining,
   ]
   package static let compactSet: [Metric] = [.turn, .rate, .remaining, .quota]
   package var name: String {
     switch self {
+    case .membership: return "会员 / 接入来源"
     case .input: return "输入"
     case .miss: return "未命中"
     case .hit: return "命中"
