@@ -20,8 +20,8 @@ extension CoreTests {
     XCTAssertEqual(
       picks.map(\.kind), [.subscription, .weeklyQuota, .easterEgg, .cache, .tier, .calls, .volume])
     XCTAssertEqual(Set(picks.map(\.text)).count, 7)
-    XCTAssertTrue(picks[3].text.contains("99.5%"))
-    XCTAssertTrue(picks[5].text.contains("13 次"))
+    XCTAssertTrue(picks[3].text.contains("缓存命中 99.5%"))
+    XCTAssertTrue(picks[5].text.contains("本轮 13 次调用"))
     XCTAssertEqual(
       Reaction.pick(usage: u, source: .openAI, quota: quota, now: now, visit: 0)?.text,
       picks.first?.text)
@@ -110,5 +110,26 @@ extension CoreTests {
       usage: u, source: .openAI, quota: paid, now: now.addingTimeInterval(901), visit: 0,
       keeping: .tier)
     XCTAssertEqual(expired?.kind, .calls)
+  }
+
+  func testTurnAndSessionWording() throws {
+    let now = Date()
+    var u = try XCTUnwrap(Usage(event(25_000_000)))
+    u.turn = Counts([
+      "input_tokens": 2_857_882, "cached_input_tokens": 2_838_639, "output_tokens": 10_453,
+    ])
+    u.turnCalls = 13
+    func text(_ kind: Reaction, visit: Int = 0) -> String? {
+      Reaction.pick(usage: u, source: .openAI, quota: nil, now: now, visit: visit, keeping: kind)?
+        .text
+    }
+    XCTAssertEqual(text(.volume), "本轮已达 286 万 Token！")
+    XCTAssertEqual(text(.session), "本会话已达 2500 万 Token！")
+    XCTAssertEqual(text(.cache), "缓存命中 99.3%，真给力！")
+    for visit in [0, 4, 8] {
+      XCTAssertTrue(text(.calls, visit: visit)?.hasPrefix("本轮 13 次调用") == true)
+    }
+    u = try XCTUnwrap(Usage(event(597_482_594)))
+    XCTAssertEqual(text(.session), "本会话已达 5.97 亿 Token！")
   }
 }

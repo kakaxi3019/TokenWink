@@ -57,7 +57,7 @@ extension CoreTests {
       }?.text
     }
     XCTAssertEqual(Set(eggs).count, 6)
-    XCTAssertTrue(eggs.allSatisfy { $0.contains("13") })
+    XCTAssertTrue(eggs.allSatisfy { $0.hasPrefix("本轮 13 次调用，") })
     let q = weeklyQuota(now, used: 46, reset: 450000)
     for source in [Source.external("DeepSeek"), .unknown] {
       XCTAssertFalse(
@@ -114,7 +114,7 @@ extension CoreTests {
     usage.api?.sessionCalls = 128
     let session = Reaction.pick(usage: usage, source: .openAI, quota: q, now: now, visit: 2)
     XCTAssertEqual(session?.kind, .milestone)
-    XCTAssertTrue(session?.text.contains("128") == true)
+    XCTAssertTrue(session?.text.contains("会话累计 128 次调用") == true)
     usage.api?.sessionCalls = nil
     let history = Milestones(
       conversations: 27, creationDays: 17, consecutiveDays: 0, anniversary: 0, otherPeak: 12345)

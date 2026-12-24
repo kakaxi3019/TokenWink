@@ -6,12 +6,19 @@ package enum Reaction {
     session, start, weeklyQuota, milestone, easterEgg
 
   private static let greetings = [
-    "Go": ["灵感就位，轻快出发", "带上好奇心，出发！"],
-    "Plus": ["创意加号，今天也闪亮", "好点子，再加一点光"],
-    "Pro 100": ["灵感领航员，欢迎回来", "今天的主场，交给你", "为你的好点子加冕"],
-    "Pro 200": ["星光领航员，欢迎回来", "灵感双翼，准备起飞", "愿每个构想都有回响"],
-    "Pro 500": ["星河领航员，欢迎回来", "星辰就位，等你落笔", "为你的想象力铺开星河"],
+    "Go": ["准备好了，开始吧！", "带上好奇心，出发！"],
+    "Plus": ["欢迎回来，给创意加分！", "好点子，值得试一试"],
+    "Pro 100": ["欢迎回来，今天你来主创！", "今天也为你的创意喝彩", "好点子，咱们一起实现"],
+    "Pro 200": ["欢迎回来，期待你的新作！", "放手去试，我来帮忙", "愿你的想法都能实现"],
+    "Pro 500": ["欢迎回来，今天的主角是你！", "你来想象，我们一起创造", "再大的想法，也能从这里开始"],
   ]
+
+  private static func tokenAmount(_ count: Int) -> String {
+    if count >= 100_000_000 {
+      return String(format: "%.2f 亿", Double(count / 1_000_000) / 100)
+    }
+    return "\(count / 10_000) 万"
+  }
 
   package static func pick(
     usage: Usage, source: Source, quota: Quota?, now: Date, visit: Int,
@@ -21,45 +28,46 @@ package enum Reaction {
     let plan = source == .openAI && quota?.isStale(at: now) == false ? quota?.plan : nil
     let welcome = plan.flatMap { greetings[$0] }
     if welcome != nil, let api = usage.api, (api.session ?? 0) >= 100 || (api.turn ?? 0) >= 10 {
-      choices.append((.subscription, ["这波灵感，赚麻了！", "灵感满格，创意尽兴！", "这场创作，酣畅淋漓！"]))
+      choices.append((.subscription, ["这波灵感，赚麻了！", "这订阅，用得真尽兴！", "这一轮，灵感真多！"]))
     }
     if plan == "Free" {
-      choices.append((.free, ["灵感无价，尽情发挥！", "好奇心，自带无限可能", "一个点子，万种可能", "今天也有灵感相伴", "小小开场，大大想象"]))
+      choices.append((.free, ["灵感无价，尽情发挥！", "好奇就问，随时欢迎！", "一个点子，万种可能", "今天也有灵感相伴", "好故事，从一个问题开始"]))
     }
     if let turn = usage.turn, turn.input >= 10_000, Double(turn.cache) / Double(turn.input) >= 0.95
     {
-      choices.append((.cache, ["\(turn.rate) 命中，默契拉满！", "缓存接力，灵感继续", "命中率 \(turn.rate)，好配合！"]))
+      choices.append(
+        (.cache, ["缓存命中 \(turn.rate)，真给力！", "大部分输入都命中缓存啦！", "缓存命中率 \(turn.rate)，漂亮！"]))
     }
     if let welcome { choices.append((.tier, welcome)) }
     if let calls = usage.turnCalls, calls >= 10 {
-      choices.append((.calls, ["\(calls) 次调用，一气呵成！", "\(calls) 次接力，灵感不停", "这套连招，漂亮！"]))
+      choices.append(
+        (.calls, ["本轮 \(calls) 次调用，一气呵成！", "本轮 \(calls) 次调用，灵感不停！", "本轮 \(calls) 次调用，真给力！"]))
     }
     if let turn = usage.turn, turn.sum >= 1_000_000 {
       choices.append(
-        (.volume, ["本轮 \(turn.sum / 1_000_000)M+，精彩！", "百万 Token，大场面！", "这一轮，灵感如泉涌"]))
+        (.volume, ["本轮已达 \(tokenAmount(turn.sum)) Token！", "本轮用量已达百万 Token！", "这一轮，灵感真丰富！"]))
     }
     if usage.total.sum >= 10_000_000 {
-      let millions = usage.total.sum / 1_000_000
-      choices.append((.session, ["累计 \(millions)M+，一路生花", "长篇对话，精彩还在继续"]))
+      choices.append((.session, ["本会话已达 \(tokenAmount(usage.total.sum)) Token！", "这段对话，越聊越精彩！"]))
     }
     if let context = usage.context, context.percent <= 10 {
-      choices.append((.context, ["上下文余 \(context.display)，留个小结吧", "聊了这么多，值得收藏", "给这段灵感留个书签"]))
+      choices.append((.context, ["上下文剩 \(context.display)，做个小结吧", "上下文快满了，记下亮点吧", "上下文快满了，可以先总结"]))
     }
     if usage.turnCalls == 1, let output = usage.turn?.output, output >= 2_000 {
-      choices.append((.longReply, ["一气呵成，输出 \(output) Token", "一开篇就洋洋洒洒", "灵感落笔，长卷展开"]))
+      choices.append((.longReply, ["一次调用，输出 \(output) Token！", "一次调用，写了这么多！", "这次输出，内容真丰富！"]))
     }
     if case .external(let provider) = source, usage.turnCalls != nil {
       if ["Ollama", "LM Studio"].contains(provider) {
-        choices.append((.local, ["专属工作台，灵感就位", "你的创意小天地", "小小工作台，大大想象"]))
+        choices.append((.local, ["你的模型已就位！", "你的创作搭档上线啦！", "准备好了，尽情创作吧！"]))
       } else {
-        choices.append((.custom, ["模型任选，你来掌舵", "专属搭档，默契开场", "创作搭档已就位！"]))
+        choices.append((.custom, ["选好模型，开工啦！", "搭档已就位，你来出主意", "一起把想法变成作品！"]))
       }
     }
     if choices.isEmpty, let calls = usage.turnCalls, calls > 0 {
       if calls <= 3 {
-        choices.append((.start, ["好戏开场！", "灵感上线，欢迎回来", "主角就位，故事开始"]))
+        choices.append((.start, ["好戏开场！", "灵感上线，欢迎回来", "有了开头，就有了可能！"]))
       } else {
-        choices.append((.flow, ["渐入佳境！", "\(calls) 次调用，节奏正好", "创作正当时"]))
+        choices.append((.flow, ["渐入佳境！", "本轮 \(calls) 次调用，节奏正好！", "创作正当时"]))
       }
     }
     if let plan, let week = weekly(quota, at: now) {
@@ -70,7 +78,7 @@ package enum Reaction {
     }
     var personal = milestones?.messages(total: usage.total.sum) ?? []
     if let calls = usage.api?.sessionCalls, calls >= 100 {
-      personal.append("本会话 \(calls) 次调用，点滴成篇")
+      personal.append("会话累计 \(calls) 次调用，精彩！")
     }
     if !personal.isEmpty {
       choices.insert((.milestone, personal), at: min(2, choices.count))
@@ -95,29 +103,29 @@ extension Reaction {
   static func weeklyLines(_ window: Quota.Window, at now: Date) -> [String] {
     let percent = window.percent(at: now)
     let remaining = window.reset.timeIntervalSince(now)
-    if remaining <= 3600 { return ["周额度即将刷新，灵感待续", "周额度一小时内刷新"] }
+    if remaining <= 3600 { return ["周额度快刷新啦！", "周额度一小时内刷新"] }
     if remaining <= 86400 {
-      return ["周额度将在一天内刷新", "下一轮灵感，就在前方"]
+      return ["周额度将在一天内刷新", "周额度会在 24 小时内刷新"]
     }
     switch window.left {
-    case 100: return ["周额度满格，灵感启程！", "新一页，等你落笔"]
-    case 90...: return ["周额度还剩 \(percent)，轻快出发", "灵感的画布还很宽"]
-    case 70...: return ["周额度还剩 \(percent)，从容创作", "创意空间，依然宽广"]
-    case 20...: return ["周额度还剩 \(percent)，精彩继续", "灵感有自己的节奏"]
-    case 0: return ["好点子值得珍藏", "给今天的灵感留个书签"]
-    default: return ["按自己的节奏，慢慢来", "小小灵感，也值得收藏"]
+    case 100: return ["周额度满格，尽情创作！", "本周额度满满，开个好头！"]
+    case 90...: return ["周额度还剩 \(percent)，尽情发挥！", "周额度很充足，尽情发挥！"]
+    case 70...: return ["周额度还剩 \(percent)，从容创作", "周额度还很充足，慢慢来"]
+    case 20...: return ["周额度还剩 \(percent)，精彩继续", "按你的节奏，继续创作吧"]
+    case 0: return ["周额度已用完，灵感先珍藏", "周额度已用完，先记下想法吧"]
+    default: return ["周额度剩 \(percent)，按自己的节奏来", "周额度剩 \(percent)，慢慢来"]
     }
   }
 
   static func special(_ plan: String, week: Quota.Window, usage: Usage) -> String? {
     guard week.left >= 20, let calls = usage.turnCalls, calls > 0 else { return nil }
     switch plan {
-    case "Free": return "灵感无价，第 \(calls) 次接力"
-    case "Go": return "轻快出发，\(calls) 次灵感接力"
-    case "Plus": return "给这 \(calls) 次接力加颗星"
-    case "Pro 100": return "灵感领航，\(calls) 次接力"
-    case "Pro 200": return "星光相伴，\(calls) 次接力"
-    case "Pro 500": return "星河闪耀，\(calls) 次接力"
+    case "Free": return "本轮 \(calls) 次调用，好点子！"
+    case "Go": return "本轮 \(calls) 次调用，节奏真好！"
+    case "Plus": return "本轮 \(calls) 次调用，给你加颗星！"
+    case "Pro 100": return "本轮 \(calls) 次调用，默契十足！"
+    case "Pro 200": return "本轮 \(calls) 次调用，精彩不断！"
+    case "Pro 500": return "本轮 \(calls) 次调用，为你喝彩！"
     default: return nil
     }
   }
