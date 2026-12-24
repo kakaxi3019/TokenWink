@@ -1,6 +1,6 @@
 cask "tokenbar" do
-  version "0.4.0"
-  sha256 "95bba73f8553130466ad6ddeb3188bf2b6821dbb3b5fa104b20fd9f30774c33b"
+  version "0.4.1"
+  sha256 "d27a15bcf013243c96a93cc63eb464c6e478e7864da815bb1281c9444246832c"
 
   url "https://github.com/kakaxi3019/TokenBar/releases/download/v#{version}/TokenBar-macOS-universal.dmg"
   name "TokenBar"

@@ -12,7 +12,7 @@
 
 TokenBar **follows your active chat** and shows input, output and cache hits beside Codex. Click once to switch between the latest turn and the whole chat.
 
-**992 KiB DMG** (v0.4.0) · Offline counting · No API key · No telemetry
+**969 KiB DMG** (v0.4.1) · Offline counting · No API key · No telemetry
 
 ![Switch Codex chats, click TokenBar for turn totals, hover for a breakdown and right-click for exact counts and switch from Compact to Standard. The bar moves to the top as the window expands and returns below when restored. Sample data.](docs/demo.en.gif)
 
