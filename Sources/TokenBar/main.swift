@@ -49,7 +49,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     bar.wantsLayer = true
     bar.layer?.cornerRadius = 15
     bar.layer?.backgroundColor =
-      NSColor(srgbRed: 0.075, green: 0.095, blue: 0.125, alpha: 0.96).cgColor
+      NSColor(srgbRed: 0.075, green: 0.095, blue: 0.125, alpha: 0.82).cgColor
     bar.layer?.borderWidth = 1
     bar.layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
     label.frame = NSRect(x: 4, y: 7, width: 572, height: 17)
