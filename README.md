@@ -12,7 +12,7 @@
 
 TokenBar follows your active chat. Switch between turn and session totals. Check cache hits, remaining context and estimated API cost without leaving Codex.
 
-![Switch chats in Codex, click the floating bar to see turn totals, then hover to expand usage details. Illustrative chat with sample data.](docs/demo.gif)
+![Switch Codex chats, click TokenBar for turn totals, hover for a breakdown and right-click for exact counts and switch from Compact to Standard. Sample data.](docs/demo.gif)
 
 ## Install
 

@@ -2,16 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bin="$PWD/.build/TokenBar.app/Contents/MacOS/TokenBar"
-mkdir -p .build/demo
 capture() {
-  local name=$1
+  local dir=".build/demo/zh-$1"
   shift
-  mkdir -p ".build/demo/$name"
-  (cd ".build/demo/$name" && TOKENBAR_LANGUAGE=en "$bin" --preview "$@")
+  mkdir -p "$dir"
+  (cd "$dir" && TOKENBAR_LANGUAGE=zh "$bin" --preview "$@")
 }
-capture total
-capture turn --turn
-capture other --third-party --high-usage
-capture warn --warning
-capture narrow --all --narrow
+capture other --high-usage --compact
+capture total --compact
+capture turn --turn --compact
+capture standard --standard --turn
+capture session --standard
 swift scripts/demo.swift

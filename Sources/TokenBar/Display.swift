@@ -81,6 +81,7 @@ extension Monitor {
       return Metric.resolved(Metric.allCases)
     }
     if preview && CommandLine.arguments.contains("--compact") { return Metric.compactSet }
+    if preview && CommandLine.arguments.contains("--standard") { return Metric.standard }
     if preview && CommandLine.arguments.contains("--persistent") { return Metric.pro }
     if preview { return [.membership] + Metric.standard + [.apiValue] }
     return Metric.resolved(selected)

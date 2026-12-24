@@ -1,130 +1,308 @@
-// An illustrative chat window with real AppKit previews and synthetic counters.
+// Only generic controls are in the atlas. All titles, text and metrics are fixtures.
 import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 
-let width = 1200
-let height = 650
+let width = 1344
+let height = 778
 let output = URL(fileURLWithPath: "docs/demo.gif")
-let mint = NSColor(srgbRed: 0.39, green: 0.94, blue: 0.78, alpha: 1)
-let dim = NSColor(srgbRed: 0.65, green: 0.72, blue: 0.81, alpha: 1)
-let ink = NSColor(srgbRed: 0.075, green: 0.10, blue: 0.15, alpha: 1)
-let bars = ["other", "total", "turn"].map {
-  NSImage(contentsOfFile: ".build/demo/\($0)/preview.png")!
+let chrome = NSImage(contentsOfFile: "scripts/demo-assets/chrome.png")!
+chrome.size = NSSize(width: 1480, height: 460)
+let bars = ["other", "total", "turn", "standard", "session"].map {
+  NSImage(contentsOfFile: ".build/demo/zh-\($0)/preview.png")!
 }
-let detail = NSImage(contentsOfFile: ".build/demo/turn/details.png")!
-let icon = NSImage(contentsOfFile: "docs/icon.png")!
-let frames: [(Int, CGFloat, CGFloat, Double)] = [
-  // Action, pointer x/y, hold in seconds. Coordinates start at the bottom left.
-  (0, 247, 340, 1.3), (0, 220, 320, 0.09), (0, 205, 291, 0.1),
-  (1, 205, 291, 0.18), (2, 205, 291, 1.75),
-  (3, 205, 291, 0.55), (3, 220, 225, 0.08), (3, 239, 132, 0.08),
-  (3, 202, 61, 0.1), (4, 202, 61, 0.2), (5, 277, 27, 1.9),
-  (6, 277, 27, 0.45), (6, 416, 31, 0.08), (6, 565, 43, 0.08),
-  (6, 735, 60, 0.27), (7, 735, 60, 3.6), (6, 790, 19, 0.4),
+let detail = NSImage(contentsOfFile: ".build/demo/zh-turn/details.png")!
+let snapshot = try URL(fileURLWithPath: ".build/demo/zh-turn/details.png").resourceValues(forKeys: [
+  .contentModificationDateKey
+]).contentModificationDate!
+let usage = NSImage(contentsOfFile: "scripts/demo-assets/usage.png")!
+let ink = NSColor(srgbRed: 0.10, green: 0.11, blue: 0.12, alpha: 1)
+func gray(_ v: CGFloat) -> NSColor { NSColor(srgbRed: v, green: v, blue: v, alpha: 1) }
+// The reference window uses 2688 × 1556 pixels, measured from the top left.
+func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
+  NSRect(x: x, y: 1556 - y - h, width: w, height: h)
+}
+func tile(_ sx: CGFloat, _ sy: CGFloat, _ w: CGFloat, _ h: CGFloat, _ x: CGFloat, _ y: CGFloat) {
+  chrome.draw(
+    in: rect(x, y, w, h), from: NSRect(x: sx, y: 460 - sy - h, width: w, height: h),
+    operation: .sourceOver, fraction: 1)
+}
+func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat, _ c: NSColor) {
+  c.setFill()
+  NSBezierPath(roundedRect: rect(x, y, w, h), xRadius: r, yRadius: r).fill()
+}
+func label(
+  _ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat = 28, _ bold: Bool = false,
+  _ color: NSColor = ink
+) {
+  let font = NSFont(name: bold ? "PingFangSC-Semibold" : "PingFangSC-Regular", size: size)!
+  let string = text as NSString
+  let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+  string.draw(
+    at: CGPoint(x: x, y: 1556 - y - string.size(withAttributes: attrs).height / 2),
+    withAttributes: attrs)
+}
+func shadow(_ radius: CGFloat, _ alpha: CGFloat, _ body: () -> Void) {
+  NSGraphicsContext.saveGraphicsState()
+  let s = NSShadow()
+  s.shadowOffset = NSSize(width: 0, height: -5)
+  s.shadowBlurRadius = radius
+  s.shadowColor = NSColor.black.withAlphaComponent(alpha)
+  s.set()
+  body()
+  NSGraphicsContext.restoreGraphicsState()
+}
+let titles = [
+  "优化图片加载", "设计周报页面", "添加键盘快捷键", "整理组件文档", "实现深色模式", "检查链接状态", "添加导出功能", "更新示例数据", "调整卡片间距",
+  "修复滚动位置", "优化搜索体验",
 ]
+func chat(_ second: Bool) {
+  box(0, 0, 2688, 1556, 0, gray(0.87))
+  shadow(28, 0.27) { box(0, 0, 2688, 1484, 32, gray(0.975)) }
+  box(519, 0, 2169, 1484, 27, gray(0.88))
+  box(520, 0, 2168, 1483, 26, .white)
+  tile(0, 0, 541, 266, 0, 0)
+  tile(0, 266, 72, 64, 0, 266)
+  label("助手", 80, 292, 28, false, gray(0.28))
+  box(0, 329, 498, 1, 0, gray(0.91))
+  tile(548, 0, 228, 94, 2460, 0)
+  tile(1090, 12, 17, 169, 501, 384)
+  for (i, project) in ["Gallery", "Dashboard", "Desktop", "DesignKit", "Playground"].enumerated() {
+    let y = CGFloat(368 + i * 140)
+    tile(90, 270, 43, 42, 26, y - 21)
+    label(project, 80, y, 28, false, gray(0.28))
+  }
+  for (i, title) in titles.enumerated() {
+    let y = CGFloat(i < 5 ? 430 + i * 140 : 990 + (i - 4) * 62)
+    let selected = i == (second ? 1 : 0)
+    if selected {
+      box(16, y - 30, 466, 60, 21, gray(0.93))
+      tile(145, 270, 88, 36, 375, y - 18)
+    }
+    label(title, 80, y, 28, true, selected ? ink : gray(0.29))
+  }
+  box(32, 1420, 36, 36, 18, .systemTeal)
+  label("D", 43, 1438, 18, true, .white)
+  label("Demo", 80, 1438, 28, false, gray(0.52))
+  for i in 0..<52 {
+    let y = CGFloat(229 + i * 20)
+    box(
+      553, y, i % 7 == 0 ? 18 : 12, 4, 0,
+      gray(i < 5 ? 0.98 - CGFloat(i) * 0.03 : i == 51 ? 0.6 : 0.82))
+  }
+  label(titles[second ? 1 : 0], 550, 46, 26, true)
+  tile(850, 120, 40, 42, 725, 25)
+  label(second ? "周报页面已经接入了示例数据，可以切换最近四周的记录。" : "图片列表现在只加载可视区域附近的内容，首屏可以更快显示。", 869, 123, 28, true)
+  label(second ? "这次调整了三个地方" : "主要改动", 869, 197, 29, true)
+  let list =
+    second
+    ? ["图表按周展示访问量，鼠标悬停时显示当天的数值。", "列表按日期排序，切换周次后保留当前筛选条件。", "空白日期显示短横线，避免和实际为零的数据混淆。"]
+    : ["缩略图按实际显示尺寸加载，减少传输的数据量。", "为图片预留固定宽高，加载完成后列表不会跳动。", "滚动到下一行之前，提前加载附近的图片。"]
+  for (i, s) in list.enumerated() {
+    let y = CGFloat(269 + 46 * i)
+    label("\(i+1).", 891, y, 28, true)
+    label(s, 935, y)
+  }
+  label(second ? "桌面和窄窗口布局都已检查，图表与表格使用同一组数据。" : "重复访问时会直接复用缓存，原图仍然可以在详情页查看。", 869, 422, 28, true)
+  label(second ? "可以在预览里切换日期，查看每周的变化。" : "已补充首次加载、快速滚动和加载失败的测试。", 869, 495)
+  let prompt = second ? "再加一个和上周对比的数字。" : "如果图片加载失败呢？"
+  let w = CGFloat(prompt.count * 28 + 64)
+  box(2341 - w, 647, w, 86, 43, gray(0.953))
+  label(prompt, 2373 - w, 690, 28, true)
+  label(second ? "用时 30 秒  ›" : "用时 18 秒  ›", 869, 846, 27, false, gray(0.56))
+  label(second ? "已在本周访问量旁边加上环比变化。" : "图片加载失败时会显示一个占位框。", 869, 922, 28, true)
+  label(second ? "•   上周 1,200 次，本周 1,380 次，显示增长 15%。" : "•   点击占位框即可重新加载，不用刷新整个页面。", 889, 974)
+  label(second ? "•   上周没有记录时，显示「暂无对比数据」。" : "•   重试成功后，图片会直接替换占位框。", 889, 1020)
+  label(second ? "已验证增长、下降和上周为零的情况，测试全部通过。" : "断网后恢复连接的测试也通过了。", 869, 1080)
+  tile(554, 120, 275, 55, 864, 1114)
+  shadow(35, 0.07) { box(867, 1254, 1476, 200, 46, gray(0.93)) }
+  box(869, 1256, 1472, 196, 44, .white)
+  label(second ? "把周报导出为 PDF，保留图表和对比数据。" : "继续完善图片预览。", 893, 1306, 28, false, gray(0.76))
+  tile(12, 365, 1468, 73, 870, 1372)
+}
+enum Overlay { case none, card, menu, usage, layouts, standard }
+func layouts(_ highlight: Bool) {
+  let groups = [
+    ["精简", "标准", "专业"],
+    ["会员 / 接入来源", "模型与推理强度", "仅显示推理强度"],
+    ["输入", "未缓存输入", "缓存命中量", "输出", "命中率", "本轮总用量", "本轮调用", "API 折合"],
+    ["上下文已用量", "上下文剩余比例"],
+    ["额度余量", "额度重置"],
+  ]
+  let checked = ["精简", "输入", "缓存命中量", "输出"]
+  let top: CGFloat = 497
+  shadow(28, 0.26) { box(1344, top, 352, 980, 24, gray(0.968)) }
+  var y = top + 34
+  for (index, group) in groups.enumerated() {
+    if index > 0 {
+      box(1366, y - 13, 308, 2, 0, gray(0.86))
+      y += 24
+    }
+    for title in group {
+      let active = title == "标准" && highlight
+      if active { box(1350, y - 24, 340, 48, 12, .systemBlue) }
+      if checked.contains(title) { label("✓", 1362, y, 25, true) }
+      label(title, 1400, y, 26, true, active ? .white : ink)
+      y += 48
+    }
+  }
+}
+func menu(_ overlay: Overlay) {
+  let showLayouts = overlay == .layouts || overlay == .standard
+  let left: CGFloat = 915
+  let top: CGFloat = 1025
+  shadow(28, 0.28) { box(left, top, 425, 454, 24, gray(0.968)) }
+  let labels = [
+    "用量明细", "统计范围 · 本轮", "布局与字段 · 精简", "会话 · 自动跟随", "Codex 工具箱", "隐藏浮条", "重置位置", "退出 TokenBar",
+  ]
+  for (i, text) in labels.enumerated() {
+    let y = top + CGFloat(34 + i * 48 + (i >= 4 ? 24 : 0) + (i >= 7 ? 24 : 0))
+    if i == 4 || i == 7 { box(left + 25, y - 37, 375, 2, 0, gray(0.86)) }
+    let active = (i == 0 && overlay == .usage) || (i == 2 && showLayouts)
+    let tint: NSColor = active ? .white : ink
+    if active { box(left + 6, y - 24, 413, 48, 12, .systemBlue) }
+    label(text, left + 26, y, 26, true, tint)
+    if i <= 4 { label("›", left + 385, y - 1, 38, true, tint) }
+  }
+  if showLayouts { layouts(overlay == .standard) }
+  if overlay == .usage {
+    let h = CGFloat(usage.representations[0].pixelsHigh)
+    shadow(30, 0.25) { box(1344, 1477 - h, 820, h, 26, gray(0.98)) }
+    usage.draw(in: rect(1344, 1477 - h, 820, h))
+    // The native menu fixture and the freshly rendered hover card share a snapshot time.
+    let stamp = DateFormatter()
+    stamp.locale = Locale(identifier: "zh_CN")
+    stamp.dateFormat = "yyyy年M月d日 HH:mm"
+    let value = stamp.string(from: snapshot) as NSString
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: NSFont.monospacedDigitSystemFont(ofSize: 26, weight: .medium), .foregroundColor: ink,
+    ]
+    let size = value.size(withAttributes: attrs)
+    box(1660, 1477 - h + 518, 488, 44, 0, gray(0.98))
+    value.draw(
+      at: CGPoint(x: 2129 - size.width, y: 1556 - (1477 - h + 540) - size.height / 2),
+      withAttributes: attrs)
+  }
+}
+struct Frame {
+  var x: CGFloat = 316, y: CGFloat = 440, zoom: CGFloat = 1, hold: Double = 1.35
+  var bar = 0, mode: Overlay = .none, click = false
+}
+var f = Frame()
+var frames = [f]
+func pause(_ seconds: Double, _ click: Bool = false) {
+  f.hold = seconds
+  f.click = click
+  frames.append(f)
+  f.click = false
+}
+func move(_ x: CGFloat, _ y: CGFloat, _ n: Int, _ zoom: CGFloat? = nil) {
+  let start = f
+  for i in 1...n {
+    let t = (1 - cos(CGFloat.pi * CGFloat(i) / CGFloat(n))) / 2
+    f.x = start.x + (x - start.x) * t
+    f.y = start.y + (y - start.y) * t
+    f.zoom = start.zoom + ((zoom ?? start.zoom) - start.zoom) * t
+    pause(0.075)
+  }
+}
+move(257, 574, 4)
+f.bar = 1
+pause(0.13, true)
+pause(1.55)
+move(805, 1212, 5)
+move(1098, 1518, 6, 1.42)
+pause(0.15)
+f.bar = 2
+pause(0.12, true)
+move(1100, 1467, 3)
+pause(1.35)
+move(1298, 1515, 4)
+pause(0.26)
+f.mode = .card
+pause(3.3)
+f.mode = .none
+move(1120, 1468, 2)
+move(1098, 1515, 3)
+f.mode = .menu
+pause(0.15, true)
+pause(1.4)
+move(1080, 1060, 6)
+f.mode = .usage
+pause(2.95)
+f.mode = .menu
+move(1200, 1155, 3)
+f.mode = .layouts
+pause(1.45)
+move(1430, 1155, 3)
+move(1475, 579, 6)
+f.mode = .standard
+pause(0.7)
+pause(0.14, true)
+f.mode = .none
+f.bar = 3
+move(1310, 1390, 5)
+pause(2.0)
+move(814, 1518, 5)
+f.bar = 4
+pause(0.12, true)
+move(788, 1395, 2)
+pause(0.85)
+move(640, 1150, 4, 1)
+move(316, 440, 5)
+// Loop back to the initial compact demonstration.
 let dest = CGImageDestinationCreateWithURL(
   output as CFURL, UTType.gif.identifier as CFString, frames.count, nil)!
 CGImageDestinationSetProperties(
   dest, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
-func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat, _ color: NSColor) {
-  color.setFill()
-  NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: h), xRadius: r, yRadius: r).fill()
-}
-func label(
-  _ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat,
-  _ color: NSColor = .white, _ weight: NSFont.Weight = .medium
-) {
-  (text as NSString).draw(
-    at: NSPoint(x: x, y: y),
-    withAttributes: [
-      .font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color,
-    ])
-}
-func image(_ img: NSImage, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat) {
-  img.draw(in: NSRect(x: x, y: y, width: w, height: w * img.size.height / img.size.width))
-}
 for (index, frame) in frames.enumerated() {
-  let (action, x, y, hold) = frame
-  let shot = NSBitmapImageRep(
-    bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
-    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-  NSGraphicsContext.saveGraphicsState()
-  NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: shot)!
-  box(0, 0, 1200, 650, 0, NSColor(srgbRed: 0.09, green: 0.20, blue: 0.24, alpha: 1))
-  image(icon, 48, 564, 64)
-  label("TokenBar", 120, 578, 31, .white, .bold)
-  let step = action < 3 ? 0 : action < 6 ? 1 : 2
-  for (i, text) in ["Follow chat", "Click to switch", "Hover for details"].enumerated() {
-    let left = CGFloat([410, 639, 884][i])
-    let active = step == i
-    box(
-      left, 572, CGFloat([210, 226, 264][i]), 48, 24,
-      active ? mint : NSColor.white.withAlphaComponent(0.07))
-    label("\(i + 1)   " + text, left + 24, 583, 21, active ? ink : dim, .semibold)
+  autoreleasepool {
+    let shot = NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+      bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: shot)!
+    let ctx = NSGraphicsContext.current!.cgContext
+    let scale = CGFloat(width) / 2688 * frame.zoom
+    ctx.translateBy(x: CGFloat(width) / 2, y: 0)
+    ctx.scaleBy(x: scale, y: scale)
+    ctx.translateBy(x: -1344, y: 0)
+    ctx.interpolationQuality = .high
+    chat(frame.bar != 0)
+    let bar = bars[frame.bar]
+    let w = CGFloat(bar.representations[0].pixelsWide)
+    shadow(11, 0.25) { bar.draw(in: rect(1344 - w / 2, 1492, w, 60)) }
+    if frame.mode == .card { shadow(27, 0.26) { detail.draw(in: rect(962, 636, 764, 840)) } }
+    if frame.mode != .none && frame.mode != .card { menu(frame.mode) }
+    let x = frame.x
+    let y = 1556 - frame.y
+    if frame.click {
+      let circle = NSBezierPath(ovalIn: NSRect(x: x - 27, y: y - 27, width: 54, height: 54))
+      NSColor.systemBlue.setStroke()
+      circle.lineWidth = 4
+      circle.stroke()
+    }
+    let pointer = NSBezierPath()
+    pointer.move(to: CGPoint(x: x, y: y))
+    for (dx, dy) in [(1, -34), (10, -25), (17, -40), (24, -36), (17, -22), (30, -22)] {
+      pointer.line(to: CGPoint(x: x + CGFloat(dx), y: y + CGFloat(dy)))
+    }
+    pointer.close()
+    pointer.lineJoinStyle = .round
+    NSColor.white.setStroke()
+    pointer.lineWidth = 4
+    pointer.stroke()
+    NSColor.black.setFill()
+    pointer.fill()
+    NSGraphicsContext.restoreGraphicsState()
+    if frame.hold > 1 {
+      try! shot.representation(using: .png, properties: [:])!.write(
+        to: URL(fileURLWithPath: ".build/demo/full-\(index).png"))
+    }
+    CGImageDestinationAddImage(
+      dest, shot.cgImage!,
+      [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: frame.hold]] as CFDictionary)
   }
-  // Window and sidebar
-  box(48, 104, 1104, 438, 24, ink)
-  box(49, 105, 1102, 436, 23, NSColor.white.withAlphaComponent(0.025))
-  for (i, color) in [NSColor.systemRed, .systemYellow, .systemGreen].enumerated() {
-    box(78 + CGFloat(i * 25), 502, 14, 14, 7, color)
-  }
-  label("Codex", 180, 493, 24, .white, .semibold)
-  box(352, 105, 1, 436, 0, NSColor.white.withAlphaComponent(0.12))
-  label("Recent chats", 86, 410, 20, dim)
-  let first = action == 0
-  let chats = ["Review the API", "Build a dashboard"]
-  for (i, text) in chats.enumerated() {
-    let selected = (i == 0) == first
-    let base = CGFloat(340 - 58 * i)
-    if selected { box(68, base - 11, 264, 49, 12, mint.withAlphaComponent(0.13)) }
-    label(text, 86, base, 22, selected ? mint : dim, .semibold)
-  }
-  label("Sample data", 86, 140, 18, dim)
-  if action != 7 {
-    label(chats[first ? 0 : 1], 393, 491, 23, .white, .semibold)
-    box(601, 379, 503, 58, 20, NSColor.white.withAlphaComponent(0.08))
-    label(
-      first ? "Check the API for pagination bugs." : "Add a weekly chart to the dashboard.",
-      624, 395, 23)
-    label(
-      first
-        ? "Fixed an off-by-one error on the last page." : "Added a chart with a weekly breakdown.",
-      395, 303, 25)
-    label(first ? "6 tests passed" : "12 tests passed", 395, 258, 21, mint)
-    box(390, 132, 718, 79, 19, NSColor.white.withAlphaComponent(0.065))
-    label("Ask for a follow-up", 416, 159, 22, dim)
-    label("↑", 1052, 158, 26, .white, .bold)
-  }
-  let bar = bars[first ? 0 : action < 4 ? 1 : 2]
-  let w = 1050 * bar.size.width / bars[2].size.width
-  image(bar, (1200 - w) / 2, 44, w)
-  if action == 7 { image(detail, 550, 94, 402) }
-  if action == 1 || action == 4 {
-    let pulse = NSBezierPath(ovalIn: NSRect(x: x - 24, y: y - 24, width: 48, height: 48))
-    mint.setStroke()
-    pulse.lineWidth = 4
-    pulse.stroke()
-  }
-  let pointer = NSBezierPath()
-  pointer.move(to: CGPoint(x: x, y: y))
-  for (dx, dy) in [(2, -28), (9, -21), (15, -33), (21, -30), (15, -18), (25, -18)] {
-    pointer.line(to: CGPoint(x: x + CGFloat(dx), y: y + CGFloat(dy)))
-  }
-  pointer.close()
-  NSColor.black.setStroke()
-  pointer.lineWidth = 3
-  pointer.stroke()
-  NSColor.white.setFill()
-  pointer.fill()
-  NSGraphicsContext.restoreGraphicsState()
-  if [0, 4, 10, 15].contains(index) {
-    try shot.representation(using: .png, properties: [:])!.write(
-      to: URL(fileURLWithPath: ".build/demo/frame-\(index).png"))
-  }
-  CGImageDestinationAddImage(
-    dest, shot.cgImage!,
-    [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: hold]] as CFDictionary)
 }
 precondition(CGImageDestinationFinalize(dest))
