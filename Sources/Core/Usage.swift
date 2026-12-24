@@ -35,14 +35,20 @@ package struct Usage: Equatable {
   package let total, last: Counts
   package let context: ContextUsage?
   package var turn: Counts?
+  package var turnCalls: Int?
   package var quota: Quota?
   package init?(_ line: Data) {
-    guard let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-      let p = row["payload"] as? [String: Any], p["type"] as? String == "token_count",
+    guard let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
+      return nil
+    }
+    self.init(row: row)
+  }
+  fileprivate init?(row: [String: Any], includeQuota: Bool = true) {
+    guard let p = row["payload"] as? [String: Any], p["type"] as? String == "token_count",
       let info = p["info"] as? [String: Any], let total = Counts(info["total_token_usage"]),
       let last = Counts(info["last_token_usage"])
     else { return nil }
-    quota = Quota(row)
+    quota = includeQuota ? Quota(row) : nil
     self.total = total
     self.last = last
     if let limit = info["model_context_window"] as? Int, limit > 0,
@@ -99,7 +105,11 @@ package final class UsageReader {
       let floor = append ? boundary : 0
       var start = false
       var before: Counts?
-      var earliest: Data?
+      // In reverse order, count transitions between cumulative usage samples.
+      // One final comparison joins the oldest sample to the previous read or turn.
+      var earliest: Usage?
+      var transitions = 0
+      var monotonic = true
       var quota: Quota?
       let marker = Data("\"task_started\"".utf8)
       var end = n
@@ -129,19 +139,21 @@ package final class UsageReader {
             start = true
             continue
           }
-          guard line.range(of: key) != nil else { continue }
-          if quota == nil, let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
-          {
-            quota = Quota(row)
-          }
+          guard line.range(of: key) != nil,
+            let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
+          else { continue }
+          if quota == nil { quota = Quota(row) }
+          guard let u = Usage(row: row, includeQuota: false) else { continue }
+          if found == nil { found = u }
           if start {
-            guard let u = Usage(line) else { continue }
             before = u.total
-            if found == nil { found = u }
             break
           }
-          if found == nil { found = Usage(line) }
-          if found != nil { earliest = line }
+          if let newer = earliest?.total.sum {
+            if newer > u.total.sum { transitions += 1 }
+            if newer < u.total.sum { monotonic = false }
+          }
+          earliest = u
         }
       }
       if !append {
@@ -153,13 +165,24 @@ package final class UsageReader {
         baseline = before ?? (append ? value?.total : nil)
       }
       if hasStart && baseline == nil && end == floor && (!append || value == nil),
-        let first = earliest.flatMap({ Usage($0) })
+        let first = earliest
       {
         baseline = first.total.minus(first.last)
       }
       var result = found ?? (append ? value : nil)
       let turn = baseline.flatMap { result?.total.minus($0) }
       let report = quota ?? (append ? value?.quota : nil)
+      let continuing = append && !start && value != nil
+      let prior = continuing ? value?.total : baseline
+      let priorCalls: Int? = continuing ? value?.turnCalls : 0
+      var calls: Int?
+      if turn != nil, monotonic, let prior, let priorCalls {
+        let oldest = earliest?.total.sum ?? prior.sum
+        if oldest >= prior.sum {
+          calls = priorCalls + transitions + (oldest > prior.sum ? 1 : 0)
+        }
+      }
+      result?.turnCalls = calls
       result?.turn = turn
       result?.quota = report
       path = url

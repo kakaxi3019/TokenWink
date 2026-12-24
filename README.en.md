@@ -8,7 +8,9 @@ TokenBar is an independent menu bar companion for Codex Desktop. It shows token 
 
 Hover for 250 ms to see the latest turn, total usage, context and recorded quota windows. The card dismisses on pointer exit and passes clicks through. Left-click to switch between the conversation and the latest turn. Right-click or Control-click and choose 显示字段 to toggle ten metrics, use 精简布局 for a compact preset or 恢复默认字段 to reset.
 
-<img src="docs/details.png" width="366" alt="Hover card with simulated usage and quota windows">
+<img src="docs/details.png" width="382" alt="Hover card with simulated usage and quota windows">
+
+The hover card counts increases in cumulative usage during the current task as model calls. Repeated snapshots and quota-only updates do not count. Missing boundaries or counter resets can leave the count unavailable. Calls with no recorded usage are invisible. Total processed tokens include uncached input, cached input and output, including history read across calls.
 
 ## Build and install
 

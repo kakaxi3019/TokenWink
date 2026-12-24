@@ -82,7 +82,12 @@ final class Monitor: NSObject, NSApplicationDelegate {
         #"{"payload":{"type":"token_count","info":{"model_context_window":200000,"last_token_usage":{"input_tokens":49000,"output_tokens":1000,"cached_input_tokens":48000,"total_tokens":50000},"total_token_usage":{"input_tokens":2500000,"output_tokens":32500,"cached_input_tokens":2400000}}}}"#
           .utf8)
       data = Usage(fixture)
-      data?.turn = Usage(fixture)?.last
+      data?.turn =
+        Usage(
+          Data(
+            #"{"payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1250000,"output_tokens":3450,"cached_input_tokens":1234500},"total_token_usage":{"input_tokens":1250000,"output_tokens":3450,"cached_input_tokens":1234500}}}}"#
+              .utf8))?.total
+      data?.turnCalls = 8
       let now = Date()
       quota = Quota([
         "timestamp": ISO8601DateFormatter().string(from: now),
@@ -261,6 +266,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     }
     if let d = data {
       let info = group("用量明细")
+      if let calls = d.turnCalls { row(info, "本轮模型调用  " + exact(calls) + " 次") }
       row(info, current.flatMap { titles[$0.id] } ?? "当前会话")
       for (name, sample) in [("本轮", d.turn), ("累计", d.total), ("单次", d.last)] {
         guard let v = sample else { continue }

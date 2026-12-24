@@ -147,38 +147,57 @@ final class DetailCard: NSView {
         ).fill()
       }
     }
-    label("本轮消耗", 20, 17, 13, .white)
-    label(sample?.turn.map { exact($0.sum) } ?? "—", 20, 37, 24, blue)
-    label("会话累计", edge, 17, 13, muted, true)
-    label(sample.map { exact($0.total.sum) } ?? "—", edge, 42, 17, .white, true)
-    for (x, name, n, c) in [
-      (CGFloat(20), "未命中", sample?.turn?.missed, gold), (144, "缓存命中", sample?.turn?.cache, mint),
-      (268, "输出", sample?.turn?.output, blue),
-    ] {
-      label(name, x, 80)
-      label(n.map(compact) ?? "—", x, 99, 14, c)
+    let turn = sample?.turn
+    func number(_ n: Int?, maxWidth: CGFloat, size: CGFloat) -> String {
+      guard let n else { return "—" }
+      let value = exact(n)
+      let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
+      if (value as NSString).size(withAttributes: [.font: font]).width <= maxWidth { return value }
+      return String(format: "%.1fM", Double(n) / 1_000_000)
     }
+    label("本轮统计", 20, 16, 14, .white)
+    label("Token", edge, 18, 11, muted, true)
+    for (x, name, value, color) in [
+      (CGFloat(20), "模型调用", sample?.turnCalls, blue),
+      (132, "未缓存输入", turn?.missed, gold),
+      (267, "输出", turn?.output, blue),
+    ] {
+      label(name, x, 49)
+      let count = name == "模型调用"
+      let text = number(value, maxWidth: count ? 76 : (x == 132 ? 128 : 98), size: 20)
+      label(text + (count && value != nil ? " 次" : ""), x, 67, 20, color)
+    }
+    let band = CGRect(x: 14, y: 106, width: bounds.width - 28, height: 36)
+    mint.withAlphaComponent(0.075).setFill()
+    NSBezierPath(roundedRect: band, xRadius: 9, yRadius: 9).fill()
+    label("缓存输入", 24, 116, 12, mint)
+    label(number(turn?.cache, maxWidth: 140, size: 14), 90, 114, 14, mint)
+    label("命中率 " + (turn?.rate ?? "—"), edge - 4, 116, 12, mint, true)
+    label("本轮总处理量", 20, 155)
+    label(number(turn?.sum, maxWidth: 205, size: 14), edge, 153, 14, .white, true)
+    label("会话累计", 20, 178)
+    label(number(sample?.total.sum, maxWidth: 205, size: 14), edge, 176, 14, muted, true)
     NSColor.white.withAlphaComponent(0.12).setFill()
-    CGRect(x: 20, y: 132, width: edge - 20, height: 1).fill()
+    CGRect(x: 20, y: 207, width: edge - 20, height: 1).fill()
     let ctx = sample?.context
-    label("上下文剩余", 20, 148, 13, .white)
+    label("上下文剩余", 20, 223, 13, .white)
     label(
       ctx.map { compact($0.remaining) + " / " + compact($0.limit) + "   " + $0.display } ?? "—",
-      edge, 148, 12, lilac, true)
-    track(173, ctx?.percent, lilac)
-    label("订阅额度剩余", 20, 197, 13, .white)
+      edge, 223, 12, lilac, true)
+    track(248, ctx?.percent, lilac)
+    label("订阅额度剩余", 20, 272, 13, .white)
     let stale = quota?.isStale(at: now) ?? true
     if let q = quota {
       let t = q.timestamp.formatted(date: .omitted, time: .shortened)
-      label((stale ? "已过期 · " : "快照 · ") + t, edge, 198, 11, muted, true)
+      label((stale ? "已过期 · " : "快照 · ") + t, edge, 273, 11, muted, true)
     }
     let windows = [quota?.primary, quota?.secondary].compactMap { $0 }
     if windows.isEmpty || stale {
-      label("等待新的额度记录", 20, 230)
+      label("等待新的额度记录", 20, 305)
       return
     }
     for (index, w) in windows.enumerated() {
-      let y = CGFloat(226 + index * 46)
+      let y = CGFloat(301 + index * 46)
       let left = w.reset > now ? w.left : nil
       label(w.period + "   " + w.percent(at: now), 20, y, 12, mint)
       label(w.countdown(at: now) + (left == nil ? "" : "后重置"), edge, y, 12, muted, true)
@@ -207,7 +226,7 @@ extension Monitor {
     card.sample = data
     card.quota = quota
     let two = quota?.secondary != nil && quota?.primary != nil && quota?.isStale(at: now) == false
-    let size = NSSize(width: 366, height: two ? 318 : 272)
+    let size = NSSize(width: 382, height: two ? 393 : 347)
     details.setContentSize(size)
     guard let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
     let r = panel.frame
