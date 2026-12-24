@@ -60,20 +60,16 @@ package struct Quota: Equatable {
     let f = ISO8601DateFormatter()
     if raw.contains(".") { f.formatOptions.insert(.withFractionalSeconds) }
     guard let date = f.date(from: raw) else { return nil }
-    planID = Self.identifier(limits["plan_type"] as? String)
+    let code = (limits["plan_type"] as? String)?.lowercased()
+    switch code {
+    case "pro_lite": planID = "prolite"
+    case "pro_max": planID = "promax"
+    default: planID = code.flatMap { Self.labels[$0] == nil ? nil : $0 }
+    }
     timestamp = date
     primary = Window(limits["primary"])
     secondary = Window(limits["secondary"])
   }
-  private static func identifier(_ raw: String?) -> String? {
-    let code = raw?.lowercased()
-    switch code {
-    case "pro_lite": return "prolite"
-    case "pro_max": return "promax"
-    default: return code.flatMap { Self.labels[$0] == nil ? nil : $0 }
-    }
-  }
-  static func label(_ raw: String?) -> String? { identifier(raw).flatMap { labels[$0] } }
   package func isStale(at now: Date) -> Bool {
     now.timeIntervalSince(timestamp) >= 900 || timestamp.timeIntervalSince(now) > 60
   }

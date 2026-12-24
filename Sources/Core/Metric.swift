@@ -1,6 +1,5 @@
 package enum Metric: String, CaseIterable {
-  case membership, input, miss, hit, output, rate, turn, turnCalls, apiValue, monthly, context,
-    remaining,
+  case membership, input, miss, hit, output, rate, turn, turnCalls, apiValue, context, remaining,
     quota, reset
   package static let standard: [Metric] = [
     .input, .miss, .hit, .output, .rate, .context, .remaining,
@@ -17,7 +16,6 @@ package enum Metric: String, CaseIterable {
     case .turn: return "本轮"
     case .turnCalls: return "本轮调用"
     case .apiValue: return "API 折合"
-    case .monthly: return "本月折合"
     case .context: return "上下文"
     case .remaining: return "剩余"
     case .quota: return "额度余量"

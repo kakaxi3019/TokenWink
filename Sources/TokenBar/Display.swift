@@ -82,11 +82,6 @@ extension Monitor {
         let amount = mode == "turn" ? api?.turn : mode == "last" ? api?.last : api?.session
         value = amount.map(APIValue.dollars)
         color = mint
-      case .monthly:
-        if let month = month(at: now) {
-          value = APIValue.dollars(month.amount) + (month.partial ? "（部分）" : "")
-        }
-        color = gold
       case .context: value = ctx.map { compact($0.used) }
       case .remaining:
         value = ctx?.display
@@ -132,7 +127,6 @@ extension Monitor {
 // A separate, click-through panel keeps the anchor and keyboard focus stable.
 final class DetailCard: NSView {
   var sample: Usage?
-  var monthly: MonthlyValue?
   var source: Source = .unknown
   var quota: Quota?
   var now = Date()
@@ -187,14 +181,6 @@ final class DetailCard: NSView {
     ).fill()
     label(badge, 25, 15, 14, color)
     let api = source == .openAI ? sample?.api : nil
-    let plan = quota?.isStale(at: now) == false ? quota?.plan : nil
-    let message =
-      monthly.map { "本月折合 " + $0.comparison } ?? api?.comparison(plan: plan)
-      ?? (api?.session != nil || api?.turn != nil ? "按标准 API 价格估算" : "")
-    let messageFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-    if width + 26 + (message as NSString).size(withAttributes: [.font: messageFont]).width <= edge {
-      label(message, edge, 17, 12, mint, true)
-    }
     for (x, name, value, color) in [
       (CGFloat(20), "模型调用", sample?.turnCalls, blue),
       (132, "未缓存输入", turn?.missed, gold),
@@ -223,22 +209,6 @@ final class DetailCard: NSView {
     }
     usageRow("本轮总处理量", turn?.sum, api?.turn, 155)
     usageRow("会话累计", sample?.total.sum, api?.session, 178)
-    NSGraphicsContext.saveGraphicsState()
-    defer { NSGraphicsContext.restoreGraphicsState() }
-    if let monthly, let fee = APIValue.fee(monthly.plan) {
-      color.withAlphaComponent(0.085).setFill()
-      NSBezierPath(
-        roundedRect: CGRect(x: 14, y: 204, width: bounds.width - 28, height: 36), xRadius: 9,
-        yRadius: 9
-      ).fill()
-      label(monthly.partial ? "本月已计（部分）" : "本月订阅价值", 23, 214, 12, color)
-      label(String(format: "月费 $%.0f", fee), 206, 214, 12, muted, true)
-      let amount = APIValue.dollars(monthly.amount)
-      label((amount.hasPrefix("<") ? "API " : "API ≈ ") + amount, edge - 3, 212, 14, color, true)
-      let shift = NSAffineTransform()
-      shift.translateX(by: 0, yBy: 44)
-      shift.concat()
-    }
     NSColor.white.withAlphaComponent(0.12).setFill()
     CGRect(x: 20, y: 207, width: edge - 20, height: 1).fill()
     let ctx = sample?.context
@@ -292,11 +262,10 @@ extension Monitor {
     let now = Date()
     card.now = now
     card.sample = data
-    card.monthly = month(at: now)
     card.source = source
     card.quota = quota
     let two = quota?.secondary != nil && quota?.primary != nil && quota?.isStale(at: now) == false
-    let size = NSSize(width: 382, height: (two ? 393 : 347) + (card.monthly == nil ? 0 : 44))
+    let size = NSSize(width: 382, height: two ? 393 : 347)
     details.setContentSize(size)
     guard let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
     let r = panel.frame

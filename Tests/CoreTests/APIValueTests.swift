@@ -13,8 +13,6 @@ extension CoreTests {
       XCTAssertNil(APIValue.price(counts, model: "gpt-unknown"))
     }
     XCTAssertEqual(APIValue.dollars(0.003), "<$0.01")
-    XCTAssertEqual(APIValue(session: 120).comparison(plan: "Pro 100"), "本会话 ≈ 1.20 倍美区月费")
-    XCTAssertNil(APIValue(session: 10).comparison(plan: "Free"))
   }
 
   private func pricedTurn(_ model: String, provider: String = "openai", index: Int) -> Data {

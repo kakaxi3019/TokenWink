@@ -6,18 +6,14 @@ TokenBar is an independent menu bar companion for Codex Desktop. It shows token 
 
 ![Example using synthetic usage data](docs/preview.png)
 
-Hover for 250 ms to see the latest turn, total usage, context and recorded quota windows. The card dismisses on pointer exit and passes clicks through. Left-click to switch between the conversation and the latest turn. Right-click or Control-click and choose 显示字段 to toggle fourteen metrics (本轮调用 always shows the latest turn’s call count), use 精简布局 for a compact preset or 恢复默认字段 to reset.
+Hover for 250 ms to see the latest turn, total usage, context and recorded quota windows. The card dismisses on pointer exit and passes clicks through. Left-click to switch between the conversation and the latest turn. Right-click or Control-click and choose 显示字段 to toggle thirteen metrics (本轮调用 always shows the latest turn’s call count), use 精简布局 for a compact preset or 恢复默认字段 to reset.
 
 <img src="docs/details.png" width="345" alt="Hover card with simulated usage and quota windows">
 <img src="docs/custom-provider.png" width="345" alt="Custom provider example">
 
 The optional 会员 / 接入来源 badge shows the plan reported by recent OpenAI usage data, or a provider label. Names follow [Codex status](https://github.com/openai/codex/blob/main/codex-rs/tui/src/subscription.rs). Individual plans include Free, Go, Plus, and [Pro 100, Pro 200, and Pro 500](https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers). The three Pro tiers correspond to `prolite`, `pro`, and `promax`, respectively. Detected custom, local and unidentified connections hide ChatGPT quotas. This is a log-based hint. It cannot authenticate proxies that reuse official metadata or distinguish accounts with the same plan.
 
-The hover card estimates API-equivalent USD for the turn and conversation. Enable 显示字段 → API 折合 to show the selected scope on the strip. Enable 本月折合 for the monthly estimate. It stays fixed when you switch scopes.
-
-With a fresh Go, Plus or Pro snapshot, TokenBar compares this local calendar month's API equivalent across sessions on the current plan with one US list-price month. It uses call timestamps, deduplicates matching timestamps and cumulative counts, and excludes other plans. Accounts sharing the same plan and log directory cannot be distinguished. Billing periods, taxes, credits and local prices may differ. This figure does not measure actual savings or remaining quota. While unavailable, the header can show the conversation comparison labeled 本会话.
-
-A background worker checks JSONL files modified this month in `sessions/` and `archived_sessions/`. After initial indexing it checks roughly every 30 seconds while visible, reusing in-memory cursors and reading only additions to growing plain logs. Optional `zstd` in standard Homebrew or MacPorts locations enables streaming compressed logs without writing decompressed files. 部分 indicates incomplete coverage, such as unreadable archives, missing plan data, unknown rates or gaps. Deleted or remote-only logs cannot be counted.
+The hover card estimates API-equivalent USD for the turn and conversation. Enable 显示字段 → API 折合 to show the selected scope on the strip.
 
 The [bundled rates](Sources/Core/APIValue.swift) use [OpenAI Standard text prices](https://developers.openai.com/api/docs/pricing) as of 2026-12-24. Each call is priced separately for uncached input, cached input and output. Applicable long rates start above 272,000 input tokens including cache. Estimates exclude separate cache writes, tools, multimodal adjustments, speed premiums and discounts. Turn and conversation estimates scan the selected OpenAI log, up to 8 MiB per refresh and then incrementally. Unsupported providers, missing calls and unknown rates suppress affected estimates.
 

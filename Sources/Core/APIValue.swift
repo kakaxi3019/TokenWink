@@ -33,17 +33,6 @@ package struct APIValue: Equatable {
     return String(format: "$%.2f", amount)
   }
 
-  package static func fee(_ plan: String) -> Double? {
-    ["Go": 8.0, "Plus": 20, "Pro 100": 100, "Pro 200": 200, "Pro 500": 500][plan]
-  }
-
-  package func comparison(plan: String?) -> String? {
-    guard let session, session > 0, let plan, let fee = Self.fee(plan) else { return nil }
-    let ratio = session / fee
-    if ratio >= 1 { return String(format: "本会话 ≈ %.2f 倍美区月费", ratio) }
-    let percent = ratio < 0.001 ? "<0.1%" : String(format: "%.1f%%", ratio * 100)
-    return "本会话折合美区月费 " + percent
-  }
 }
 
 // A forward-only cursor for the selected session. Never price historical calls
@@ -101,7 +90,7 @@ package final class ValueReader {
   }
 }
 
-struct Ledger {
+private struct Ledger {
   var previous: Counts?
   var baseline: Counts?
   var turnCounts: Counts? { baseline.flatMap { previous?.minus($0) } ?? previous }
@@ -113,9 +102,7 @@ struct Ledger {
   ]
   .map { Data("\"\($0)\"".utf8) }
 
-  mutating func consume(
-    _ line: Data, onCall: ([String: Any], Counts, Double?) -> Void = { _, _, _ in }
-  ) {
+  mutating func consume(_ line: Data) {
     guard Self.keys.contains(where: { line.range(of: $0) != nil }),
       let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
       let p = row["payload"] as? [String: Any]
@@ -137,11 +124,9 @@ struct Ledger {
         guard let u = Usage(row: row, includeQuota: false), u.total != previous else { return }
         let delta: Counts? = previous == nil ? u.total : previous.flatMap { u.total.minus($0) }
         previous = u.total
-        let cost =
-          delta == u.last && provider == "openai"
-          ? model.flatMap { APIValue.price(u.last, model: $0) } : nil
-        if provider == "openai" { onCall(row, u.total, cost) }
-        guard let cost else {
+        guard delta == u.last, provider == "openai", let model,
+          let cost = APIValue.price(u.last, model: model)
+        else {
           value = APIValue()
           return
         }
