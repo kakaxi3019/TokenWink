@@ -1,8 +1,8 @@
 <p align="center"><img src="docs/icon.png" width="92" alt=""></p>
 <h1 align="center">TokenBar</h1>
-<p align="center"><strong>A floating token monitor for Codex Desktop on macOS.</strong></p>
+<p align="center"><strong>The missing status bar for Codex Desktop on macOS.</strong></p>
 <p align="center">
-  <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip"><strong>Download for Mac ↓</strong></a> · <a href="#install">Install</a> · <a href="README.en.md">User guide</a> · <a href="CHANGELOG.md">Changelog</a>
+  <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg"><strong>Download for Mac ↓</strong></a> · <a href="#install">Install</a> · <a href="README.en.md">User guide</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 <p align="center">
   <a href="https://github.com/kakaxi3019/TokenBar/actions/workflows/macos.yml"><img src="https://github.com/kakaxi3019/TokenBar/actions/workflows/macos.yml/badge.svg" alt="macOS checks"></a>
@@ -10,20 +10,36 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-57dbb2" alt="MIT"></a>
 </p>
 
-TokenBar follows your active chat. Switch between turn and session totals. Check cache hits, remaining context and estimated API cost without leaving Codex.
+**See token usage as you work.** TokenBar follows the active Codex chat. Click to switch between this turn and the full chat, or hover for remaining context and estimated API cost.
 
-![Switch Codex chats, click TokenBar for turn totals, hover for a breakdown and right-click for exact counts and switch from Compact to Standard. The bar moves to the top as the window expands and returns below when restored. Sample data.](docs/demo.gif)
+Local token counting · No API key · No telemetry
+
+![Switch Codex chats, click TokenBar for turn totals, hover for a breakdown and right-click for exact counts and switch from Compact to Standard. The bar moves to the top as the window expands and returns below when restored. Sample data.](docs/demo.en.gif)
 
 ## Install
 
-**[Download TokenBar for macOS](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip)** · Apple silicon and Intel · macOS 13+ · [SHA-256](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip.sha256)
+**[Download TokenBar for macOS](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg)** · Apple silicon and Intel · macOS 13+ · [SHA-256](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg.sha256)
 
-Unzip, drag **TokenBar.app** to Applications and open it alongside Codex Desktop. No Swift installation or API key needed. TokenBar reads local session logs. Reopen it after quitting Codex.
+1. Open the DMG and drag **TokenBar.app** into **Applications**. Prefer a [ZIP](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip)? Unzip it first.
+2. Open TokenBar alongside Codex Desktop. The first launch shows input, output and cached input.
+3. Optional · Right-click the bar → **TokenBar → Start with Codex**.
 
 The download is ad hoc signed and has no Apple notarization. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before proceeding.
 
 <details>
-<summary>Build from source for automatic startup with Codex</summary>
+<summary>Install with Homebrew</summary>
+
+```bash
+brew tap kakaxi3019/tokenbar https://github.com/kakaxi3019/TokenBar.git
+brew install --cask kakaxi3019/tokenbar/tokenbar
+```
+
+Quit TokenBar before running `brew upgrade --cask kakaxi3019/tokenbar/tokenbar`.
+
+</details>
+
+<details>
+<summary>Build from source</summary>
 
 Requires Swift 5.9+. Run `xcode-select --install` if you need Apple’s command line tools.
 
@@ -57,7 +73,9 @@ Bring Codex to the front and open a local chat with a completed model call.
 
 ## Update or remove
 
-**Downloaded app** · Quit TokenBar and replace it with the latest copy, or move it to the Trash to uninstall.
+Choose **TokenBar → Check for Updates** to check GitHub on demand. Nothing installs automatically.
+
+**Downloaded app** · Quit TokenBar and replace it in the same folder. Before removing it, turn off **Start with Codex**, then quit and move the app to the Trash. For Homebrew, use `brew uninstall --cask kakaxi3019/tokenbar/tokenbar` instead.
 
 **Source install** · From the repository directory, run `git pull --ff-only` and repeat your install command. To remove TokenBar, run `scripts/manage.sh uninstall`. Your Codex files stay intact.
 

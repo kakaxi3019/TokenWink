@@ -36,3 +36,5 @@ Run `swift scripts/icon.swift` only when the artwork changes. It uses Xcode’s 
 The build strips local symbols from the packaged executables before signing. Retain the matching SwiftPM binaries and dSYMs for debugging.
 
 For a release, update both bundle version fields in `scripts/build.sh` and the changelog, then run `scripts/check.sh` and `scripts/package.sh vX.Y.Z`. An authorized maintainer pushing a matching semantic version tag triggers a **draft** with a universal Apple silicon and Intel DMG and ZIP with separate SHA-256 checksums. The package script rejects mismatched versions, keeps the native app intact and verifies signatures, executable permissions and both architectures after extraction. Keep the asset name stable for the README download links. Verify the extracted app on a separate Mac and review signing, installation and release notes before publishing. The current workflow does not notarize or publish automatically.
+
+After publishing, set the version and SHA-256 in `Casks/tokenbar.rb` from the published DMG. Test the tap before announcing the release.

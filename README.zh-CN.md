@@ -2,24 +2,40 @@
 
 # TokenBar
 
-[English](README.md) · [下载 Mac 版 ↓](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip) · [用量说明](#用量说明) · [更新与卸载](#更新与卸载)
+[English](README.md) · [下载 Mac 版 ↓](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg) · [用量说明](#用量说明) · [更新与卸载](#更新与卸载)
 
 [隐私与联网说明](PRIVACY.md) · [贡献指南](CONTRIBUTING.md) · [更新记录](CHANGELOG.md) · [MIT](LICENSE)
 
-在 Codex 当前窗口旁查看本轮和整个会话的 Token 用量、缓存命中率、上下文和额度。自动跟随本地对话，无需 API Key，不上传日志。界面跟随系统语言，支持简体中文和英文。
+**给 Mac 上的 Codex 加一条用量状态栏。** 自动跟随当前对话，单击切换本轮和累计用量，悬停查看上下文余量和 API 估价。
+
+本地统计 · 无需 API Key · 无遥测
 
 ![切换会话，单击浮条切换统计范围，悬停查看用量，右键查看精确明细并从精简切换到标准布局。窗口放大后浮条移至顶部，还原后回到底部。对话与用量均为示例](docs/demo.gif)
 
 ## 安装
 
-**[下载 TokenBar 通用版](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip)** · macOS 13+ · Apple 芯片和 Intel · [SHA-256 校验值](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip.sha256)
+**[下载 TokenBar 通用版](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg)** · macOS 13+ · Apple 芯片和 Intel · [SHA-256 校验值](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg.sha256)
 
-解压后将 **TokenBar.app** 拖到「应用程序」，打开 Codex 桌面应用和 TokenBar 即可。无需安装 Swift。退出 Codex 后，下次使用时需重新打开 TokenBar。
+1. 打开 DMG，将 **TokenBar.app** 拖到「应用程序」。也可以[下载 ZIP](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip) 后解压安装。
+2. 打开 Codex 桌面应用和 TokenBar。首次安装默认精简布局，显示输入、输出和缓存命中。
+3. 如需自动启动，右键浮条，勾选 **TokenBar → 随 Codex 启动**。
 
 下载版采用临时签名，未经 Apple 公证。若系统拦截，请先阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)，确认来源可信后再决定是否打开。
 
 <details>
-<summary>希望随 Codex 自动启动？从源码安装</summary>
+<summary>通过 Homebrew 安装</summary>
+
+```bash
+brew tap kakaxi3019/tokenbar https://github.com/kakaxi3019/TokenBar.git
+brew install --cask kakaxi3019/tokenbar/tokenbar
+```
+
+更新时先退出 TokenBar，再运行 `brew upgrade --cask kakaxi3019/tokenbar/tokenbar`。
+
+</details>
+
+<details>
+<summary>从源码安装</summary>
 
 需要 **Swift 5.9+**。首次使用可运行 `xcode-select --install` 安装 Apple 命令行工具，再用 `swift --version` 检查版本。项目没有第三方依赖。
 
@@ -68,7 +84,7 @@ scripts/manage.sh install
 - **模型调用**　按本轮日志中累计用量增长的次数估算。一次提问可能触发多次模型调用，每次都可能再次读取历史上下文。重复快照和仅更新额度的事件不增加次数。缺少任务边界或出现计数回退时显示 —。不产生用量记录的请求无法统计。
 - **本轮用量**　未缓存输入、缓存输入和输出的总和，包含重复读取的历史内容。它不等于你输入的文字量，也不能直接折算成账单。
 - **统计范围**　在「统计范围」中选择「本轮对话」「会话累计」或「最近一次调用」，切换输入、输出、命中量和命中率的统计范围。本轮从最近一次任务开始事件算起，包含该任务的多次模型调用。
-- **布局与字段**　可逐项勾选 15 个字段，至少保留一项。勾选「本轮调用」即可在浮条查看当前任务的模型调用次数，切换统计范围时仍显示本轮次数。菜单标题显示当前布局，预设旁有勾选标记。选「精简」只看输入、输出和缓存命中。「标准」恢复默认七项，「专业」提供模型、调用、折合价和额度等信息。组合不匹配预设时显示「自定义」。设置在本机保存。
+- **布局与字段**　可逐项勾选 15 个字段，至少保留一项。勾选「本轮调用」即可在浮条查看当前任务的模型调用次数，切换统计范围时仍显示本轮次数。菜单标题显示当前布局，预设旁有勾选标记。选「精简」只看输入、输出和缓存命中。「标准」显示七项，「专业」提供模型、调用、折合价和额度等信息。组合不匹配预设时显示「自定义」。设置在本机保存。
 - **额度**　浮条优先显示有效的主窗口，有低额度提醒时改为显示剩余比例最低的有效窗口及其重置时间，悬停可查看全部有效窗口。根据最近本地记录显示剩余比例、周期与重置倒计时。快照满 15 分钟后，悬停卡片与明细仅显示上次剩余量并标注过期。达到对应重置时间后隐藏该值。本地索引缺少账号或用户标识时，只显示当前会话的快照。
 
 ![精简布局示例](docs/compact.png)
@@ -138,7 +154,11 @@ K 和 M 分别按千和百万取整显示，明细保留精确值。缓存命中
 
 ## 更新与卸载
 
-**下载版**　退出 TokenBar 后，用新版替换旧应用即可更新。卸载时将应用移到废纸篓。
+右键浮条，选择 **TokenBar → 检查更新**，按需查询 GitHub 最新版本。不会自动下载或安装。
+
+**下载版**　退出 TokenBar 后，在原位置替换应用即可更新。卸载前先取消「随 Codex 启动」，再退出并移到废纸篓。Homebrew 用户取消随启并退出后，运行 `brew uninstall --cask kakaxi3019/tokenbar/tokenbar`。
+
+旧下载版如果从未保存任何偏好，也没有随启服务，升级时会被识别为新安装。选择「布局与字段 → 标准」即可恢复原来的七项。
 
 **源码版**　默认安装会在本机编译并临时签名，安装用户级 LaunchAgent，在登录期间监听 Codex 启动事件。手动安装会移除之前安装的随启服务。只编译可运行 `scripts/build.sh`，产物在 `.build/TokenBar.app`。
 

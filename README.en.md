@@ -2,7 +2,7 @@
 
 [Quick start](README.md) · [中文说明](README.zh-CN.md) · [Contributing](CONTRIBUTING.md)
 
-The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 15 metrics. The menu shows the active layout or Custom. Compact shows Input, Output and Cached only. Calls always refers to the latest turn. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
+The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 15 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. Calls always refers to the latest turn. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
 
 ![TokenBar with the English interface and sample data](docs/english.png)
 
@@ -40,9 +40,11 @@ Right-click → **Codex tools** to copy `/status`, open settings or visit the [u
 
 ## Download and install
 
-[Download the universal ZIP](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.zip) for Apple silicon and Intel Macs running macOS 13+. Unzip it, move TokenBar.app into Applications and open it with Codex Desktop. The download is ad hoc signed and has no Apple notarization. Review [Apple’s guidance](https://support.apple.com/en-us/102445) if blocked. This version starts manually. Quit the app before replacing it or moving it to the Trash.
+[Download the universal DMG](https://github.com/kakaxi3019/TokenBar/releases/latest/download/TokenBar-macOS-universal.dmg) for Apple silicon and Intel Macs running macOS 13+. Open it, move TokenBar.app into Applications and open it with Codex Desktop. The download is ad hoc signed and has no Apple notarization. Review [Apple’s guidance](https://support.apple.com/en-us/102445) if blocked. Right-click → **TokenBar → Start with Codex** to enable automatic startup. **Check for Updates** queries GitHub only when clicked. Quit before replacing the app in the same folder. Disable automatic startup before removing the app. See [other install options](README.md#install).
 
-## Build from source for automatic startup
+Upgrade in place to keep your startup path. A previous download with no saved preferences or launch agent looks like a fresh install. Choose **Layout & fields → Standard** to restore the older seven-field view.
+
+## Build from source
 
 Use macOS 13 or later with Swift 5.9+ and a Codex desktop installation that writes local session logs. Install Apple's developer tools with `xcode-select --install` if needed. No third-party packages or elevated privileges are required.
 
