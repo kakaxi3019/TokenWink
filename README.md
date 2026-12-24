@@ -1,55 +1,24 @@
-# TokenBar
+<p align="center"><img src="docs/icon.png" width="92" alt=""></p>
+<h1 align="center">TokenBar</h1>
+<p align="center"><strong>See what each Codex prompt costs in tokens, right beside your chat.</strong></p>
+<p align="center">
+  <a href="README.zh-CN.md">简体中文</a> · <a href="#install">Install</a> · <a href="README.en.md">User guide</a> · <a href="CHANGELOG.md">Changelog</a>
+</p>
+<p align="center">
+  <a href="https://github.com/kakaxi3019/TokenBar/actions/workflows/macos.yml"><img src="https://github.com/kakaxi3019/TokenBar/actions/workflows/macos.yml/badge.svg" alt="macOS checks"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B-172333" alt="macOS 13+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-57dbb2" alt="MIT"></a>
+</p>
 
-[English guide](README.en.md) · [贡献指南](CONTRIBUTING.md) · [MIT](LICENSE)
+![Four native previews showing session totals, one turn, a custom provider and a low-context reminder](docs/demo.gif)
 
-TokenBar 是一个独立的 macOS 菜单栏应用。它在 Codex 桌面窗口下方显示当前会话的 Token 用量，切换对话时跟随本地导航记录。无需 API Key，运行时不联网。
+TokenBar follows the local conversation you open in Codex Desktop. See the latest turn, cached input, model calls and remaining context without leaving your editor. The demo uses synthetic data.
 
-![宽窗口，累计输入 250 万，其中 240 万缓存命中，命中率 96%](docs/preview.png)
+**No API key, telemetry or screenshot access.** Usage stays on your Mac. English and Simplified Chinese follow your system language.
 
-窗口变窄时自动分两行。以下截图均使用模拟数据。
+## Install
 
-![窄窗口双行显示](docs/narrow.png)
-
-## 悬停查看本轮和额度
-
-鼠标停留约 0.25 秒即可展开详情，移开自动收起。卡片不接管键盘焦点，点击会穿透卡片。左键单击浮条在「会话累计」与「本轮提问」之间切换。右键或按住 Control 单击打开菜单。
-
-<img src="docs/details.png" width="345" alt="本轮调用次数、用量拆分、会话累计、上下文和两档额度的悬停卡片">
-<img src="docs/custom-provider.png" width="345" alt="第三方接入示例">
-
-- **会员 / 接入来源**　悬停卡片显示套餐或服务来源。右键 → 显示字段 → 会员 / 接入来源，可将徽章固定在浮条。OpenAI 会话根据近期额度快照的 `plan_type` 显示套餐，名称与 [Codex 状态页](https://github.com/openai/codex/blob/main/codex-rs/tui/src/subscription.rs)一致。个人套餐包括 Free、Go、Plus 和 [Pro 100、Pro 200、Pro 500](https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers)，三档 Pro 分别对应 `prolite`、`pro`、`promax`。套餐缺失或过期只显示来源。第三方与本地服务显示识别出的服务名或「自定义接入」，不套用 ChatGPT 订阅额度。
-- **动态短评**　重新悬停时，右上角会轮换显示与当前会话相关的短评。命中率、模型调用次数、Token 里程碑和剩余上下文均取自本地统计。Free、Go、Plus 和三档 Pro 各有专属问候，仅在 OpenAI 套餐快照有效时显示。付费个人套餐的会话 API 等值达到 $100 或本轮达到 $10 时，还会出现高用量短评。这些短评不代表实际节省金额。
-- **API 折合**　悬停查看本轮、会话累计的 API 等值。右键 → 显示字段 → API 折合，可在浮条显示当前统计模式的金额。
-- **模型调用**　按本轮日志中累计用量增长的次数估算。一次提问可能触发多次模型调用，每次都可能再次读取历史上下文。重复快照和仅更新额度的事件不增加次数。缺少任务边界或出现计数回退时显示 —。不产生用量记录的请求无法统计。
-- **本轮用量**　未缓存输入、缓存输入和输出的总和，包含重复读取的历史内容。它不等于你输入的文字量，也不能直接折算成账单。
-- **统计范围**　在「统计范围」中选择「本轮提问」「会话累计」或「最近一次调用」，切换输入、输出、命中量和命中率的统计范围。本轮从最近一次任务开始事件算起，包含该任务的多次模型调用。
-- **显示字段**　可逐项勾选 15 个字段，至少保留一项。勾选「本轮调用」即可在浮条查看当前任务的模型调用次数，切换统计范围时仍显示本轮次数。选择「精简布局」仅显示本轮、命中率、上下文剩余和额度余量。「恢复默认字段」还原原有七项。设置在本机保存。
-- **额度**　浮条优先显示有效的主窗口，有低额度提醒时改为显示剩余比例最低的有效窗口及其重置时间，悬停可查看全部有效窗口。根据最近本地记录显示剩余比例、周期与重置倒计时。快照超过 15 分钟或已到重置时间，等待新记录，不推断已恢复满额。切换账号后请核对快照时间，日志没有可靠的账号标识。
-
-### 上下文、额度提醒与 Codex 工具箱
-
-<img src="docs/guidance.png" width="345" alt="示例数据，剩余上下文 12% 时右键查看建议">
-
-- 上下文剩余 ≤30% 时变为黄色，≤15% 时提示压缩，≤5% 时提醒先做小结。右键浮条，展开顶部提醒即可复制 `/compact` 或交接提示词。
-- 交接时，把提示词粘贴到原对话并发送，复制模型返回的摘要，再选「在当前项目新建对话」，将摘要粘贴过去。新对话使用所跟随或锁定会话的工作目录。命令和提示词只复制，不自动发送。
-- OpenAI 额度剩余 ≤10% 时浮条会临时标出周期和余量，≤5% 时加强提示，耗尽时可查看重置倒计时。过期快照、已重置的窗口和第三方接入不会触发额度提醒。提示优先于动态短评，不弹通知。
-- 右键 → **Codex 工具箱** 可复制 `/status`、打开设置和网页版用量页。配置与指令子菜单使用文本编辑打开全局和项目的 `config.toml`、`AGENTS.md`。项目配置从工作目录向上查找到 Git 根目录，找不到仓库时只看当前目录。缺失的文件会置灰，不会自动创建。Finder 子菜单可定位工作目录、Codex 主目录和两处 Skills 目录。
-- 右键 → **显示字段** 可选「模型」「推理强度」，默认关闭。使用本地日志或索引中的会话设置，无法识别时显示 —。
-
-### 右上角的动态短评
-
-<img src="docs/weekly.png" width="330" alt="周额度短评示例">
-<img src="docs/milestone.png" width="330" alt="会话里程碑示例">
-
-- **周额度**　只采用 15 分钟内、尚未到重置时间的 7 天快照。共享额度可能也包含 ChatGPT 的使用。低余量时采用温和提示，重置时间已过就等待新记录。
-- **个人里程碑**　按同一账号、同一用户在本机有用量的主会话统计，包含归档会话，排除子任务。统计新建对话的天数、连续新建日、本地首段对话周年和单会话 Token 用量新高。继续旧对话不会增加新建日。历史缺失或删除会影响结果。无法确认账号时省略跨会话统计。
-- **套餐彩蛋**　Free、Go、Plus 和三档 Pro 有各自的短句，例如「本轮 13 次调用，默契十足！」指本轮提问触发了 13 次模型调用。「会话累计」则涵盖整个对话。第三方接入不显示 ChatGPT 套餐或额度彩蛋。
-
-跨会话统计使用本地 SQLite 索引中的时间和用量字段，账号标识仅在只读查询内用于匹配。停留在同一会话时缓存约 5 分钟，切换会话或跨日时刷新。会话调用里程碑复用 API 估价过程里可核对的用量增长次数。不会额外遍历历史对话文件，也不上传数据。
-
-## 安装
-
-需要 macOS 13 或更高版本、Swift 5.9+ 和带本地会话日志的 Codex 桌面应用。首次使用可运行 `xcode-select --install` 安装 Apple 命令行工具，再用 `swift --version` 检查版本。项目没有第三方依赖。
+You need macOS 13+, Swift 5.9+ and Codex Desktop with local session logs. Run `xcode-select --install` first if you need Apple's command line tools.
 
 ```bash
 git clone https://github.com/kakaxi3019/TokenBar.git
@@ -57,56 +26,32 @@ cd TokenBar
 scripts/manage.sh install
 ```
 
-安装脚本在本机编译并临时签名，将应用放在 `~/Applications/TokenBar.app`。无需 sudo。默认安装用户级 LaunchAgent，在登录期间监听 Codex 启动事件。Codex 已运行时，TokenBar 会立即启动。退出 Codex 时浮条退出，监听器留在后台等待下一次启动。
+This builds and ad hoc signs the app locally in `~/Applications`. A user LaunchAgent opens it with Codex. Prefer manual startup? Run `scripts/manage.sh install --manual` instead. Neither mode needs sudo.
 
-只想手动启动可改用 `scripts/manage.sh install --manual`，这也会关闭本项目之前安装的随启服务。之后用 `open ~/Applications/TokenBar.app` 打开。若只想编译，运行 `scripts/build.sh`，产物在 `.build/TokenBar.app`。
+## First minute
 
-## 使用
+Open a local chat and finish one model call. The bar appears while Codex is in front and moves above the window when space below runs out.
 
-1. 打开 Codex 的一个本地对话，等一次模型调用结束。浮条在 Codex 位于前台时出现。
-2. 右键点击浮条或点击 macOS 菜单栏的仪表盘图标，选择「用量明细」查看精确数值。一次提问可能触发多次模型调用。
-3. 窗口下方放不下浮条时（如全屏或最大化），浮条自动移到窗口顶部。拖动可分别保存两种布局的位置。菜单可重置位置、隐藏或恢复浮条。
-4. 并行工作时可锁定最近的会话，◆ 表示已锁定。在「会话」中选择「自动跟随」恢复自动切换。
-
-| 显示 | 含义 |
+| Action | Result |
 | --- | --- |
-| 本轮 | 任务开始前后输入和输出累计值的差额之和，不重复加缓存。无可靠基线时显示 — |
-| 输入 | 含缓存命中的输入总量。未命中 = 输入 − 命中 |
-| 输出 | 日志中的输出 Token，不与输入合并 |
-| 命中率 | 命中 ÷ 输入。输入为零时显示 — |
-| 上下文 | 按最近一次调用的 total_tokens 估算，三种显示模式下相同 |
-| 剩余 | 按模型窗口上限估算，≤25% 橙色，≤10% 红色。缺少窗口信息时显示 — |
+| Click | Switch between session totals and the latest turn |
+| Hover | Inspect calls, cached and uncached input, output, estimated API cost and quota |
+| Right-click | Pin a chat, select fields or open Codex tools |
+| Drag | Move the bar. Top and bottom positions are remembered separately |
+| Click the menu bar gauge | Restore a hidden bar or reset its position |
 
-### API 等值怎么算
+Choose Compact, Standard or Pro under **Fields**. The bar fits two lines. Hover to reveal any items behind **+N**. A turn can include many model calls that reuse the same context. Cached input is already included in input totals.
 
-按每次请求的模型和 [OpenAI 标准文本单价](https://developers.openai.com/api/docs/pricing) 计算未命中输入、缓存命中和输出，再加总美元金额。适用长上下文价的模型按单次输入（含缓存）是否超过 272,000 判断。内置[价格表](Sources/Core/APIValue.swift)更新于 2026-12-24。未单列缓存写入、工具、多模态、加速或折扣等费用。此金额仅供比较，不代表已付费用或实际节省。
+## When context runs low
 
-卡片最上方两行显示本轮和会话累计的 Token 数与 API 等值。计价在后台进行，期间显示「计算中…」。缺少历史记录、无法确认用量或模型价格未知时，受影响的值显示「—」。第三方接入不显示卡片中的 OpenAI 估价。
+At 15% remaining, right-click for a compression command or a handoff prompt. TokenBar copies text only. You choose when to send it. At 10% quota remaining, the most depleted active window takes priority. Quota sharing requires matching account, user and plan. Custom providers skip ChatGPT plan and cost estimates.
 
-长会话可能分成多个文件。TokenBar 根据当前会话的 `history_base` 回溯同一会话的关联分段，只计算指定字节范围。普通 JSONL 可直接读取。若历史段已压缩为 `.jsonl.zst`，可用 `brew install zstd` 安装可选解压工具（支持 Homebrew 和 MacPorts 标准路径）。本地流式解压，不写出解压文件。缺少工具时仍可读取当前文件的 Token 数，并在数据完整时显示本轮估价。
+Estimates use standard text prices and can differ from actual charges. Navigation depends on undocumented local events and may miss a window switch. Pin the conversation if needed. See [data sources and limitations](README.en.md#privacy-and-limitations).
 
-最近六个会话的计价进度仅保存在内存中。未变化的会话切回时复用进度，追加时只读新增内容。首次打开或缓存淘汰后需要重新计价。
+## Update or remove
 
-为限制首次加载开销，找到最新数据后，向前查找任务边界最多回溯到文件尾部约 16 MiB。极长任务或旧版日志可能缺少本轮数值。额度优先采用当前会话和同套餐 OpenAI 会话中较新的快照，其他会话每 15 秒最多检查 8 个文件，各读取末尾至多 64 KiB。它可能滞后于官方账户页。徽章仅反映本地日志中的声明，无法验证代理的真实上游。若服务复用官方标识和套餐数据，或多个账号使用同一套餐，显示可能有误。
+Run `git pull --ff-only` and repeat your install command. To uninstall, run `scripts/manage.sh uninstall` from the checkout. Codex files stay intact.
 
-K 和 M 分别按千和百万取整显示，明细保留精确值。缓存命中已计入总输入。多次调用会反复计入历史上下文，累计输入可能远超窗口上限。压缩、推理和未完成的调用都会让上下文估算有偏差。这里显示的是本地用量，无法据此直接确定 API 账单或订阅余额。
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
-## 数据与兼容性
-
-独立社区项目，与 OpenAI 无隶属关系。应用读取本地文件，使用系统窗口元数据确定位置，不截屏、不修改 Codex、没有遥测。
-
-- 从 `~/Library/Logs/com.openai.codex/` 中的导航事件识别最近打开的本地会话。多个窗口同时使用时，切换焦点可能没有新事件，可手动锁定。
-- 在 `~/.codex` 下以只读方式查询 `state_*.sqlite`，从 `session_index.jsonl` 获取标题，从 `sessions/` 的 JSONL 文件末尾查找 token_count。索引不可用时按文件名查找。传给 TokenBar 进程的 CODEX_HOME 可更改数据目录，Finder 启动的应用通常不继承 shell 配置。
-- 日志可能包含提示词和工具输出。程序会在内存中读取部分原文，菜单可见会话标题。偏好设置保存浮条位置、显示选项及手动锁定的会话 ID。分享截图前请遮挡敏感内容。
-
-若浮条不见，先从菜单栏选择「显示浮条」或「重置位置」。若显示暂无数据，重新进入会话并完成一次调用，或手动锁定会话。仅支持能在本机找到未压缩日志的会话。Codex 更新可能改变内部格式或应用标识，自动跟随依赖这些非公开接口。遇到问题请提供系统版本、Codex 版本及脱敏复现步骤，勿上传原始日志。
-
-## 更新与卸载
-
-在仓库目录执行 `git pull --ff-only`，再重复原安装命令。卸载执行以下命令。
-
-```bash
-scripts/manage.sh uninstall
-```
-
-卸载会停用并移除 `~/Library/LaunchAgents/io.github.kakaxi3019.TokenBar.Watcher.plist`、清除应用偏好，将应用移到系统临时目录。保留源码及所有 Codex 数据。安装和卸载都只针对当前 macOS 用户。
+Independent community project, unaffiliated with OpenAI.

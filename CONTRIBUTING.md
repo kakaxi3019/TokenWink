@@ -5,29 +5,32 @@ Use Swift 5.9+ on macOS. Keep all data access local. Do not include raw logs, da
 ## Checks
 
 ```bash
-swift test -c release -Xswiftc -warnings-as-errors
-bash -n scripts/build.sh
-bash -n scripts/manage.sh
-scripts/build.sh
+scripts/check.sh
+scripts/package.sh
 ```
 
 Run `swift format format -i -r Sources Tests` if your toolchain includes swift-format. To regenerate mock screenshots in a logged-in desktop session:
 
 ```bash
-cd docs
-../.build/TokenBar.app/Contents/MacOS/TokenBar --preview
-../.build/TokenBar.app/Contents/MacOS/TokenBar --preview --narrow
+scripts/demo.sh
+swift scripts/icon.swift
 ```
 
 ## Design
 
 - Core/Routes follows ownerRoutePath events for the current desktop process. Keep partial lines between reads. A non-local route clears the selection.
 - Core/Catalog resolves IDs via read-only SQLite. The selected thread can be older than the recent menu entries. Cache metadata for up to ten seconds and invalidate it on selection changes. The fallback scans local session filenames.
-- Core/Usage reads backwards in 32 KiB chunks to locate a usable sample and a turn baseline. After finding a sample, bound further cold lookups to the last 16 MiB. It tracks file identity, size, modification time and the most recent line boundary. Unchanged files need only a metadata check. A cold scan with no valid sample can still reach the beginning. Keep fragment sizes bounded.
+- Core/Usage reads backwards in 32 KiB chunks to locate a usable sample and a turn baseline. After finding a sample, bound further cold lookups to the last 16 MiB. It tracks file identity, size, modification time and the most recent line boundary. Unchanged files need only a metadata check. A cold scan without a sample yields after 2 MiB and resumes with a cancellable deep lookup on the next refresh. Keep fragment sizes bounded.
 - Core/History follows only same-session links with explicit byte limits. Core/APIValue retains six in-memory cursors on the serial pricing queue. Check both cold and warm tab switches. Use synthetic fixtures for tests and screenshots.
-- Core/Quota checks up to eight recent sessions every 15 seconds. Never combine quota windows from different snapshots.
+- Core/Quota checks up to eight recent sessions every 15 seconds. Never combine quota windows from different snapshots. Require matching account, user and plan before sharing across chats.
 - TokenBar owns AppKit UI on the main thread and serializes refreshes off the main thread. Watcher listens for application launches using NSWorkspace.
 
 For reader changes compare bytes read for a cold sample, 100 unchanged refreshes and one append. The tests enforce those invariants without timing assumptions. For UI changes test short and long values, window resizing, hidden state, menu pinning, switching tabs while another thread emits tokens and quitting Codex. Describe tested macOS and Swift versions and remaining limitations in the pull request.
 
-Run all checks with `scripts/check.sh`. The optional [macOS Actions example](docs/macos-ci.yml.example) runs this command on pushes and pull requests. Repository maintainers can enable it by placing it at `.github/workflows/macos.yml` with workflow write permission. CI is not enabled by default.
+## CI and releases
+
+Pull requests and main pushes run the macOS workflow. It tests English and Chinese, builds the app, verifies the ad hoc signature and checks the archive checksum. AppKit snapshots require a logged-in Mac and stay outside CI.
+
+Rebuild the icon with `swift scripts/icon.swift` when the artwork changes. To refresh the motion demo after building, run `scripts/demo.sh`. Use the executable's `--preview --chinese` or `--preview --english` flags in a scratch directory for individual screenshots. Add `--narrow --all`, `--warning`, `--empty`, `--unpriced` or `--third-party` to check edge cases.
+
+For a release, update both bundle version fields in `scripts/build.sh` and the changelog, then run `scripts/check.sh` and `scripts/package.sh vX.Y.Z`. An authorized maintainer pushing a matching semantic version tag triggers a **draft** with an Apple silicon ZIP and SHA-256 checksum. The package script rejects mismatched versions. Verify the extracted app on a separate Mac and review signing, installation and release notes before publishing. The current workflow does not notarize or publish automatically.

@@ -1,0 +1,21 @@
+name: Bug report / 问题反馈
+description: Report a reproducible issue / 反馈可复现的问题
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove account details and private paths. Never upload raw logs, databases or keys.
+        请移除账号和私人路径。不要上传原始日志、数据库或密钥。
+  - type: input
+    id: environment
+    attributes:
+      label: macOS, Mac chip, Codex and TokenBar versions / 系统、芯片与版本
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps, expected and actual behavior / 复现步骤、预期和实际表现
+      description: Mention follow or pinned mode and provider type if relevant. / 如有相关性，请注明跟随或锁定模式、接入类型。
+    validations:
+      required: true

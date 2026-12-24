@@ -1,0 +1,25 @@
+name: Draft release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: read
+jobs:
+  draft:
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check.sh
+      - run: scripts/package.sh "$GITHUB_REF_NAME"
+      - name: Create a draft for maintainer review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" .build/packages/*.zip .build/packages/*.sha256 \
+            --draft --verify-tag --generate-notes --title "TokenBar $GITHUB_REF_NAME" \
+            --notes "Apple silicon preview. Ad-hoc signed, not notarized. For automatic startup use the source installer in the README."

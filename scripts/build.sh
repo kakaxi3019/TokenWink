@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 swift build -c release
 bin=$(swift build -c release --show-bin-path)
 dest=.build/TokenBar.app
-mkdir -p "$dest/Contents/MacOS"
+mkdir -p "$dest/Contents/MacOS" "$dest/Contents/Resources"
+install -m 644 assets/TokenBar.icns "$dest/Contents/Resources/TokenBar.icns"
 install -m 755 "$bin/TokenBar" "$dest/Contents/MacOS/TokenBar"
 install -m 755 "$bin/Watcher" "$dest/Contents/MacOS/Watcher"
 cat > "$dest/Contents/Info.plist" <<'PLIST'
@@ -14,8 +15,11 @@ cat > "$dest/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>io.github.kakaxi3019.TokenBar</string>
 <key>CFBundleName</key><string>TokenBar</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleIconFile</key><string>TokenBar.icns</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
