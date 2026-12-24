@@ -80,7 +80,7 @@ extension Monitor {
       case .apiValue:
         let api = data?.api
         let amount = mode == "turn" ? api?.turn : mode == "last" ? api?.last : api?.session
-        value = amount.map(APIValue.dollars)
+        value = pricingPending ? "计算中…" : amount.map(APIValue.dollars)
         color = mint
       case .context: value = ctx.map { compact($0.used) }
       case .remaining:
@@ -127,6 +127,7 @@ extension Monitor {
 // A separate, click-through panel keeps the anchor and keyboard focus stable.
 final class DetailCard: NSView {
   var sample: Usage?
+  var pending = false
   var source: Source = .unknown
   var quota: Quota?
   var now = Date()
@@ -181,34 +182,40 @@ final class DetailCard: NSView {
     ).fill()
     label(badge, 25, 15, 14, color)
     let api = source == .openAI ? sample?.api : nil
-    for (x, name, value, color) in [
-      (CGFloat(20), "模型调用", sample?.turnCalls, blue),
-      (132, "未缓存输入", turn?.missed, gold),
-      (267, "输出", turn?.output, blue),
-    ] {
-      label(name, x, 49)
-      let count = name == "模型调用"
-      let text = number(value, maxWidth: count ? 76 : (x == 132 ? 128 : 98), size: 20)
-      label(text + (count && value != nil ? " 次" : ""), x, 67, 20, color)
+    func usageRow(_ title: String, _ count: Int?, _ amount: Double?, _ y: CGFloat) {
+      label(title, 20, y, 13, .white)
+      let showAPI = source == .openAI
+      label(
+        number(count, maxWidth: showAPI ? 127 : 210, size: 16), showAPI ? 213 : edge, y - 3, 16,
+        .white, true)
+      guard showAPI else { return }
+      if pending {
+        label("API 计算中…", edge, y, 12, muted, true)
+      } else if let amount {
+        let text = APIValue.dollars(amount)
+        label((text.hasPrefix("<") ? "API " : "API ≈ ") + text, edge, y - 2, 14, mint, true)
+      } else {
+        label("API —", edge, y, 13, muted, true)
+      }
     }
+    usageRow("本轮用量", turn?.sum, api?.turn, 50)
+    usageRow("会话累计", sample?.total.sum, api?.session, 79)
     let band = CGRect(x: 14, y: 106, width: bounds.width - 28, height: 36)
     mint.withAlphaComponent(0.075).setFill()
     NSBezierPath(roundedRect: band, xRadius: 9, yRadius: 9).fill()
     label("缓存输入", 24, 116, 12, mint)
     label(number(turn?.cache, maxWidth: 140, size: 14), 90, 114, 14, mint)
     label("命中率 " + (turn?.rate ?? "—"), edge - 4, 116, 12, mint, true)
-    func usageRow(_ title: String, _ count: Int?, _ amount: Double?, _ y: CGFloat) {
-      label(title, 20, y)
-      if let amount {
-        label(number(count, maxWidth: 114, size: 14), 206, y - 2, 14, .white, true)
-        let prefix = amount > 0 && amount < 0.01 ? "API " : "API ≈ "
-        label(prefix + APIValue.dollars(amount), edge, y - 1, 13, mint, true)
-      } else {
-        label(number(count, maxWidth: 205, size: 14), edge, y - 2, 14, .white, true)
-      }
+    for (x, name, value, color) in [
+      (CGFloat(20), "模型调用", sample?.turnCalls, blue),
+      (132, "未缓存输入", turn?.missed, gold),
+      (267, "输出", turn?.output, blue),
+    ] {
+      label(name, x, 152)
+      let count = name == "模型调用"
+      let text = number(value, maxWidth: count ? 76 : (x == 132 ? 128 : 98), size: 18)
+      label(text + (count && value != nil ? " 次" : ""), x, 170, 18, color)
     }
-    usageRow("本轮总处理量", turn?.sum, api?.turn, 155)
-    usageRow("会话累计", sample?.total.sum, api?.session, 178)
     NSColor.white.withAlphaComponent(0.12).setFill()
     CGRect(x: 20, y: 207, width: edge - 20, height: 1).fill()
     let ctx = sample?.context
@@ -262,6 +269,7 @@ extension Monitor {
     let now = Date()
     card.now = now
     card.sample = data
+    card.pending = pricingPending || (preview && CommandLine.arguments.contains("--pending"))
     card.source = source
     card.quota = quota
     let two = quota?.secondary != nil && quota?.primary != nil && quota?.isStale(at: now) == false

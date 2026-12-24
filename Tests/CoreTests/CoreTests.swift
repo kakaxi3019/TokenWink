@@ -127,3 +127,18 @@ extension CoreTests {
     XCTAssertEqual(reader.read(log)?.total.input, 44)
   }
 }
+
+extension CoreTests {
+  func testMissingCatalogEntryRetriesOnNextTick() throws {
+    let folder = dir.appendingPathComponent("sessions")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let catalog = Catalog(home: dir)
+    let now = Date()
+    XCTAssertNil(catalog.lookup(id, now: now))
+    let u = folder.appendingPathComponent("rollout-2026-01-01T00-00-00-" + id + ".jsonl")
+    try event().write(to: u)
+    XCTAssertEqual(
+      catalog.lookup(id, now: now.addingTimeInterval(0.8))?.url.resolvingSymlinksInPath(),
+      u.resolvingSymlinksInPath())
+  }
+}

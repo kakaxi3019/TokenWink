@@ -91,6 +91,7 @@ package final class UsageReader {
   private var baseline: Counts?
   private var hasStart = false
   package private(set) var bytesRead = 0
+  package private(set) var revision = 0
   private let chunk: Int
   package init(chunk: Int = 32768) { self.chunk = max(1, chunk) }
   package func read(_ url: URL) -> Usage? {
@@ -175,6 +176,7 @@ package final class UsageReader {
         }
       }
       if !append {
+        revision += 1
         baseline = nil
         hasStart = false
       }

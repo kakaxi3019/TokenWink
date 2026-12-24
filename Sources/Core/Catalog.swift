@@ -14,7 +14,9 @@ package final class Catalog {
   private var indexDate: Date?
   package init(home: URL) { self.home = home }
   package func lookup(_ id: String?, now: Date = Date()) -> Record? {
-    guard cachedID != id || now.timeIntervalSince(previous) >= 10 else { return current }
+    guard
+      cachedID != id || now.timeIntervalSince(previous) >= (current == nil && id != nil ? 0.5 : 10)
+    else { return current }
     previous = now
     cachedID = id
     let dbName = ((try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []).filter {

@@ -24,6 +24,7 @@ cd docs
 - Core/Routes follows ownerRoutePath events for the current desktop process. Keep partial lines between reads. A non-local route clears the selection.
 - Core/Catalog resolves IDs via read-only SQLite. The selected thread can be older than the recent menu entries. Cache metadata for up to ten seconds and invalidate it on selection changes. The fallback scans local session filenames.
 - Core/Usage reads backwards in 32 KiB chunks to locate a usable sample and a turn baseline. After finding a sample, bound further cold lookups to the last 16 MiB. It tracks file identity, size, modification time and the most recent line boundary. Unchanged files need only a metadata check. A cold scan with no valid sample can still reach the beginning. Keep fragment sizes bounded.
+- Core/History follows only same-session links with explicit byte limits. Core/APIValue retains six in-memory cursors on the serial pricing queue. Check both cold and warm tab switches. Use synthetic fixtures for tests and screenshots.
 - Core/Quota checks up to eight recent sessions every 15 seconds. Never combine quota windows from different snapshots.
 - TokenBar owns AppKit UI on the main thread and serializes refreshes off the main thread. Watcher listens for application launches using NSWorkspace.
 

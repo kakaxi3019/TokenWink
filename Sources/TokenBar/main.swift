@@ -5,12 +5,19 @@ let defaults = UserDefaults.standard
 let preview = CommandLine.arguments.contains("--preview")
 // Only one outstanding refresh accesses these cursors, always off the main thread.
 final class Store {
-  let catalog = Catalog(
-    home: ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
-      ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"))
+  static let home =
+    ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
+    ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
+  let catalog = Catalog(home: home)
   let routes = Routes()
   let reader = UsageReader()
-  let prices = ValueReader()
+  let prices = ValueReader(root: home.appendingPathComponent("sessions"))
+  let pricingQueue: OperationQueue = {
+    let queue = OperationQueue()
+    queue.qualityOfService = .utility
+    queue.maxConcurrentOperationCount = 1
+    return queue
+  }()
   let feed = QuotaFeed()
 }
 final class Monitor: NSObject, NSApplicationDelegate {
@@ -23,6 +30,10 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var narrow = CommandLine.arguments.contains("--narrow")
   let store = Store()
   var busy = false, showing = false
+  private var pricing: BlockOperation?
+  private var pricedRevision = 0
+  private var pricedAt = Date.distantPast
+  var pricingPending: Bool { pricing != nil }
   private var placement: Placement?
   var quota: Quota?
   var source: Source {
@@ -96,7 +107,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
               .utf8))?.total
       data?.turnCalls = 8
       if source == .openAI {
-        data?.api = APIValue(session: 3.06, turn: 0.7558, last: 0.0672)
+        data?.api =
+          CommandLine.arguments.contains("--unpriced")
+          ? APIValue() : APIValue(session: 3.06, turn: 0.7558, last: 0.0672)
       }
       let now = Date()
       quota = Quota([
@@ -189,14 +202,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
         }
         return updated
       }
-      let values = raw.map { usage -> Usage in
-        guard let chosen, chosen.source == .openAI else { return usage }
-        var result = usage
-        result.api = store.prices.read(chosen.url, usage: usage)
-        return result
-      }
+      let revision = store.reader.revision
       let list = store.catalog.recent.map { $0.id == chosen?.id ? chosen ?? $0 : $0 }
-      let report = store.feed.latest(list, current: chosen?.url, sample: values?.quota)
+      let report = store.feed.latest(list, current: chosen?.url, sample: raw?.quota)
       let index = store.catalog.titles
       DispatchQueue.main.async {
         self.busy = false
@@ -205,6 +213,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
           return
         }
         self.recent = list
+        let values = self.price(raw, for: chosen, revision: revision)
         let minute = Int(Date().timeIntervalSince1970 / 60)
         guard
           self.current != chosen || self.data != values || self.titles != index
@@ -219,6 +228,52 @@ final class Monitor: NSObject, NSApplicationDelegate {
       }
     }
   }
+  // Publish counters first. Never let an old tab's pricing completion update a new tab.
+  private func price(_ raw: Usage?, for record: Record?, revision: Int) -> Usage? {
+    guard let record, record.source == .openAI, var usage = raw else {
+      pricing?.cancel()
+      pricing = nil
+      return raw
+    }
+    let same =
+      current == record && data?.total == usage.total && data?.turn == usage.turn
+      && data?.last == usage.last && pricedRevision == revision
+    if same
+      && (pricing != nil || data?.api?.session != nil || Date().timeIntervalSince(pricedAt) < 60)
+    {
+      usage.api = data?.api
+      return usage
+    }
+    // An append during a long scan should reuse that scan, not restart it.
+    if pricing != nil, current == record, pricedRevision == revision { return usage }
+    pricing?.cancel()
+    pricedRevision = revision
+    let job = BlockOperation()
+    let snapshot = usage
+    let reader = store.prices
+    job.addExecutionBlock { [weak self, weak job] in
+      guard let job, !job.isCancelled else { return }
+      let result = reader.read(record.url, usage: snapshot, cancelled: { job.isCancelled })
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.pricing === job, self.current == record else { return }
+        self.pricing = nil
+        if self.data?.total != snapshot.total || self.data?.turn != snapshot.turn
+          || self.data?.last != snapshot.last
+        {
+          self.pricedAt = .distantPast
+          self.data = self.price(self.data, for: record, revision: revision)
+          return
+        }
+        self.pricedAt = Date()
+        self.data?.api = result ?? APIValue()
+        self.update()
+      }
+    }
+    pricing = job
+    store.pricingQueue.addOperation(job)
+    return usage
+  }
+
   func update() {
     let s = summary(now: Date())
     let width = ceil(s.size().width) + 32

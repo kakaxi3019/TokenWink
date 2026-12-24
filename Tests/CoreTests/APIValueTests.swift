@@ -54,4 +54,101 @@ extension CoreTests {
     try pricedTurn("gpt-6.3-astra", index: 3).write(to: log)
     XCTAssertNil(ValueReader().read(log, usage: try XCTUnwrap(UsageReader().read(log)))?.session)
   }
+  private func segment(_ suffix: String = "") -> URL {
+    dir.appendingPathComponent("rollout-2026-01-01T00-00-00-" + id + suffix + ".jsonl")
+  }
+  private func header(_ parent: String? = nil, bytes: Int = 0) -> Data {
+    var meta: [String: Any] = ["id": id, "model_provider": "openai"]
+    if let parent { meta["history_base"] = ["thread_id": parent, "end_byte_offset": bytes] }
+    return try! JSONSerialization.data(withJSONObject: ["type": "session_meta", "payload": meta])
+      + Data([10])
+  }
+
+  func testHistoryUsesOnlyLinkedBytesAndExactModels() throws {
+    let first = header() + pricedTurn("gpt-6.3-astra", index: 1)
+    let mid = UUID().uuidString
+    let second = header(id, bytes: first.count) + pricedTurn("gpt-6.2-sol", index: 2)
+    let final = segment("_" + UUID().uuidString)
+    try (first + pricedTurn("gpt-6.3-astra", index: 2)).write(to: segment())
+    try second.write(to: segment("_" + mid))
+    try (header(mid, bytes: second.count) + pricedTurn("gpt-6.3-astra", index: 3)).write(to: final)
+    let u = try XCTUnwrap(UsageReader().read(final))
+    let v = try XCTUnwrap(ValueReader(root: dir).read(final, usage: u))
+    XCTAssertEqual(try XCTUnwrap(v.session), 1.035, accuracy: 1e-8)
+    XCTAssertEqual(v.turn, 0.46)
+  }
+
+  func testMissingCyclicAndShortHistoryStayUnpriced() throws {
+    let child = UUID().uuidString
+    let current = segment("_" + child)
+    let first = header() + pricedTurn("gpt-6.3-astra", index: 1)
+    try first.write(to: segment())
+    for (parent, limit) in [
+      (id, first.count + 2), (child, first.count), (UUID().uuidString, first.count),
+      (id, first.count - 1),
+    ] {
+      try
+        (header(parent, bytes: limit) + pricedTurn("gpt-6.3-astra", index: 2)
+        + pricedTurn("gpt-6.3-astra", index: 3)).write(to: current)
+      let u = try XCTUnwrap(UsageReader().read(current))
+      let result = try XCTUnwrap(ValueReader(root: dir).read(current, usage: u))
+      XCTAssertNil(result.session)
+      XCTAssertEqual(result.turn, 0.46)
+    }
+  }
+
+  func testPriceCacheSwitchAppendAndReplace() throws {
+    let r = ValueReader()
+    let a = pricedTurn("gpt-6.3-astra", index: 1)
+    let other = segment()
+    try a.write(to: log)
+    try a.write(to: other)
+    let usage = try XCTUnwrap(UsageReader().read(log))
+    for url in [log, other, log] { XCTAssertEqual(r.read(url, usage: usage)?.session, 0.46) }
+    for _ in 0..<100 { _ = r.read(log, usage: usage) }
+    XCTAssertEqual(r.bytesRead, 2 * a.count)
+    let delta = pricedTurn("gpt-6.3-astra", index: 2)
+    try append(delta)
+    XCTAssertEqual(r.read(log, usage: try XCTUnwrap(UsageReader().read(log)))?.session, 0.92)
+    XCTAssertEqual(r.bytesRead, 2 * a.count + delta.count)
+    try pricedTurn("gpt-6.2-sol", index: 1).write(to: log, options: .atomic)
+    XCTAssertEqual(r.read(log, usage: usage)?.session, 0.115)
+  }
+
+  func testPriceScanDoesNotNeedTimerTicks() throws {
+    var large = Data(repeating: 65, count: 9 * 1024 * 1024)
+    large.append(10)
+    large.append(pricedTurn("gpt-6.3-astra", index: 1))
+    try large.write(to: log)
+    let u = try XCTUnwrap(UsageReader().read(log))
+    let r = ValueReader()
+    XCTAssertNil(r.read(log, usage: u, cancelled: { true }))
+    XCTAssertEqual(r.read(log, usage: u)?.session, 0.46)
+  }
+
+  func testCompressedHistoryAndInvalidArchive() throws {
+    let archive = segment().appendingPathExtension("zst")
+    let first = header() + pricedTurn("gpt-6.3-astra", index: 1)
+    let child = segment("_" + UUID().uuidString)
+    try (header(id, bytes: first.count) + pricedTurn("gpt-6.2-sol", index: 2)).write(to: child)
+    let usage = try XCTUnwrap(UsageReader().read(child))
+    try Data("broken".utf8).write(to: archive)
+    XCTAssertNil(ValueReader(root: dir).read(child, usage: usage)?.session)
+    guard
+      let exe = ["/opt/homebrew/bin/zstd", "/usr/local/bin/zstd", "/opt/local/bin/zstd"].first(
+        where: FileManager.default.isExecutableFile(atPath:))
+    else {
+      throw XCTSkip("Optional zstd executable unavailable")
+    }
+    let task = Process()
+    try (first + pricedTurn("gpt-6.3-astra", index: 2)).write(to: log)
+    task.executableURL = URL(fileURLWithPath: exe)
+    task.arguments = ["-qf", log.path, "-o", archive.path]
+    try task.run()
+    task.waitUntilExit()
+    XCTAssertEqual(task.terminationStatus, 0)
+    let v = try XCTUnwrap(ValueReader(root: dir).read(child, usage: usage))
+    XCTAssertEqual(try XCTUnwrap(v.session), 0.575, accuracy: 1e-9)
+    XCTAssertEqual(v.turn, 0.115)
+  }
 }

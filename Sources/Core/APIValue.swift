@@ -35,54 +35,69 @@ package struct APIValue: Equatable {
 
 }
 
-// A forward-only cursor for the selected session. Never price historical calls
-// using today's selected model. Commit only whole lines, even during appends.
+// Accessed only on the pricing queue. Keep six bounded cursors for tab switches.
 package final class ValueReader {
-  private var url: URL?
-  private var inode: UInt64 = 0, offset: UInt64 = 0, size: UInt64 = 0
-  private var modified: Date?
-  private var pending = Data()
-  private var state = Ledger()
-  package init() {}
+  private final class Cursor {
+    var inode: UInt64 = 0, offset: UInt64 = 0, size: UInt64 = 0
+    var modified: Date?
+    var pending = Data()
+    var state = Ledger()
+    var retry: Date?
+  }
+  private var recent = [(URL, Cursor)]()
+  private let root: URL?
+  private(set) var bytesRead = 0
+  package init(root: URL? = nil) { self.root = root }
 
-  package func read(_ file: URL, usage: Usage) -> APIValue? {
+  package func read(_ file: URL, usage: Usage, cancelled: () -> Bool = { false }) -> APIValue? {
     do {
       let attr = try FileManager.default.attributesOfItem(atPath: file.path)
       guard let n = attr[.size] as? UInt64, let id = attr[.systemFileNumber] as? UInt64,
         let date = attr[.modificationDate] as? Date
       else { return nil }
-      if url != file || inode != id || n < size || (n == size && date != modified) {
-        state = Ledger()
-        offset = 0
-        pending = Data()
-      }
-      url = file
-      inode = id
-      size = n
-      modified = date
-      if offset < n {
-        let handle = try FileHandle(forReadingFrom: file)
-        defer { try? handle.close() }
-        try handle.seek(toOffset: offset)
-        let stop = min(n, offset + 8 * 1024 * 1024)
-        while offset < stop {
-          guard let block = try handle.read(upToCount: Int(min(262144, stop - offset))),
-            !block.isEmpty
-          else { return nil }
-          offset += UInt64(block.count)
-          let lines = block.logLines()
-          for (index, line) in lines.enumerated() {
-            pending.append(line.prefix(262144 - pending.count))
-            if index < lines.count - 1 {
-              state.consume(pending)
-              pending.removeAll(keepingCapacity: true)
+      let cached = recent.firstIndex { $0.0 == file }.map { recent.remove(at: $0).1 }
+      let c: Cursor
+      if let cached, cached.inode == id, n >= cached.size,
+        n != cached.size || date == cached.modified,
+        cached.retry.map({ $0 > Date() }) ?? true
+      {
+        c = cached
+      } else {
+        c = Cursor()
+        if let root {
+          do {
+            try History.load(before: file, root: root) { line in
+              if cancelled() { throw CancellationError() }
+              c.state.consume(line)
             }
+          } catch is CancellationError { return nil } catch {
+            c.state = Ledger()
+            c.state.value.session = nil
+            c.retry = Date().addingTimeInterval(60)
           }
         }
       }
-      guard offset == n else { return nil }
-      var snapshot = state
-      if !pending.isEmpty { snapshot.consume(pending) }
+      c.inode = id
+      c.size = n
+      c.modified = date
+      if c.offset < n {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        try handle.seek(toOffset: c.offset)
+        while c.offset < n {
+          guard !cancelled(),
+            let block = try handle.read(upToCount: Int(min(262144, n - c.offset))),
+            !block.isEmpty
+          else { return nil }
+          c.offset += UInt64(block.count)
+          bytesRead += block.count
+          block.forEachRecord(fragment: &c.pending) { c.state.consume($0) }
+        }
+      }
+      recent.append((file, c))
+      if recent.count > 6 { recent.removeFirst() }
+      var snapshot = c.state
+      if !c.pending.isEmpty { snapshot.consume(c.pending) }
       guard snapshot.previous == usage.total else { return nil }
       if usage.turn == nil || usage.turn != snapshot.turnCounts { snapshot.value.turn = nil }
       return snapshot.value
@@ -103,7 +118,7 @@ private struct Ledger {
   .map { Data("\"\($0)\"".utf8) }
 
   mutating func consume(_ line: Data) {
-    guard Self.keys.contains(where: { line.range(of: $0) != nil }),
+    guard line.count <= 262144, Self.keys.contains(where: { line.range(of: $0) != nil }),
       let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
       let p = row["payload"] as? [String: Any]
     else { return }
