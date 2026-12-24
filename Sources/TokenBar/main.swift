@@ -5,9 +5,11 @@ let defaults = UserDefaults.standard
 let preview = CommandLine.arguments.contains("--preview")
 // Only one outstanding refresh accesses these cursors, always off the main thread.
 final class Store {
-  let catalog = Catalog(
-    home: ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
-      ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"))
+  static let home =
+    ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
+    ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
+  let catalog = Catalog(home: home)
+  let monthly = MonthlyReader(home: home)
   let routes = Routes()
   let reader = UsageReader()
   let prices = ValueReader()
@@ -25,6 +27,38 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var busy = false, showing = false
   private var placement: Placement?
   var quota: Quota?
+  private var monthlyValue: MonthlyValue?
+  private var scanning = false
+  private var lastScan = Date.distantPast
+  private var scannedPlan: String?
+  func month(at now: Date) -> MonthlyValue? {
+    guard source == .openAI, let quota, !quota.isStale(at: now),
+      let value = monthlyValue, value.plan == quota.plan,
+      now >= value.month.start, now < value.month.end
+    else { return nil }
+    return value
+  }
+  private func refreshMonth() {
+    let now = Date()
+    guard !scanning, source == .openAI, let quota, !quota.isStale(at: now),
+      let plan = quota.plan, APIValue.fee(plan) != nil,
+      scannedPlan != plan || now.timeIntervalSince(lastScan) >= 30
+        || !Calendar.current.isDate(lastScan, equalTo: now, toGranularity: .month)
+    else { return }
+    scanning = true
+    let reader = store.monthly
+    DispatchQueue.global(qos: .utility).async {
+      let value = reader.read(plan: plan, now: now)
+      DispatchQueue.main.async {
+        self.scanning = false
+        self.lastScan = now
+        self.scannedPlan = plan
+        guard self.monthlyValue != value else { return }
+        self.monthlyValue = value
+        self.update()
+      }
+    }
+  }
   var source: Source {
     if preview {
       return CommandLine.arguments.contains("--third-party") ? .external("DeepSeek") : .openAI
@@ -116,7 +150,11 @@ final class Monitor: NSObject, NSApplicationDelegate {
           ],
         ],
       ])
-      if source != .openAI { quota = nil }
+      if source != .openAI {
+        quota = nil
+      } else if let month = Calendar.current.dateInterval(of: .month, for: now) {
+        monthlyValue = MonthlyValue(plan: "Pro 100", amount: 328.60, partial: false, month: month)
+      }
       update()
       return
     }
@@ -205,6 +243,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
           return
         }
         self.recent = list
+        defer { self.refreshMonth() }
         let minute = Int(Date().timeIntervalSince1970 / 60)
         guard
           self.current != chosen || self.data != values || self.titles != index

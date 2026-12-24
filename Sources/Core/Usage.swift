@@ -1,6 +1,6 @@
 import Foundation
 
-package struct Counts: Equatable {
+package struct Counts: Hashable {
   package let input, output, cache: Int
   package var sum: Int { input + output }
   func minus(_ other: Counts) -> Counts? {
