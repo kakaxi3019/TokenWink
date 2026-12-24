@@ -11,6 +11,7 @@ final class Store {
   let catalog = Catalog(home: home)
   let routes = Routes()
   let reader = UsageReader()
+  let activity = Activity()
   let prices = ValueReader(root: home.appendingPathComponent("sessions"))
   let pricingQueue: OperationQueue = {
     let queue = OperationQueue()
@@ -26,6 +27,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
   let bar = Strip(), label = NSTextField(labelWithString: "")
   let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+  var runningChats = [URL: String]()
   var recent = [Record](), current: Record?, data: Usage?, titles = [String: String]()
   var narrow = CommandLine.arguments.contains("--narrow")
   let store = Store()
@@ -205,8 +207,11 @@ final class Monitor: NSObject, NSApplicationDelegate {
           return false
         }
       }
+      let active = record != nil && store.reader.active(at: Date())
       let status: Waiting
-      if selected == nil {
+      if record == nil && !FileManager.default.isReadableFile(atPath: Store.home.path) {
+        status = .missingHome
+      } else if selected == nil {
         status = .openChat
       } else if record == nil {
         status = fixed == nil ? .unavailable : .lostPin
@@ -215,7 +220,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       } else if store.reader.unavailable {
         status = .unavailable
       } else {
-        status = .firstCall
+        status = active ? .working : .firstCall
       }
       let chosen = record.map { r -> Record in
         var updated = r
@@ -226,6 +231,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
       }
       let revision = store.reader.revision
       let list = store.catalog.recent.map { $0.id == chosen?.id ? chosen ?? $0 : $0 }
+      let running = store.activity.snapshot(
+        Array(list.prefix(6).map { $0.url }), selected: chosen?.url, active: active, usage: raw,
+        now: Date())
       let report = store.feed.latest(list, current: chosen?.url, sample: raw?.quota)
       let index = store.catalog.titles
       let stats = store.catalog.milestones
@@ -237,10 +245,12 @@ final class Monitor: NSObject, NSApplicationDelegate {
           return
         }
         self.recent = list
+        let countChanged = self.runningChats.count != running.count
+        self.runningChats = running
         let values = self.price(raw, for: chosen, revision: revision)
         let unchanged =
           self.current == chosen && self.data == values && self.quota == report
-          && self.waiting == status
+          && self.waiting == status && !countChanged
         self.idleCount = unchanged ? min(10, self.idleCount + 1) : 0
         self.nextRefresh = Date().addingTimeInterval(self.idleCount >= 10 ? 1.5 : 0.65)
         let minute = Int(Date().timeIntervalSince1970 / 60)
@@ -316,7 +326,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
     label.lineBreakMode = .byClipping
     label.frame = NSRect(x: 4, y: floor((size.height - h) / 2), width: width - 8, height: h)
     label.attributedStringValue = s
-    label.setAccessibilityLabel(([s.string] + overflow).joined(separator: ", "))
+    let spoken = s.string.replacingOccurrences(of: "\u{FFFC}", with: tr("已锁定会话", "Pinned chat"))
+    label.setAccessibilityLabel(([spoken] + overflow).joined(separator: ", "))
     if details.isVisible { drawDetails() }
     if preview {
       drawDetails()

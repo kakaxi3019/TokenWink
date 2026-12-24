@@ -31,8 +31,21 @@ if launchctl print "$domain/$label" >/dev/null 2>&1; then
 fi
 if [[ -f "$agent" ]]; then unlink "$agent"; fi
 # Stop only the installed executable owned by this user.
+was_running=false
 for pid in $(pgrep -u "$(id -u)" -x TokenBar || true); do
-  if [[ "$(ps -p "$pid" -o comm=)" = "$app/Contents/MacOS/TokenBar" ]]; then kill "$pid"; fi
+  if [[ "$(ps -p "$pid" -o comm=)" = "$app/Contents/MacOS/TokenBar" ]]; then
+    was_running=true
+    kill "$pid" 2>/dev/null || true
+    # The watcher checks for an existing instance when bootstrapped.
+    for ((attempt=0; attempt<60; attempt++)); do
+      if ! kill -0 "$pid" 2>/dev/null; then break; fi
+      sleep 0.05
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "TokenBar is still running. Quit it before retrying." >&2
+      exit 1
+    fi
+  fi
 done
 if [[ -d "$app" ]]; then
   backup=$(mktemp -d "${TMPDIR:-/tmp}/TokenBar.XXXXXXXX")
@@ -55,6 +68,8 @@ if [[ "${2:-}" != --manual ]]; then
   plutil -insert KeepAlive -bool true "$agent"
   plutil -insert ProcessType -string Background "$agent"
   launchctl bootstrap "$domain" "$agent"
+  # Restore the running app even if Launch Services still lists the old PID.
+  if [[ "$was_running" = true ]]; then open -g "$app"; fi
 else
   open -g "$app"
 fi

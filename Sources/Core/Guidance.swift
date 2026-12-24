@@ -95,7 +95,7 @@ package enum CodexTools {
     请为这次任务写一份可直接粘贴到新对话的简短交接摘要。列出目标和约束、关键决策及原因、已完成的修改和相关文件路径、已运行的测试与结果、未验证项及下一步。保留必要的命令和复现步骤，标明尚未提交的改动。省略密钥、凭据和不必要的个人信息。只输出摘要，不执行新操作。
     """
   package static let settings = URL(string: "codex://settings")!
-  package static let usage = URL(string: "https://chatgpt.com/codex/settings/usage")!
+  package static let usage = URL(string: "https://chatgpt.com/settings/usage")!
   package static func newChat(in directory: URL) -> URL? {
     guard directory.isFileURL else { return nil }
     var components = URLComponents()

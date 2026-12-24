@@ -9,8 +9,7 @@ private enum ToolAction {
 }
 
 extension Monitor {
-  func tools(advice: Guidance? = nil) -> NSMenu {
-    let menu = NSMenu()
+  func tools(advice: Guidance? = nil, in menu: NSMenu = NSMenu()) -> NSMenu {
     menu.autoenablesItems = false
     func item(_ title: String, _ action: ToolAction?, in parent: NSMenu) {
       let row = parent.addItem(
@@ -49,6 +48,9 @@ extension Monitor {
         item(tr("打开 Codex 设置", "Open Codex settings"), .open(CodexTools.settings), in: menu)
       }
       item(tr("使用情况与计费（网页）", "Usage and billing (web)"), .open(CodexTools.usage), in: menu)
+      menu.items.last?.toolTip = tr(
+        "若未显示用量，请在 Codex 设置中选择「使用情况与计费」",
+        "If unavailable, choose Usage & billing in Codex settings.")
     }
     guard advice == nil else { return menu }
     menu.addItem(.separator())

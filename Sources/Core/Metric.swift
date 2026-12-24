@@ -8,7 +8,38 @@ package enum Metric: String, CaseIterable {
   package static let pro: [Metric] = [
     .model, .input, .hit, .output, .rate, .turnCalls, .apiValue, .remaining, .quota,
   ]
-  package static let compactSet: [Metric] = [.turn, .rate, .remaining, .quota]
+  package static let compactSet: [Metric] = [.input, .output, .hit]
+  package static func resolved(_ stored: [Metric]) -> [Metric] {
+    if stored.isEmpty { return standard }
+    // Only the original preset used this exact non-canonical order.
+    if stored == [.turn, .rate, .remaining, .quota] || Set(stored) == Set(compactSet) {
+      return compactSet
+    }
+    return stored
+  }
+  package enum Layout: String {
+    case compact, standard, pro, custom
+    package init(_ fields: [Metric]) {
+      let set = Set(fields)
+      if set == Set(Metric.compactSet) {
+        self = .compact
+      } else if set == Set(Metric.standard) {
+        self = .standard
+      } else if set == Set(Metric.pro) {
+        self = .pro
+      } else {
+        self = .custom
+      }
+    }
+    package var name: String {
+      switch self {
+      case .compact: return tr("精简", "Compact")
+      case .standard: return tr("标准", "Standard")
+      case .pro: return tr("专业", "Pro")
+      case .custom: return tr("自定义", "Custom")
+      }
+    }
+  }
   package var name: String {
     switch self {
     case .membership: return tr("会员 / 接入来源", "Plan / provider")

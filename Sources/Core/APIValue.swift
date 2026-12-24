@@ -87,13 +87,16 @@ package final class ValueReader {
         defer { try? handle.close() }
         try handle.seek(toOffset: c.offset)
         while c.offset < n {
-          guard !cancelled(),
-            let block = try handle.read(upToCount: Int(min(262144, n - c.offset))),
-            !block.isEmpty
-          else { return nil }
-          c.offset += UInt64(block.count)
-          bytesRead += block.count
-          block.forEachRecord(fragment: &c.pending) { c.state.consume($0) }
+          if cancelled() { return nil }
+          try autoreleasepool {
+            guard
+              let block = try handle.read(upToCount: Int(min(262144, n - c.offset))),
+              !block.isEmpty
+            else { throw CancellationError() }
+            c.offset += UInt64(block.count)
+            bytesRead += block.count
+            block.forEachRecord(fragment: &c.pending) { c.state.consume($0) }
+          }
         }
       }
       recent.append((file, c))
@@ -102,6 +105,7 @@ package final class ValueReader {
       if !c.pending.isEmpty { snapshot.consume(c.pending) }
       guard snapshot.previous == usage.total else { return nil }
       if usage.turn == nil || usage.turn != snapshot.turnCounts { snapshot.value.turn = nil }
+      if usage.last == nil { snapshot.value.last = nil }
       return snapshot.value
     } catch { return nil }
   }
@@ -141,8 +145,8 @@ private struct Ledger {
         guard let u = Usage(row: row, includeQuota: false), u.total != previous else { return }
         let delta: Counts? = previous == nil ? u.total : previous.flatMap { u.total.minus($0) }
         previous = u.total
-        guard delta == u.last, provider == "openai", let model,
-          let cost = APIValue.price(u.last, model: model)
+        guard let last = u.last, delta == last, provider == "openai", let model,
+          let cost = APIValue.price(last, model: model)
         else {
           value = APIValue()
           return

@@ -82,7 +82,8 @@ extension CoreTests {
   func testFieldsStayOrderedAndNeverEmpty() {
     XCTAssertEqual(Metric.toggling(.quota, in: [.quota]), [.quota])
     XCTAssertEqual(Metric.toggling(.input, in: [.quota]), [.input, .quota])
-    XCTAssertEqual(Metric.toggling(.remaining, in: Metric.compactSet), [.rate, .turn, .quota])
+    XCTAssertEqual(
+      Metric.toggling(.remaining, in: Metric.compactSet), [.input, .hit, .output, .remaining])
     XCTAssertEqual(Set(Metric.allCases.map(\.rawValue)).count, 15)
   }
 

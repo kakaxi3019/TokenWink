@@ -40,11 +40,11 @@ Open a local chat and finish one model call. The bar appears while Codex is in f
 | Drag | Move the bar. Top and bottom positions are remembered separately |
 | Click the menu bar gauge | Restore a hidden bar or reset its position |
 
-Choose Compact, Standard or Pro under **Fields**. The bar fits two lines. Hover to reveal any items behind **+N**. A turn can include many model calls that reuse the same context. Cached input is already included in input totals.
+Choose Compact, Standard or Pro under **Layout & fields**. Compact shows only input, output and cached input. The bar fits two lines. Hover to reveal any items behind **+N**. A turn can include many model calls that reuse the same context. Cached input is already included in input totals.
 
 ## When context runs low
 
-At 15% remaining, right-click for a compression command or a handoff prompt. TokenBar copies text only. You choose when to send it. At 10% quota remaining, the most depleted active window takes priority. Quota sharing requires matching account, user and plan. Custom providers skip ChatGPT plan and cost estimates.
+At 15% remaining, right-click for a compression command or a handoff prompt. TokenBar copies text only. You choose when to send it. At 10% quota remaining, the most depleted active window takes priority in the card. Compact keeps its three fields. Quota sharing requires matching account, user and plan. Custom providers skip ChatGPT plan and cost estimates.
 
 Estimates use standard text prices and can differ from actual charges. Navigation depends on undocumented local events and may miss a window switch. Pin the conversation if needed. See [data sources and limitations](README.en.md#privacy-and-limitations).
 

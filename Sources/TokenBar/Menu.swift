@@ -1,7 +1,27 @@
 import Cocoa
 import Core
 
-extension Monitor {
+extension Monitor: NSMenuDelegate {
+  // AppKit asks for a submenu's contents only when the user navigates into it.
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    guard let key = menu.identifier?.rawValue else { return }
+    menu.removeAllItems()
+    switch key {
+    case "usage":
+      guard let d = data else {
+        menu.addItem(withTitle: waiting.message, action: nil, keyEquivalent: "").isEnabled = false
+        return
+      }
+      let content = NSMenuItem()
+      content.view = UsageMenu(
+        title: current.flatMap { titles[$0.id] } ?? tr("当前会话", "Current chat"), usage: d,
+        quota: quota)
+      menu.addItem(content)
+    case "tools": _ = tools(in: menu)
+    default: break
+    }
+  }
+
   @objc func openMenu() {
     refresh(force: true)
     hover(false)
@@ -26,10 +46,23 @@ extension Monitor {
       menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = child
       return child
     }
+    func deferred(_ title: String, _ key: String) {
+      let child = group(title)
+      child.autoenablesItems = false
+      child.identifier = NSUserInterfaceItemIdentifier(key)
+      child.delegate = self
+      child.addItem(withTitle: title, action: nil, keyEquivalent: "").isEnabled = false
+    }
     if data == nil {
       let help = group(tr("用量帮助", "Usage help"))
       row(help, waiting.message)
-      row(help, tr("打开本地会话并完成一次调用", "Finish one call in a local chat"))
+      if waiting == .missingHome {
+        row(help, tr("检查 CODEX_HOME 路径和读取权限", "Check CODEX_HOME and read permissions"))
+      } else {
+        row(
+          help, tr("确认已登录或已配置模型，再打开本地会话", "Check sign-in or provider setup, then open a local chat")
+        )
+      }
       row(help, tr("恢复自动跟随并重试", "Follow active chat and retry"), "auto")
     }
     let advice = Guidance(context: data?.context, quota: quota, source: source, now: Date())
@@ -37,29 +70,48 @@ extension Monitor {
       _ = group(title, tools(advice: advice))
       menu.addItem(.separator())
     }
+    if data != nil { deferred(tr("用量明细", "Usage details"), "usage") }
     let scope = group(tr("统计范围 · ", "Scope · ") + modeName)
     row(scope, tr("会话累计", "Session"), "total", mode == "total")
-    row(scope, tr("本轮提问", "Latest turn"), "turn", mode == "turn")
+    row(scope, tr("本轮对话", "Latest turn"), "turn", mode == "turn")
     row(scope, tr("最近一次调用", "Last call"), "last", mode == "last")
-    _ = group(tr("显示字段", "Fields"), fieldMenu())
+    _ = group(tr("布局与字段 · ", "Layout & fields · ") + Metric.Layout(fields).name, fieldMenu())
+    let following =
+      pin == nil ? tr("会话 · 自动跟随", "Chat · Following") : tr("会话 · 已锁定", "Chat · Pinned")
     let sessions = group(
-      pin == nil ? tr("会话 · 自动跟随", "Chat · Following") : tr("会话 · 已锁定", "Chat · Pinned"))
-    row(sessions, tr("自动跟随", "Follow active chat"), "auto", pin == nil)
-    if !recent.isEmpty { sessions.addItem(.separator()) }
+      following + (runningChats.isEmpty ? "" : " · " + Activity.label(runningChats.count)))
+    let follow =
+      pin == nil
+      ? tr("自动跟随", "Follow active chat") : tr("取消锁定，自动跟随", "Unpin and follow active chat")
+    row(sessions, follow, "auto", pin == nil)
+    if pin != nil {
+      sessions.items.last?.image = NSImage(
+        systemSymbolName: "lock.open", accessibilityDescription: nil)
+    }
+    if !recent.isEmpty {
+      sessions.addItem(.separator())
+      if #available(macOS 14.0, *) {
+        sessions.addItem(.sectionHeader(title: tr("选择要锁定的会话", "Pin a chat")))
+      } else {
+        row(sessions, tr("选择要锁定的会话", "Pin a chat"))
+      }
+    }
     for r in recent.prefix(6) {
-      row(sessions, titles[r.id] ?? String(r.id.suffix(10)), r.id, pin == r.id)
+      let title = titles[r.id] ?? String(r.id.suffix(10))
+      let detail = runningChats[r.url].map { "● " + title + "  ·  " + $0 }
+      let selected = current?.id == r.id
+      row(sessions, detail ?? title, r.id, pin == r.id)
+      if selected {
+        let icon = pin == r.id ? "lock.fill" : "location.fill"
+        sessions.items.last?.image = NSImage(
+          systemSymbolName: icon, accessibilityDescription: tr("当前统计会话", "Tracked chat"))
+      }
+      sessions.items.last?.toolTip =
+        pin == r.id
+        ? tr("已锁定此会话", "Pinned chat") : tr("点击锁定此会话的用量", "Click to pin usage for this chat")
     }
-    if let d = data {
-      let info = group(tr("用量明细", "Usage details"))
-      info.autoenablesItems = false
-      let content = NSMenuItem()
-      content.view = UsageMenu(
-        title: current.flatMap { titles[$0.id] } ?? tr("当前会话", "Current chat"), usage: d,
-        quota: quota)
-      info.addItem(content)
-    }
-    _ = group(tr("Codex 工具箱", "Codex tools"), tools())
     menu.addItem(.separator())
+    deferred(tr("Codex 工具箱", "Codex tools"), "tools")
     row(
       menu, defaults.bool(forKey: "hidden") ? tr("显示浮条", "Show bar") : tr("隐藏浮条", "Hide bar"),
       "hide")
@@ -88,7 +140,7 @@ extension Monitor {
     case "auto": defaults.removeObject(forKey: "pin")
     default: defaults.set(k, forKey: "pin")
     }
-    if k == "auto" || UUID(uuidString: k) != nil {
+    if k == "auto" || (UUID(uuidString: k) != nil && current?.id != k) {
       scan?.cancel()
       current = nil
       data = nil

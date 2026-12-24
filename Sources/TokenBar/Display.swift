@@ -7,6 +7,7 @@ let blue = NSColor(srgbRed: 0.55, green: 0.80, blue: 1, alpha: 1)
 let lilac = NSColor(srgbRed: 0.79, green: 0.73, blue: 1, alpha: 1)
 let muted = NSColor(srgbRed: 0.65, green: 0.71, blue: 0.78, alpha: 1)
 
+let cyanContext = NSColor(srgbRed: 0.36, green: 0.87, blue: 1, alpha: 1)
 let coral = NSColor(srgbRed: 1, green: 0.55, blue: 0.51, alpha: 1)
 func tintForLevel(_ level: Guidance.Level, normal: NSColor) -> NSColor {
   switch level {
@@ -17,12 +18,49 @@ func tintForLevel(_ level: Guidance.Level, normal: NSColor) -> NSColor {
   }
 }
 
+// Context is continuous. Keep alerts discrete and readable without relying on hue.
+func contextTint(_ left: Double) -> NSColor {
+  let yellow = NSColor(srgbRed: 1, green: 0.87, blue: 0.48, alpha: 1)
+  let from: NSColor
+  let to: NSColor
+  let amount: Double
+  switch left {
+  case 60...: return cyanContext
+  case 30...: (from, to, amount) = (yellow, cyanContext, (left - 30) / 30)
+  case 15...: (from, to, amount) = (gold, yellow, (left - 15) / 15)
+  case 5...: (from, to, amount) = (coral, gold, (left - 5) / 10)
+  default: return coral
+  }
+  return NSColor(
+    srgbRed: from.redComponent + (to.redComponent - from.redComponent) * amount,
+    green: from.greenComponent + (to.greenComponent - from.greenComponent) * amount,
+    blue: from.blueComponent + (to.blueComponent - from.blueComponent) * amount, alpha: 1)
+}
+
+// Keep the symbol at text size and render it once for the dark strip.
+private let pinIcon: NSAttributedString? = {
+  let label = tr("已锁定会话", "Pinned chat")
+  let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+    .applying(.init(paletteColors: [gold]))
+  guard
+    let symbol = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: label)?
+      .withSymbolConfiguration(config)
+  else { return nil }
+  let attachment = NSTextAttachment()
+  attachment.image = symbol
+  attachment.bounds = NSRect(x: 0, y: -2, width: symbol.size.width, height: symbol.size.height)
+  return NSAttributedString(attachment: attachment)
+}()
+
 extension Monitor {
+  var showsPin: Bool { preview ? CommandLine.arguments.contains("--pinned") : pin != nil }
+
   var fields: [Metric] {
     let selected = defaults.stringArray(forKey: "fields")?.compactMap(Metric.init(rawValue:)) ?? []
     if preview && CommandLine.arguments.contains("--all") { return Metric.allCases }
+    if preview && CommandLine.arguments.contains("--compact") { return Metric.compactSet }
     if preview { return [.membership] + Metric.standard + [.apiValue] }
-    return selected.isEmpty ? Metric.standard : selected
+    return Metric.resolved(selected)
   }
   var mode: String {
     preview
@@ -40,35 +78,44 @@ extension Monitor {
     func part(_ str: String, _ color: NSColor) -> NSAttributedString {
       NSAttributedString(string: str, attributes: [.font: font, .foregroundColor: color])
     }
+    let activity = runningChats.isEmpty ? nil : "● " + Activity.label(runningChats.count)
     if data == nil {
-      return part(waiting.message, waiting == .lostPin || waiting == .unavailable ? gold : blue)
+      if let activity { text.append(part(activity + "   ", blue)) }
+      text.append(
+        part(waiting.message, waiting == .lostPin || waiting == .unavailable ? gold : blue))
+      return text
     }
     var parts = [NSAttributedString]()
     func add(_ str: String, _ color: NSColor) { parts.append(part(str, color)) }
     let metrics = fields
+    let minimal = metrics == Metric.compactSet
     let scoped = metrics.contains {
       [Metric.input, .miss, .hit, .output, .rate, .apiValue].contains($0)
     }
-    let prefix = (pin == nil || preview ? "" : "◆ ") + (scoped ? modeName : "")
+    let prefix = scoped ? modeName : ""
+    if let activity { add(activity, blue) }
     if metrics.contains(.membership) {
       add(source.badge(quota, at: now), source == .openAI ? gold : lilac)
     }
-    if !prefix.isEmpty { add(prefix, muted) }
+    if showsPin {
+      let badge = NSMutableAttributedString(
+        attributedString: pinIcon ?? part(tr("锁定", "Pinned"), gold))
+      if !prefix.isEmpty { badge.append(part(" " + prefix, muted)) }
+      parts.append(badge)
+    } else if !prefix.isEmpty {
+      add(prefix, muted)
+    }
     let advice = Guidance(context: data?.context, quota: quota, source: source, now: now)
     let valid = source == .openAI && quota?.isStale(at: now) == false
     let q = advice.quota ?? quota?.primary.flatMap { $0.reset > now ? $0 : nil } ?? quota?.secondary
-    if let low = advice.quota, !metrics.contains(.quota) {
+    if !minimal, let low = advice.quota, !metrics.contains(.quota) {
       add(low.period + tr("额度 ", " quota ") + low.percent(at: now), low.left <= 5 ? coral : gold)
     }
     let ctx = data?.context
-    var ordered = metrics
-    if advice.context != nil, let i = ordered.firstIndex(of: .remaining) {
-      ordered.insert(ordered.remove(at: i), at: 0)
-    }
-    if advice.quota != nil, let i = ordered.firstIndex(of: .quota) {
-      ordered.insert(ordered.remove(at: i), at: 0)
-    }
-    for field in ordered {
+    let contextColor = ctx.map { contextTint($0.percent) } ?? muted
+    let firstMetric = parts.count
+    var priority = [Int]()
+    for field in metrics {
       var value: String?
       var color = NSColor.white
       switch field {
@@ -103,11 +150,12 @@ extension Monitor {
         let amount = mode == "turn" ? api?.turn : mode == "last" ? api?.last : api?.session
         value = pricingPending ? tr("计算中…", "Estimating…") : amount.map(APIValue.dollars)
         color = mint
-      case .context: value = ctx.map { compact($0.used) }
+      case .context:
+        value = ctx.map { compact($0.used) }
+        color = contextColor
       case .remaining:
         value = ctx?.display
-        let left = ctx?.percent ?? 100
-        color = tintForLevel(Guidance.contextLevel(left), normal: lilac)
+        color = contextColor
       case .quota:
         if let low = advice.quota {
           value = low.period + " " + low.percent(at: now)
@@ -119,14 +167,30 @@ extension Monitor {
         value = valid ? q?.countdown(at: now) : nil
         color = muted
       }
-      let title = field == .model && value != nil ? "" : field.name + " "
+      if (advice.context != nil && (field == .context || field == .remaining))
+        || (advice.quota != nil && field == .quota)
+      {
+        priority.append(parts.count)
+      }
+      let name = minimal && field == .hit ? tr("缓存命中", "Cached") : field.name
+      let title = field == .model && value != nil ? "" : name + " "
       add(title + (value ?? "—"), value == nil ? muted : color)
     }
     let gap = part("   ", muted)
-    let widths = parts.map { ceil($0.size().width) }
-    let layout = StripLayout(
-      widths: widths, gap: ceil(gap.size().width), limit: stripLimit,
-      more: ceil(part("+99", blue).size().width))
+    let spacing = ceil(gap.size().width)
+    let more = ceil(part("+99", blue).size().width)
+    func fit() -> StripLayout {
+      StripLayout(
+        widths: parts.map { ceil($0.size().width) }, gap: spacing, limit: stripLimit, more: more)
+    }
+    var layout = fit()
+    // Preserve muscle memory. Only move a warning if it would otherwise be hidden.
+    if priority.contains(where: { $0 >= layout.visible }) {
+      let items = priority.map { parts[$0] }
+      for i in priority.reversed() { parts.remove(at: i) }
+      parts.insert(contentsOf: items, at: firstMetric)
+      layout = fit()
+    }
     for i in parts.indices {
       if i >= layout.visible {
         overflow.append(parts[i].string)
@@ -155,12 +219,25 @@ extension Monitor {
       i.representedObject = key
       return i
     }
-    _ = option(tr("精简布局", "Compact layout"), "compact")
-    _ = option(tr("标准布局（默认）", "Standard (default)"), "standard")
-    _ = option(tr("专业布局", "Pro layout"), "pro")
+    let fields = self.fields
+    let current = Metric.Layout(fields)
+    for preset in [Metric.Layout.compact, .standard, .pro] {
+      let item = option(preset.name, preset.rawValue)
+      item.state = current == preset ? .on : .off
+    }
     menu.addItem(.separator())
     for field in Metric.allCases {
-      let i = option(field.name, "field." + field.rawValue)
+      if field == .input || field == .context || field == .quota { menu.addItem(.separator()) }
+      let name: String
+      switch field {
+      case .remaining: name = tr("上下文剩余比例", "Context remaining")
+      case .context: name = tr("上下文已用量", "Context used")
+      case .turn: name = tr("本轮总用量", "Turn total")
+      case .hit: name = tr("缓存命中量", "Cached input")
+      case .miss: name = tr("未缓存输入", "Uncached input")
+      default: name = field.name
+      }
+      let i = option(name, "field." + field.rawValue)
       i.state = fields.contains(field) ? .on : .off
       i.isEnabled = fields.count > 1 || !fields.contains(field)
     }
@@ -190,14 +267,11 @@ extension Monitor {
     }
     card.layoutExtras(overflow)
     let now = Date()
-    let newVisit = !details.isVisible || reactionSession != current?.id || card.source != source
-    if newVisit && !preview {
-      if reactionSession == current?.id {
-        card.visit &+= 1
-      } else {
-        reactionSession = current?.id
-        card.visit = 0
-      }
+    let changed =
+      reactionSession != current?.id || card.source != source || card.sample?.turnID != data?.turnID
+    if !preview {
+      reactionSession = current?.id
+      card.visit = Reaction.seed(session: current?.id, turn: data?.turnID)
     }
     card.now = now
     card.sample = data
@@ -205,7 +279,7 @@ extension Monitor {
     card.pending = pricingPending || (preview && CommandLine.arguments.contains("--pending"))
     card.source = source
     card.quota = quota
-    card.chooseReaction(newVisit: newVisit)
+    card.chooseReaction(newTurn: changed, entering: !details.isVisible && !preview)
     let two = quota?.secondary != nil && quota?.primary != nil && quota?.isStale(at: now) == false
     let size = NSSize(width: 382, height: (two ? 393 : 347) + card.extraHeight)
     details.setContentSize(size)

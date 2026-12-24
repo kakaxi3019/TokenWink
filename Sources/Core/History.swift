@@ -57,16 +57,18 @@ struct History {
         var fragment = Data()
         var first = true
         while left > 0 {
-          guard let block = try stream.read(upToCount: Int(min(left, 262144))), !block.isEmpty
-          else { throw Failure.incomplete }
-          left -= UInt64(block.count)
-          try block.forEachRecord(fragment: &fragment) { line in
-            if first {
-              first = false
-              guard let p = metadata(line), matches(p, id) else { throw Failure.incomplete }
-              if let parent = try Link(p) { try visit(parent) }
+          try autoreleasepool {
+            guard let block = try stream.read(upToCount: Int(min(left, 262144))), !block.isEmpty
+            else { throw Failure.incomplete }
+            left -= UInt64(block.count)
+            try block.forEachRecord(fragment: &fragment) { line in
+              if first {
+                first = false
+                guard let p = metadata(line), matches(p, id) else { throw Failure.incomplete }
+                if let parent = try Link(p) { try visit(parent) }
+              }
+              try consume(line)
             }
-            try consume(line)
           }
         }
         guard !first, fragment.isEmpty else { throw Failure.incomplete }
@@ -109,7 +111,7 @@ struct History {
     }
     try body(stream)
     // Drain any unreferenced tail without parsing it, to verify the decoder exit status.
-    while let block = try stream.read(upToCount: 262144), !block.isEmpty {}
+    while try autoreleasepool(invoking: { try stream.read(upToCount: 262144)?.isEmpty == false }) {}
     task.waitUntilExit()
     guard task.terminationStatus == 0 else { throw Failure.incomplete }
   }

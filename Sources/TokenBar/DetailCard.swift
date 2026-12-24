@@ -24,29 +24,31 @@ final class DetailCard: NSView {
   var milestones: Milestones?
   var visit = 0
   private var reaction: (kind: Reaction, text: String)?
-  func chooseReaction(newVisit: Bool) {
-    if newVisit { reaction = nil }
+  private var cadence = ReactionCadence()
+  func chooseReaction(newTurn: Bool, entering: Bool) {
+    if newTurn {
+      reaction = nil
+      cadence = ReactionCadence()
+    }
     guard let sample else {
       reaction = nil
       return
     }
-    if pending {
-      let advice = Guidance(context: sample.context, quota: quota, source: source, now: now)
-      if let message = advice.message {
-        reaction = (.guidance, message)
-        return
-      }
-      if let kind = reaction?.kind,
-        [.guidance, .free, .subscription, .tier, .weeklyQuota, .easterEgg, .milestone].contains(
-          kind)
-      {
-        reaction = nil
-      }
+    let advice = Guidance(context: sample.context, quota: quota, source: source, now: now)
+    if let message = advice.message {
+      reaction = (.guidance, message)
       return
     }
+    if reaction?.kind == .guidance { reaction = nil }
+    if pending && source == .openAI && quota?.isStale(at: now) == false
+      && reaction?.kind == .subscription
+    {
+      return
+    }
+    let advance = cadence.update(now: now, total: sample.total.sum, entering: entering)
     reaction = Reaction.pick(
       usage: sample, source: source, quota: quota, now: now, visit: visit, keeping: reaction?.kind,
-      milestones: milestones)
+      milestones: milestones, rotation: cadence.rotation, advance: advance)
   }
   var pending = false
   var source: Source = .unknown
@@ -73,16 +75,20 @@ final class DetailCard: NSView {
       let t = NSAttributedString(string: s, attributes: attributes)
       t.draw(at: NSPoint(x: right ? x - t.size().width : x, y: y))
     }
-    func track(_ y: CGFloat, _ percent: Double?, _ color: NSColor) {
+    func track(_ y: CGFloat, _ percent: Double?, _ color: NSColor, fade: NSColor? = nil) {
       let rect = CGRect(x: 20, y: y, width: edge - 20, height: 5)
       NSColor.white.withAlphaComponent(0.105).setFill()
       NSBezierPath(roundedRect: rect, xRadius: 2.5, yRadius: 2.5).fill()
       if let percent, percent > 0 {
-        color.setFill()
-        NSBezierPath(
+        let fill = NSBezierPath(
           roundedRect: CGRect(x: 20, y: y, width: rect.width * min(percent, 100) / 100, height: 5),
-          xRadius: 2.5, yRadius: 2.5
-        ).fill()
+          xRadius: 2.5, yRadius: 2.5)
+        if let fade, let gradient = NSGradient(starting: fade, ending: color) {
+          gradient.draw(in: fill, angle: 0)
+        } else {
+          color.setFill()
+          fill.fill()
+        }
       }
     }
     if !extra.isEmpty {
@@ -233,12 +239,18 @@ final class DetailCard: NSView {
     NSColor.white.withAlphaComponent(0.12).setFill()
     CGRect(x: 20, y: 207, width: edge - 20, height: 1).fill()
     let ctx = sample?.context
-    let contextColor = tintForLevel(Guidance.contextLevel(ctx?.percent ?? 100), normal: lilac)
+    let contextColor = ctx.map { contextTint($0.percent) } ?? muted
     label(tr("上下文剩余", "Context left"), 20, 223, 13, .white)
     label(
       ctx.map { compact($0.remaining) + " / " + compact($0.limit) + "   " + $0.display } ?? "—",
       edge, 223, 12, contextColor, true)
-    track(248, ctx?.percent, contextColor)
+    let fade = ctx.map { context -> NSColor in
+      let color = contextTint(context.percent + 12)
+      return NSColor(
+        srgbRed: color.redComponent * 0.82, green: color.greenComponent * 0.92,
+        blue: min(1, color.blueComponent * 1.13), alpha: 1)
+    }
+    track(248, ctx?.percent, contextColor, fade: fade)
     if source != .openAI {
       label(tr("接入方式", "Provider"), 20, 272, 13, .white)
       label(

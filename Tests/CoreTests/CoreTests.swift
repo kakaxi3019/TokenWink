@@ -28,7 +28,7 @@ final class CoreTests: XCTestCase {
     let u = try XCTUnwrap(Usage(event()))
     XCTAssertEqual(u.total.missed, 3)
     XCTAssertEqual(u.total.rate, "75.0%")
-    XCTAssertEqual(u.last.output, 1)
+    XCTAssertEqual(u.last?.output, 1)
     XCTAssertEqual(u.context?.remaining, 9)
     XCTAssertEqual(ContextUsage(used: 20, limit: 10).percent, 0)
     XCTAssertNil(Usage(event(2)))

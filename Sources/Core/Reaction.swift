@@ -32,9 +32,15 @@ package enum Reaction {
     return "\(count / 10_000) 万"
   }
 
+  // The initial choice stays stable across repeated hovers.
+  package static func seed(session: String?, turn: String?) -> Int {
+    (turn ?? session ?? "").hashValue & Int.max
+  }
+
   package static func pick(
     usage: Usage, source: Source, quota: Quota?, now: Date, visit: Int,
-    keeping previous: Reaction? = nil, milestones: Milestones? = nil
+    keeping previous: Reaction? = nil, milestones: Milestones? = nil, rotation: Int = 0,
+    advance: Bool = false
   ) -> (kind: Reaction, text: String)? {
     let advice = Guidance(context: usage.context, quota: quota, source: source, now: now)
     if let message = advice.message { return (.guidance, message) }
@@ -180,8 +186,15 @@ package enum Reaction {
     }
     guard !choices.isEmpty else { return nil }
     let index = max(0, visit)
-    let (kind, lines) = choices.first { $0.0 == previous } ?? choices[index % choices.count]
-    return (kind, lines[(index / choices.count) % lines.count])
+    let selected: Int
+    if let current = choices.firstIndex(where: { $0.0 == previous }) {
+      selected = (current + (advance ? 1 : 0)) % choices.count
+    } else {
+      selected = (index % choices.count + rotation % choices.count) % choices.count
+    }
+    let (kind, lines) = choices[selected]
+    let variant = usage.turnID == nil ? index / choices.count : index / 16
+    return (kind, lines[(variant % lines.count + rotation % lines.count) % lines.count])
   }
 }
 
@@ -254,5 +267,23 @@ extension Reaction {
     case "Pro 500": return tr("本轮 \(calls) 次调用，为你喝彩！", "\(calls) calls this turn. Bravo!")
     default: return nil
     }
+  }
+}
+
+// Measured from the last change, not the last hover. No background timer.
+package struct ReactionCadence {
+  private var since: Date?
+  private var baseline = 0
+  package private(set) var rotation = 0
+  package init() {}
+  package mutating func update(now: Date, total: Int, entering: Bool) -> Bool {
+    if let since, now >= since {
+      let delay: TimeInterval = total > baseline ? 120 : 300
+      guard entering, now.timeIntervalSince(since) >= delay else { return false }
+      rotation += 1
+    }
+    since = now
+    baseline = total
+    return rotation > 0
   }
 }
