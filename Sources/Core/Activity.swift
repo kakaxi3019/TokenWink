@@ -62,6 +62,9 @@ package final class Activity {
       return tr("进行中", "Running")
     }
     let tokens = compact(turn.sum)
-    return tr("本轮 \(calls) 次调用 · \(tokens) Token", "Turn · \(calls) calls · \(tokens) tokens")
+    return tr(
+      "本轮 \(calls) 次调用 · \(tokens) Token",
+      "Turn · \(calls) \(calls == 1 ? "call" : "calls") · \(tokens) \(turn.sum == 1 ? "token" : "tokens")"
+    )
   }
 }

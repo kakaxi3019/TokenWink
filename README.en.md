@@ -1,8 +1,8 @@
 # TokenBar user guide
 
-[Quick start](README.md) · [中文说明](README.zh-CN.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](README.md) · [中文说明](README.zh-CN.md) · [Contributing](CONTRIBUTING.md) · [About and contact](README.md#behind-tokenbar)
 
-The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 15 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. Calls always refers to the latest turn. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
+The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 15 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. The Calls field always counts model calls in the latest turn. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
 
 ![TokenBar with the English interface and sample data](docs/english.png)
 

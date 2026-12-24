@@ -14,7 +14,8 @@ extension CoreTests {
     XCTAssertEqual(usage.turnCalls, 1)
     XCTAssertTrue(reader.active(at: Date()))
     XCTAssertFalse(reader.active(at: Date().addingTimeInterval(310)))
-    XCTAssertTrue(Activity.summary(log, now: Date())?.contains("3") == true)
+    XCTAssertEqual(
+      Activity.summary(log, now: Date()), tr("本轮 1 次调用 · 3 Token", "Turn · 1 call · 3 tokens"))
     for kind in ["task_complete", "turn_aborted"] {
       try append(Data("{\"type\":\"event_msg\",\"payload\":{\"type\":\"\(kind)\"}}\n".utf8))
       XCTAssertEqual(reader.read(log)?.total, usage.total)

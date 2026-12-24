@@ -65,7 +65,9 @@ final class UsageMenu: NSView {
       }
       y += 23
     }
-    line("Token", [tr("本轮", "Turn"), tr("会话累计", "Session"), tr("单次调用", "Last call")], bold: true)
+    line(
+      tr("Token", "Tokens"), [tr("本轮", "Turn"), tr("会话累计", "Session"), tr("单次调用", "Last call")],
+      bold: true)
     func numbers(_ key: KeyPath<Counts, Int>) -> [String] {
       samples.map { sample in sample.map { exact($0[keyPath: key]) } ?? "—" }
     }
@@ -85,7 +87,7 @@ final class UsageMenu: NSView {
     if let q = quota {
       rule()
       pair(
-        q.isStale(at: now) ? tr("快照已过期", "Stale snapshot") : tr("额度快照", "As of"),
+        q.isStale(at: now) ? tr("快照已过期", "Out of date") : tr("额度快照", "As of"),
         q.timestamp.formatted(date: .abbreviated, time: .shortened))
       let windows = [q.primary, q.secondary].compactMap { $0 }
       if let history = q.history(at: now) {

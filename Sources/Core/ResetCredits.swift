@@ -62,7 +62,8 @@ package struct ResetCredits: Equatable {
 
   package var menuTitle: String? {
     guard count > 0 else { return nil }
-    let text = tr("你有 \(count) 次免费额度重置机会", "\(count) reset\(count == 1 ? "" : "s") in reserve")
+    let text = tr(
+      "你有 \(count) 次免费额度重置机会", "\(count) free quota reset\(count == 1 ? "" : "s") available")
     guard let earliest else { return text }
     let format = DateFormatter()
     format.locale = Locale(identifier: "en_US_POSIX")

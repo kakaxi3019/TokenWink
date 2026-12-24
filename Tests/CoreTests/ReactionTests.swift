@@ -4,6 +4,19 @@ import XCTest
 @testable import Core
 
 extension CoreTests {
+  func testPlanCallLabels() throws {
+    let week = try XCTUnwrap(Quota(snapshot(Date()))?.secondary)
+    var usage = try XCTUnwrap(Usage(event()))
+    for plan in ["Free", "Go", "Plus", "Pro 100", "Pro 200", "Pro 500"] {
+      for calls in [1, 2] {
+        usage.turnCalls = calls
+        let text = try XCTUnwrap(Reaction.special(plan, week: week, usage: usage))
+        let prefix = calls == 1 ? "1 call this turn." : "2 calls this turn."
+        XCTAssertTrue(text.hasPrefix(tr("本轮 \(calls) 次调用，", prefix)), text)
+      }
+    }
+  }
+
   func testHighUsageRotation() throws {
     let now = Date()
     let quota = Quota(snapshot(now, plan: "prolite"))

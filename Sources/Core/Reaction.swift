@@ -245,7 +245,7 @@ extension Reaction {
       ]
     case 0:
       return [
-        tr("周额度已用完，灵感先珍藏", "Week complete. Save your ideas"),
+        tr("周额度已用完，灵感先珍藏", "Weekly quota used. Save your ideas"),
         tr("周额度已用完，先记下想法吧", "Weekly quota used. Keep notes"),
       ]
     default:
@@ -258,13 +258,14 @@ extension Reaction {
 
   static func special(_ plan: String, week: Quota.Window, usage: Usage) -> String? {
     guard week.left >= 20, let calls = usage.turnCalls, calls > 0 else { return nil }
+    let prefix = calls == 1 ? "1 call this turn." : "\(calls) calls this turn."
     switch plan {
-    case "Free": return tr("本轮 \(calls) 次调用，好点子！", "\(calls) calls this turn. Great idea!")
-    case "Go": return tr("本轮 \(calls) 次调用，节奏真好！", "\(calls) calls this turn. Nice pace!")
-    case "Plus": return tr("本轮 \(calls) 次调用，给你加颗星！", "\(calls) calls this turn. A star!")
-    case "Pro 100": return tr("本轮 \(calls) 次调用，默契十足！", "\(calls) calls this turn. In sync!")
-    case "Pro 200": return tr("本轮 \(calls) 次调用，精彩不断！", "\(calls) calls this turn. On a roll!")
-    case "Pro 500": return tr("本轮 \(calls) 次调用，为你喝彩！", "\(calls) calls this turn. Bravo!")
+    case "Free": return tr("本轮 \(calls) 次调用，好点子！", "\(prefix) Great idea!")
+    case "Go": return tr("本轮 \(calls) 次调用，节奏真好！", "\(prefix) Nice pace!")
+    case "Plus": return tr("本轮 \(calls) 次调用，给你加颗星！", "\(prefix) Nicely done!")
+    case "Pro 100": return tr("本轮 \(calls) 次调用，默契十足！", "\(prefix) Great teamwork!")
+    case "Pro 200": return tr("本轮 \(calls) 次调用，精彩不断！", "\(prefix) On a roll!")
+    case "Pro 500": return tr("本轮 \(calls) 次调用，为你喝彩！", "\(prefix) Bravo!")
     default: return nil
     }
   }

@@ -49,7 +49,7 @@ final class ResetMenu: NSObject {
       item.action = #selector(openUsage)
       item.toolTip = tr(
         "前往 ChatGPT 官网查看，不会自动重置。",
-        "Click to view usage. This won’t reset your limits.")
+        "View usage on ChatGPT.com. No reset will be used.")
     } else {
       item.title =
         !failed

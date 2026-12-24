@@ -42,17 +42,17 @@ final class ResetCreditsTests: XCTestCase {
     let first = row("first", offset)
     XCTAssertEqual(
       read(1, [first])?.menuTitle,
-      tr("你有 1 次免费额度重置机会 · 12月26日到期", "1 reset in reserve · Expires Dec 26"))
+      tr("你有 1 次免费额度重置机会 · 12月26日到期", "1 free quota reset available · Expires Dec 26"))
     XCTAssertEqual(
       read(2, [row("later", offset + 86400), first])?.menuTitle,
-      tr("你有 2 次免费额度重置机会 · 最早12月26日到期", "2 resets in reserve · Next expiry Dec 26"))
+      tr("你有 2 次免费额度重置机会 · 最早12月26日到期", "2 free quota resets available · Next expiry Dec 26"))
   }
   func testHideOnlyConfirmedEmptyBalance() throws {
     let empty = try XCTUnwrap(read(0, []))
     XCTAssertNil(empty.menuTitle)
     XCTAssertNil(try XCTUnwrap(read(0, [row("past", -1)])).menuTitle)
     let title = try XCTUnwrap(read(1, nil)?.menuTitle)
-    XCTAssertEqual(title, tr("你有 1 次免费额度重置机会", "1 reset in reserve"))
+    XCTAssertEqual(title, tr("你有 1 次免费额度重置机会", "1 free quota reset available"))
     XCTAssertNil(read(1, nil, "other"))
   }
   func testUseServerCountWithoutDoubleDeductingExpiredCredits() throws {
@@ -65,7 +65,7 @@ final class ResetCreditsTests: XCTestCase {
     XCTAssertNil(read(1, [row("a", 60), row("b", 120)]))
     XCTAssertNil(read(1, [row("a", 60), row("a", 120)]))
     XCTAssertNil(try XCTUnwrap(read(0, rows)).menuTitle)
-    XCTAssertEqual(read(12, nil)?.menuTitle, tr("你有 12 次免费额度重置机会", "12 resets in reserve"))
+    XCTAssertEqual(read(12, nil)?.menuTitle, tr("你有 12 次免费额度重置机会", "12 free quota resets available"))
   }
   func testMissingAndPartialResetDetails() throws {
     XCTAssertNil(read(-1, nil))

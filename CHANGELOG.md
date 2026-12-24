@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Fix English singular and plural labels in running chats and plan messages.
+- Clarify free quota resets, their expiry and the link to ChatGPT. Opening the link never redeems a reset.
+- Shorten English usage labels and refresh both guides with practical examples and contact information.
+
 ## 0.4.0
 
 - Install from a universal DMG or ZIP. Enable **Start with Codex** from the TokenBar submenu in either build.
