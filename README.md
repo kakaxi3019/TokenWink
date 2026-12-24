@@ -14,7 +14,7 @@
 
 TokenBar follows the local conversation you open in Codex Desktop. See the latest turn, cached input, model calls and remaining context without leaving your editor. The demo uses synthetic data.
 
-**Local-first · No telemetry · No model calls.** Token counts and cost estimates work offline with local logs. Opening the menu stays local. Only an explicit online check asks the bundled Codex CLI for saved resets. [Privacy and network access](PRIVACY.md).
+**Local-first · No telemetry · No model calls.** Token counts and cost estimates work offline with local logs. The first menu opened on an identified OpenAI chat checks saved resets online once per launch via the bundled Codex CLI. You can disable this check. [Privacy and network access](PRIVACY.md).
 
 ## Install
 

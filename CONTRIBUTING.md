@@ -1,6 +1,6 @@
 # Contributing
 
-Use Swift 5.9+ on macOS. Keep token accounting local. The only online lookup is the explicitly requested saved-reset check (never menu open, hover or polling) through the bundled Codex CLI. Keep it read-only and match both the account and user. Do not include raw logs, databases, conversation titles, private paths or credentials in issues, fixtures or screenshots.
+Use Swift 5.9+ on macOS. Keep token accounting local. The only online lookup is the saved-reset check (once per launch on the first eligible menu open unless disabled, then only by explicit request) through the bundled Codex CLI. Keep it read-only and match both the account and user. Never start a model turn, redeem a reset or change account settings on the user’s behalf. Keep the request list covered by the stdio test. Do not include raw logs, databases, conversation titles, private paths or credentials in issues, fixtures or screenshots.
 
 ## Checks
 

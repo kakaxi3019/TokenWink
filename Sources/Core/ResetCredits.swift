@@ -49,9 +49,9 @@ package struct ResetCredits: Equatable {
     partial = seen.count < available
   }
 
-  package var title: String {
-    guard count > 0 else { return tr("手动重置 · 暂无可用次数", "No saved resets") }
-    let text = tr("可手动重置 \(count) 次", "\(count) saved reset\(count == 1 ? "" : "s")")
+  package var menuTitle: String? {
+    guard count > 0 else { return nil }
+    let text = tr("恭喜，你有 \(count) 次免费重置机会", "\(count) reset\(count == 1 ? "" : "s") in reserve")
     guard let earliest else { return text }
     let format = DateFormatter()
     format.locale = Locale(identifier: "en_US_POSIX")

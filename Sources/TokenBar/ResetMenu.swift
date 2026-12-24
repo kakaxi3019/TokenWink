@@ -1,25 +1,33 @@
 import Cocoa
 import Core
 
-// Opening a menu only renders state. Only the explicit online action can launch Codex.
+// One automatic attempt per launch, shared by the strip and status menus.
 final class ResetMenu: NSObject {
   private weak var item: NSMenuItem?
   private var owner: Owner?
+  private var autoCheckPending = !defaults.bool(forKey: "disableAutomaticResetCheck")
   private var loading = false
-  private var last: (value: ResetCredits?, until: Date)?
+  private var last: (value: ResetCredits, until: Date)?
+  private var failed = false
 
   func add(to menu: NSMenu, for record: Record) {
     guard let key = record.resetOwner else { return }
     if owner != key {
       owner = key
       last = nil
+      failed = false
     }
     let row = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
     row.image = NSImage(systemSymbolName: "arrow.clockwise.circle", accessibilityDescription: nil)
     row.target = self
     row.representedObject = key
     item = row
-    render()
+    if autoCheckPending {
+      autoCheckPending = false
+      check(row)
+    } else {
+      render()
+    }
   }
 
   private func render() {
@@ -29,18 +37,24 @@ final class ResetMenu: NSObject {
       item.title = tr("正在查询重置次数…", "Checking saved resets…")
       item.action = nil
       item.isEnabled = false
-      item.toolTip = nil
+      item.toolTip = tr("通过 Codex 联网查询，不消耗重置次数。", "Online check via Codex. No reset will be used.")
     } else if let value = last?.value {
-      item.title = value.title + " ↗"
+      guard let title = value.menuTitle else {
+        item.action = nil
+        item.isEnabled = false
+        item.isHidden = true
+        return
+      }
+      item.title = title + " ↗"
       item.action = #selector(openUsage)
       item.toolTip = tr(
-        "本地时间。打开用量网页，核对账号后自行决定是否重置。",
+        "灵感来了，多一份余量。时间为本地时间，点击只打开用量网页，是否重置由你决定。",
         "Local time. Open Usage to verify your account and decide whether to reset.")
     } else {
       item.title =
-        last == nil
+        !failed
         ? tr("查询可用重置次数（联网）", "Check saved resets (online)")
-        : tr("查询未成功 · 联网重试", "Check failed · Retry online")
+        : tr("重置次数暂不可用 · 联网重试", "Resets unavailable · Retry online")
       item.action = #selector(check(_:))
       item.toolTip = tr(
         "通过 Codex 只读查询。再次打开菜单查看结果，不会使用重置次数。",
@@ -60,8 +74,12 @@ final class ResetMenu: NSObject {
       RunLoop.main.perform(inModes: [.eventTracking, .default]) { [self] in
         loading = false
         if owner == key {
-          let until = Date().addingTimeInterval(result == nil ? 30 : 300)
-          last = (result, min(until, result?.earliest ?? until))
+          failed = result == nil
+          last = result.map { value in
+            // Keep a confirmed zero quiet until relaunch or a change of owner.
+            let until = value.count == 0 ? Date.distantFuture : Date().addingTimeInterval(300)
+            return (value, min(until, value.earliest ?? until))
+          }
         }
         render()
       }

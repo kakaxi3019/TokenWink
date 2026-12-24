@@ -31,9 +31,17 @@ final class ResetCreditsTests: XCTestCase {
     XCTAssertEqual(c.count, 2)
     XCTAssertEqual(c.earliest, now.addingTimeInterval(120))
     XCTAssertFalse(c.partial)
-    XCTAssertTrue(c.title.contains("2"))
+    XCTAssertTrue(try XCTUnwrap(c.menuTitle).contains("2"))
     XCTAssertEqual(read(1, [row("gone", 0)])?.count, 0)
     XCTAssertNil(read(1, [row("gone", -1)])?.earliest)
+  }
+  func testHideOnlyConfirmedEmptyBalance() throws {
+    let empty = try XCTUnwrap(read(0, []))
+    XCTAssertNil(empty.menuTitle)
+    XCTAssertNil(try XCTUnwrap(read(1, [row("past", -1)])).menuTitle)
+    let title = try XCTUnwrap(read(1, nil)?.menuTitle)
+    XCTAssertEqual(title, tr("恭喜，你有 1 次免费重置机会", "1 reset in reserve"))
+    XCTAssertNil(read(1, nil, "other"))
   }
   func testMissingAndPartialResetDetails() throws {
     XCTAssertNil(read(-1, nil))

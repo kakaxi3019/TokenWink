@@ -2,7 +2,7 @@
 
 ## Unreleased · 0.3.0
 
-- Check saved resets only on explicit request. Show the nearest known expiry and leave redemption to the user. See [Privacy](PRIVACY.md).
+- Check saved resets once per launch on the first eligible menu open. Allow manual retry and opt-out. Show the nearest known expiry and leave redemption to the user. See [Privacy](PRIVACY.md).
 - Mark old quota readings as historical and resolve toolbox paths off the main thread.
 
 - Scope quota sharing to matching account, user and plan. Unknown identities use the current chat only.
