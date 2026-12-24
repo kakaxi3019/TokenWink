@@ -125,7 +125,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         "payload": [
           "type": "token_count",
           "rate_limits": [
-            "plan_type": "prolite",
+            "plan_type": CommandLine.arguments.contains("--free") ? "free" : "prolite",
             "primary": [
               "window_minutes": 300, "used_percent": 28,
               "resets_at": now.timeIntervalSince1970 + 12240,

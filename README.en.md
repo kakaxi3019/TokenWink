@@ -13,7 +13,7 @@ Hover for 250 ms to see the latest turn, total usage, context and recorded quota
 
 The optional 会员 / 接入来源 badge shows the plan reported by recent OpenAI usage data, or a provider label. Names follow [Codex status](https://github.com/openai/codex/blob/main/codex-rs/tui/src/subscription.rs). Individual plans include Free, Go, Plus, and [Pro 100, Pro 200, and Pro 500](https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers). The three Pro tiers correspond to `prolite`, `pro`, and `promax`, respectively. Detected custom, local and unidentified connections hide ChatGPT quotas. This is a log-based hint. It cannot authenticate proxies that reuse official metadata or distinguish accounts with the same plan.
 
-The card rotates short Chinese reactions on successive hovers based on cache hits, model calls and turn size. Subscription jokes require a fresh paid personal OpenAI plan and an API estimate of at least $100 per session or $10 per turn. They do not measure actual savings.
+The card rotates short Chinese reactions on successive hovers based on provider, cache hits, model calls, long replies and remaining context. Free-plan reactions require a recent explicit Free snapshot. Subscription jokes require a fresh paid personal OpenAI plan and an API estimate of at least $100 per session or $10 per turn. They do not measure actual savings.
 
 The hover card estimates API-equivalent USD for the turn and conversation. Enable 显示字段 → API 折合 to show the selected scope on the strip.
 

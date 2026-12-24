@@ -37,7 +37,7 @@ extension CoreTests {
     XCTAssertNil(kind(.external("DeepSeek"), paid))
     XCTAssertNil(kind(.unknown, paid))
     XCTAssertNil(kind(.openAI, nil))
-    XCTAssertNil(kind(.openAI, Quota(snapshot(now, plan: "free"))))
+    XCTAssertEqual(kind(.openAI, Quota(snapshot(now, plan: "free"))), .free)
     XCTAssertNil(kind(.openAI, Quota(snapshot(now.addingTimeInterval(-901)))))
     u.api = APIValue(session: 99, turn: 9)
     XCTAssertNil(kind(.openAI, paid))
@@ -48,5 +48,45 @@ extension CoreTests {
     XCTAssertEqual(kind(.openAI, paid), .start)
     u.turnCalls = 10
     XCTAssertEqual(kind(.external("DeepSeek"), nil), .calls)
+  }
+
+  func testFreeReactionsRequireConfirmedPlan() throws {
+    let now = Date()
+    var u = try XCTUnwrap(Usage(event()))
+    u.turnCalls = 6
+    let q = Quota(snapshot(now, plan: "free"))
+    let lines = (0..<5).compactMap {
+      Reaction.pick(usage: u, source: .openAI, quota: q, now: now, visit: $0)?.text
+    }
+    XCTAssertEqual(Set(lines).count, 5)
+    XCTAssertEqual(
+      Reaction.pick(
+        usage: u, source: .openAI, quota: q, now: now.addingTimeInterval(901), visit: 0)?.kind,
+      .flow)
+    XCTAssertEqual(
+      Reaction.pick(usage: u, source: .unknown, quota: q, now: now, visit: 0)?.kind, .flow)
+    XCTAssertEqual(
+      Reaction.pick(usage: u, source: .external("Ollama"), quota: q, now: now, visit: 0)?.kind,
+      .local)
+    XCTAssertEqual(
+      Reaction.pick(usage: u, source: .external("DeepSeek"), quota: q, now: now, visit: 0)?.kind,
+      .custom)
+  }
+
+  func testLongReplyAndContextLimit() throws {
+    let now = Date()
+    var u = try XCTUnwrap(Usage(event()))
+    u.turnCalls = 1
+    u.turn = Counts(["input_tokens": 100, "cached_input_tokens": 0, "output_tokens": 2000])
+    XCTAssertEqual(
+      Reaction.pick(usage: u, source: .openAI, quota: nil, now: now, visit: 0)?.kind, .longReply)
+    let full = try XCTUnwrap(
+      Usage(
+        Data(
+          String(decoding: event(), as: UTF8.self).replacingOccurrences(
+            of: "model_context_window\":12", with: "model_context_window\":3"
+          ).utf8)))
+    XCTAssertEqual(
+      Reaction.pick(usage: full, source: .openAI, quota: nil, now: now, visit: 0)?.kind, .context)
   }
 }

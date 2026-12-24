@@ -135,9 +135,13 @@ final class DetailCard: NSView {
       reaction = nil
       return
     }
-    if reaction?.kind == .subscription && quota?.isStale(at: now) != false { reaction = nil }
+    if (reaction?.kind == .subscription || reaction?.kind == .free)
+      && quota?.isStale(at: now) != false
+    {
+      reaction = nil
+    }
     guard !pending else { return }
-    if reaction == nil || reaction?.kind == .subscription {
+    if reaction == nil || reaction?.kind == .subscription || reaction?.kind == .free {
       reaction = Reaction.pick(usage: sample, source: source, quota: quota, now: now, visit: visit)
     }
   }
@@ -202,6 +206,24 @@ final class DetailCard: NSView {
       case .subscription:
         icon = "crown.fill"
         tint = color
+      case .free:
+        icon = "gift.fill"
+        tint = mint
+      case .local:
+        icon = "cpu"
+        tint = lilac
+      case .custom:
+        icon = "slider.horizontal.3"
+        tint = lilac
+      case .context:
+        icon = "bubble.left.and.bubble.right.fill"
+        tint = gold
+      case .longReply:
+        icon = "pencil.line"
+        tint = blue
+      case .flow:
+        icon = "waveform"
+        tint = mint
       case .cache:
         icon = "bolt.fill"
         tint = mint
