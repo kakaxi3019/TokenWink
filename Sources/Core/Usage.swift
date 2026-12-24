@@ -95,14 +95,22 @@ package final class UsageReader {
   package private(set) var revision = 0
   private let chunk: Int
   package init(chunk: Int = 32768) { self.chunk = max(1, chunk) }
-  package func read(_ url: URL) -> Usage? {
+  package private(set) var deferredURL: URL?
+  package private(set) var unavailable = false
+  package func read(_ url: URL, cancelled: () -> Bool = { false }) -> Usage? {
+    let resume = deferredURL == url
+    deferredURL = nil
+    unavailable = true
     do {
       let a = try FileManager.default.attributesOfItem(atPath: url.path)
       guard let n = a[.size] as? UInt64, let id = a[.systemFileNumber] as? UInt64,
         let date = a[.modificationDate] as? Date
       else { return nil }
       let same = url == path && id == inode
-      if same && n == size && date == modified { return value }
+      if same && n == size && date == modified {
+        unavailable = false
+        return value
+      }
       let append = same && n > size
       let file = try FileHandle(forReadingFrom: url)
       defer { try? file.close() }
@@ -128,7 +136,16 @@ package final class UsageReader {
       // A cold read seeks back to the last turn boundary. Bound that extra
       // work for very long tasks or older clients without task markers.
       while end > floor && before == nil {
-        if !append && found != nil && n - end >= 16 * 1024 * 1024 { break }
+        if cancelled() { return nil }
+        if !append {
+          if found != nil && n - end >= 16 * 1024 * 1024 { break }
+          if !resume && found == nil && n - end >= 2 * 1024 * 1024 {
+            // Yield before a deep search so navigation can supersede it.
+            deferredURL = url
+            unavailable = false
+            return nil
+          }
+        }
         let count = Int(min(end - floor, UInt64(chunk)))
         end -= UInt64(count)
         try file.seek(toOffset: end)
@@ -217,6 +234,7 @@ package final class UsageReader {
       inode = id
       modified = date
       boundary = next ?? floor
+      unavailable = false
       value = result
       return value
     } catch { return nil }

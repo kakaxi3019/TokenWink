@@ -16,20 +16,20 @@ package struct Quota: Equatable {
       reset = Date(timeIntervalSince1970: time)
     }
     package var period: String {
-      if minutes % 1440 == 0 { return "\(minutes/1440) 天" }
-      if minutes % 60 == 0 { return "\(minutes/60) 小时" }
-      return "\(minutes) 分钟"
+      if minutes % 1440 == 0 { return tr("\(minutes/1440) 天", "\(minutes/1440)d") }
+      if minutes % 60 == 0 { return tr("\(minutes/60) 小时", "\(minutes/60)h") }
+      return tr("\(minutes) 分钟", "\(minutes)m")
     }
     package func percent(at now: Date) -> String {
       guard reset > now else { return "—" }
       return String(format: left.rounded() == left ? "%.0f%%" : "%.1f%%", left)
     }
     package func countdown(at now: Date) -> String {
-      guard reset > now else { return "等待更新" }
+      guard reset > now else { return tr("等待更新", "Awaiting update") }
       let n = Int(ceil(reset.timeIntervalSince(now) / 60))
-      if n >= 1440 { return "\(n/1440)天 \(n%1440/60)时" }
-      if n >= 60 { return "\(n/60)时 \(n%60)分" }
-      return "\(n)分"
+      if n >= 1440 { return tr("\(n/1440)天 \(n%1440/60)时", "\(n/1440)d \(n%1440/60)h") }
+      if n >= 60 { return tr("\(n/60)时 \(n%60)分", "\(n/60)h \(n%60)m") }
+      return tr("\(n)分", "\(n)m")
     }
   }
   package let primary, secondary: Window?
@@ -78,19 +78,28 @@ package struct Quota: Equatable {
 // Quotas belong to the account. Use the newest observed report, never the sum
 // of threads or a mix of windows from different reports.
 package final class QuotaFeed {
+  private var owner: Owner?
   private var checked = Date.distantPast
   private var cache = [URL: (Date, Quota?)]()
   package init() {}
   package func latest(_ recent: [Record], current: URL?, sample: Quota?, now: Date = Date())
     -> Quota?
   {
-    guard let current, recent.contains(where: { $0.url == current && $0.source == .openAI }),
-      let sample, let planID = sample.planID
-    else { return nil }
+    let active = recent.first { $0.url == current && $0.source == .openAI }
+    if owner != active?.owner {
+      owner = active?.owner
+      cache.removeAll()
+      checked = .distantPast
+    }
+    guard let active, let sample else { return nil }
+    guard let owner, let planID = sample.planID else { return sample }
+    let eligible = recent.prefix(8).filter {
+      $0.source == .openAI && $0.owner == owner && $0.url != active.url
+    }
     if now.timeIntervalSince(checked) >= 15 {
       checked = now
       var next = [URL: (Date, Quota?)]()
-      for record in recent.prefix(8) where record.url != current && record.source == .openAI {
+      for record in eligible {
         let url = record.url
         guard
           let date = try? url.resourceValues(forKeys: [.contentModificationDateKey])
@@ -120,7 +129,7 @@ package final class QuotaFeed {
       }
       cache = next
     }
-    return cache.values.compactMap { $0.1 }.reduce(sample) { best, candidate in
+    return eligible.compactMap { cache[$0.url]?.1 }.reduce(sample) { best, candidate in
       candidate.planID == planID && candidate.timestamp > best.timestamp
         && !candidate.isStale(at: now)
         ? candidate : best

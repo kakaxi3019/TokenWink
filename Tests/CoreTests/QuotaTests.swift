@@ -27,10 +27,10 @@ extension CoreTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let q = try XCTUnwrap(Quota(snapshot(now)))
     XCTAssertEqual(q.primary?.percent(at: now), "75%")
-    XCTAssertEqual(q.secondary?.period, "7 天")
-    XCTAssertEqual(q.primary?.period, "5 小时")
-    XCTAssertEqual(q.primary?.countdown(at: now), "1时 30分")
-    XCTAssertEqual(q.secondary?.countdown(at: now), "2天 0时")
+    XCTAssertEqual(q.secondary?.period, tr("7 天", "7d"))
+    XCTAssertEqual(q.primary?.period, tr("5 小时", "5h"))
+    XCTAssertEqual(q.primary?.countdown(at: now), tr("1时 30分", "1h 30m"))
+    XCTAssertEqual(q.secondary?.countdown(at: now), tr("2天 0时", "2d 0h"))
     XCTAssertEqual(q.primary?.percent(at: now.addingTimeInterval(5400)), "—")
     XCTAssertFalse(q.isStale(at: now))
     XCTAssertTrue(q.isStale(at: now.addingTimeInterval(900)))
@@ -39,8 +39,10 @@ extension CoreTests {
   }
   func testDistinctEnterprisePlansDoNotShareQuota() throws {
     let now = Date()
-    let active = Record(id: "active", url: dir.appendingPathComponent("active"), source: .openAI)
-    let other = Record(id: id, url: log, source: .openAI)
+    let active = Record(
+      id: "active", url: dir.appendingPathComponent("active"), source: .openAI,
+      owner: Owner("a", "u"))
+    let other = Record(id: id, url: log, source: .openAI, owner: Owner("a", "u"))
     let q = try XCTUnwrap(Quota(snapshot(now.addingTimeInterval(-30), plan: "business")))
     let row = snapshot(now, used: 95, plan: "enterprise")
     try JSONSerialization.data(withJSONObject: row).write(to: log)
@@ -53,8 +55,10 @@ extension CoreTests {
     let now = Date()
     let q = Quota(snapshot(now.addingTimeInterval(-30)))
     let feed = QuotaFeed()
-    let other = Record(id: id, url: log, source: .openAI)
-    let active = Record(id: "active", url: dir.appendingPathComponent("active"), source: .openAI)
+    let other = Record(id: id, url: log, source: .openAI, owner: Owner("a", "u"))
+    let active = Record(
+      id: "active", url: dir.appendingPathComponent("active"), source: .openAI,
+      owner: Owner("a", "u"))
     try JSONSerialization.data(withJSONObject: snapshot(now, used: 80)).write(to: log)
     XCTAssertEqual(
       feed.latest([active, other], current: active.url, sample: q, now: now)?.primary?.left, 20)

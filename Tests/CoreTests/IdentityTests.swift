@@ -30,7 +30,8 @@ extension CoreTests {
     XCTAssertEqual(Source(provider: "openai", model: "gpt-6.3-astra"), .openAI)
     XCTAssertEqual(Source(provider: "openai", model: "deepseek-chat"), .external("DeepSeek"))
     XCTAssertEqual(Source(provider: "ollama", model: "gpt-oss"), .external("Ollama"))
-    XCTAssertEqual(Source(provider: "private-host", model: "gpt-5"), .external("自定义接入"))
+    XCTAssertEqual(
+      Source(provider: "private-host", model: "gpt-5"), .external(tr("自定义接入", "Custom")))
     XCTAssertEqual(Source(provider: nil, model: "gpt-5"), .unknown)
   }
 

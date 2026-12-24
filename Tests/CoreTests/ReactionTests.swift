@@ -16,12 +16,12 @@ extension CoreTests {
     let picks = (0..<7).compactMap {
       Reaction.pick(usage: u, source: .openAI, quota: quota, now: now, visit: $0)
     }
-    XCTAssertEqual(picks.first?.text, "这波灵感，赚麻了！")
+    XCTAssertEqual(picks.first?.text, tr("这波灵感，赚麻了！", "Putting your plan to work!"))
     XCTAssertEqual(
       picks.map(\.kind), [.subscription, .weeklyQuota, .easterEgg, .cache, .tier, .calls, .volume])
     XCTAssertEqual(Set(picks.map(\.text)).count, 7)
-    XCTAssertTrue(picks[3].text.contains("缓存命中 99.5%"))
-    XCTAssertTrue(picks[5].text.contains("本轮 13 次调用"))
+    XCTAssertTrue(picks[3].text.contains(tr("缓存命中 99.5%", "99.5% cached")))
+    XCTAssertTrue(picks[5].text.contains(tr("本轮 13 次调用", "13 calls this turn")))
     XCTAssertEqual(
       Reaction.pick(usage: u, source: .openAI, quota: quota, now: now, visit: 0)?.text,
       picks.first?.text)
@@ -105,7 +105,7 @@ extension CoreTests {
     let paid = Quota(snapshot(now, plan: "promax"))
     let live = Reaction.pick(
       usage: u, source: .openAI, quota: paid, now: now, visit: 0, keeping: .calls)
-    XCTAssertTrue(live?.text.contains("17 次") == true)
+    XCTAssertTrue(live?.text.contains(tr("17 次", "17 calls")) == true)
     let expired = Reaction.pick(
       usage: u, source: .openAI, quota: paid, now: now.addingTimeInterval(901), visit: 0,
       keeping: .tier)
@@ -123,13 +123,14 @@ extension CoreTests {
       Reaction.pick(usage: u, source: .openAI, quota: nil, now: now, visit: visit, keeping: kind)?
         .text
     }
-    XCTAssertEqual(text(.volume), "本轮已达 286 万 Token！")
-    XCTAssertEqual(text(.session), "本会话已达 2500 万 Token！")
-    XCTAssertEqual(text(.cache), "缓存命中 99.3%，真给力！")
+    XCTAssertEqual(text(.volume), tr("本轮已达 286 万 Token！", "2.86M tokens this turn!"))
+    XCTAssertEqual(text(.session), tr("本会话已达 2500 万 Token！", "25.00M tokens this session!"))
+    XCTAssertEqual(text(.cache), tr("缓存命中 99.3%，真给力！", "99.3% cached. Nice!"))
     for visit in [0, 4, 8] {
-      XCTAssertTrue(text(.calls, visit: visit)?.hasPrefix("本轮 13 次调用") == true)
+      XCTAssertTrue(
+        text(.calls, visit: visit)?.hasPrefix(tr("本轮 13 次调用", "13 calls this turn")) == true)
     }
     u = try XCTUnwrap(Usage(event(597_482_594)))
-    XCTAssertEqual(text(.session), "本会话已达 5.97 亿 Token！")
+    XCTAssertEqual(text(.session), tr("本会话已达 5.97 亿 Token！", "597.48M tokens this session!"))
   }
 }

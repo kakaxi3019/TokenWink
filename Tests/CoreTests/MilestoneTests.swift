@@ -34,8 +34,10 @@ extension CoreTests {
     XCTAssertNil(Reaction.weekly(weekly, at: now.addingTimeInterval(901)))
     XCTAssertNil(Reaction.weekly(weeklyQuota(now, used: 99, reset: -1), at: now))
     for (used, reset, phrase) in [
-      (0, 604800, "满格"), (2, 400000, "98%"), (25, 400000, "75%"), (95, 400000, "自己的节奏"),
-      (100, 400000, "珍藏"), (65, 3000, "刷新"), (80, 80000, "一天内"),
+      (0, 604800, tr("满格", "Full")), (2, 400000, "98%"), (25, 400000, "75%"),
+      (95, 400000, tr("自己的节奏", "own pace")),
+      (100, 400000, tr("珍藏", "Save")), (65, 3000, tr("刷新", "reset")),
+      (80, 80000, tr("一天内", "within a day")),
     ] {
       let v = try XCTUnwrap(
         Reaction.weekly(weeklyQuota(now, used: Double(used), reset: Double(reset)), at: now))
@@ -57,7 +59,7 @@ extension CoreTests {
       }?.text
     }
     XCTAssertEqual(Set(eggs).count, 6)
-    XCTAssertTrue(eggs.allSatisfy { $0.hasPrefix("本轮 13 次调用，") })
+    XCTAssertTrue(eggs.allSatisfy { $0.hasPrefix(tr("本轮 13 次调用，", "13 calls this turn.")) })
     let q = weeklyQuota(now, used: 46, reset: 450000)
     for source in [Source.external("DeepSeek"), .unknown] {
       XCTAssertFalse(
@@ -97,8 +99,10 @@ extension CoreTests {
       result,
       Milestones(
         conversations: 5, creationDays: 4, consecutiveDays: 3, anniversary: 1, otherPeak: 400))
-    XCTAssertTrue(result.messages(total: 500).contains { $0.contains("新高") })
-    XCTAssertFalse(result.messages(total: 400).contains { $0.contains("新高") })
+    XCTAssertTrue(
+      result.messages(total: 500).contains { $0.contains(tr("新高", "new session high")) })
+    XCTAssertFalse(
+      result.messages(total: 400).contains { $0.contains(tr("新高", "new session high")) })
     XCTAssertNil(Milestones.read(db, current: "j", now: now))
     XCTAssertNil(Milestones.read(db, current: "h", now: now))
     XCTAssertNil(Milestones.read(db, current: "i", now: now))
@@ -114,7 +118,7 @@ extension CoreTests {
     usage.api?.sessionCalls = 128
     let session = Reaction.pick(usage: usage, source: .openAI, quota: q, now: now, visit: 2)
     XCTAssertEqual(session?.kind, .milestone)
-    XCTAssertTrue(session?.text.contains("会话累计 128 次调用") == true)
+    XCTAssertTrue(session?.text.contains(tr("会话累计 128 次调用", "128 calls this session")) == true)
     usage.api?.sessionCalls = nil
     let history = Milestones(
       conversations: 27, creationDays: 17, consecutiveDays: 0, anniversary: 0, otherPeak: 12345)
@@ -122,8 +126,8 @@ extension CoreTests {
       Reaction.pick(
         usage: usage, source: .openAI, quota: q, now: now, visit: $0, milestones: history)?.text
     }
-    XCTAssertTrue(options.contains { $0.contains("27 段") })
-    XCTAssertTrue(options.contains { $0.contains("17 天") })
+    XCTAssertTrue(options.contains { $0.contains(tr("27 段", "27 chats")) })
+    XCTAssertTrue(options.contains { $0.contains(tr("17 天", "17 days")) })
     XCTAssertNil(
       Reaction.pick(
         usage: usage, source: .openAI, quota: q, now: now.addingTimeInterval(901), visit: 1,

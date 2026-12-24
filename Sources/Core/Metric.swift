@@ -5,24 +5,27 @@ package enum Metric: String, CaseIterable {
   package static let standard: [Metric] = [
     .input, .miss, .hit, .output, .rate, .context, .remaining,
   ]
+  package static let pro: [Metric] = [
+    .model, .input, .hit, .output, .rate, .turnCalls, .apiValue, .remaining, .quota,
+  ]
   package static let compactSet: [Metric] = [.turn, .rate, .remaining, .quota]
   package var name: String {
     switch self {
-    case .membership: return "会员 / 接入来源"
-    case .model: return "模型"
-    case .effort: return "推理强度"
-    case .input: return "输入"
-    case .miss: return "未命中"
-    case .hit: return "命中"
-    case .output: return "输出"
-    case .rate: return "命中率"
-    case .turn: return "本轮"
-    case .turnCalls: return "本轮调用"
-    case .apiValue: return "API 折合"
-    case .context: return "上下文"
-    case .remaining: return "剩余"
-    case .quota: return "额度余量"
-    case .reset: return "额度重置"
+    case .membership: return tr("会员 / 接入来源", "Plan / provider")
+    case .model: return tr("模型", "Model")
+    case .effort: return tr("推理强度", "Effort")
+    case .input: return tr("输入", "Input")
+    case .miss: return tr("未命中", "Uncached")
+    case .hit: return tr("命中", "Cached")
+    case .output: return tr("输出", "Output")
+    case .rate: return tr("命中率", "Hit rate")
+    case .turn: return tr("本轮", "Turn")
+    case .turnCalls: return tr("本轮调用", "Calls")
+    case .apiValue: return tr("API 折合", "API est.")
+    case .context: return tr("上下文", "Context")
+    case .remaining: return tr("剩余", "Left")
+    case .quota: return tr("额度余量", "Quota")
+    case .reset: return tr("额度重置", "Reset")
     }
   }
 

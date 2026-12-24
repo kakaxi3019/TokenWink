@@ -48,7 +48,9 @@ final class UsageMenu: NSView {
       text(value, 106, width - 122, right: true)
       y += 23
     }
-    let calls = usage.turnCalls.map { "本轮调用 " + exact($0) + " 次" } ?? "本轮调用 —"
+    let calls =
+      usage.turnCalls.map { tr("本轮调用 ", "Turn calls ") + exact($0) + tr(" 次", "") }
+      ?? tr("本轮调用 —", "Turn calls —")
     let badge = ceil((calls as NSString).size(withAttributes: [.font: numberFont]).width) + 12
     text(title, 16, width - badge - 40, bold: true)
     text(calls, width - badge - 16, badge, right: true, bold: true, color: accent)
@@ -63,32 +65,35 @@ final class UsageMenu: NSView {
       }
       y += 23
     }
-    line("Token", ["本轮", "会话累计", "单次调用"], bold: true)
+    line("Token", [tr("本轮", "Turn"), tr("会话累计", "Session"), tr("单次调用", "Last call")], bold: true)
     func numbers(_ key: KeyPath<Counts, Int>) -> [String] {
       samples.map { sample in sample.map { exact($0[keyPath: key]) } ?? "—" }
     }
-    line("总处理量", numbers(\.sum), bold: true)
-    line("输入", numbers(\.input))
-    line("　未命中", numbers(\.missed))
-    line("　缓存命中", numbers(\.cache))
-    line("输出", numbers(\.output))
-    line("命中率", samples.map { $0?.rate ?? "—" })
+    line(tr("总处理量", "Total"), numbers(\.sum), bold: true)
+    line(tr("输入", "Input"), numbers(\.input))
+    line(tr("　未命中", "  Uncached"), numbers(\.missed))
+    line(tr("　缓存命中", "  Cached"), numbers(\.cache))
+    line(tr("输出", "Output"), numbers(\.output))
+    line(tr("命中率", "Hit rate"), samples.map { $0?.rate ?? "—" })
     if let ctx = usage.context {
       rule()
-      pair("上下文", exact(ctx.used) + " / " + exact(ctx.limit) + "   剩余 " + exact(ctx.remaining))
+      pair(
+        tr("上下文", "Context"),
+        exact(ctx.used) + " / " + exact(ctx.limit) + tr("   剩余 ", "   Left ") + exact(ctx.remaining)
+      )
     }
     if let q = quota {
       rule()
-      pair("额度快照", q.timestamp.formatted(date: .abbreviated, time: .shortened))
+      pair(tr("额度快照", "As of"), q.timestamp.formatted(date: .abbreviated, time: .shortened))
       let windows = [q.primary, q.secondary].compactMap { $0 }
       if q.isStale(at: now) || windows.isEmpty {
-        pair("订阅额度", "等待新的额度记录")
+        pair(tr("订阅额度", "Quota"), tr("等待新的额度记录", "Waiting for a new quota reading"))
       } else {
         for w in windows {
           pair(
             w.period,
-            "剩余 " + w.percent(at: now) + "    " + w.countdown(at: now)
-              + (w.reset > now ? "后重置" : ""))
+            tr("剩余 ", "Left ") + w.percent(at: now) + "    " + w.countdown(at: now)
+              + (w.reset > now ? tr("后重置", " to reset") : ""))
         }
       }
     }

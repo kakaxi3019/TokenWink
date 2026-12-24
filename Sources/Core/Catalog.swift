@@ -1,9 +1,20 @@
 import Foundation
 import SQLite3
 
+// Ephemeral identity for matching quota snapshots. Never printed or persisted.
+struct Owner: Equatable {
+  private let account, user: String
+  init?(_ account: String?, _ user: String?) {
+    guard let account, let user, !account.isEmpty, !user.isEmpty else { return nil }
+    self.account = account
+    self.user = user
+  }
+}
+
 package struct Record: Equatable {
   package let id: String, url: URL
   package var source: Source = .unknown
+  var owner: Owner?
   package var settings: SessionSettings?
 }
 package final class Catalog {
@@ -44,10 +55,23 @@ package final class Catalog {
       .contentModificationDate
     if ids == titleIDs && stamp == indexDate { return current }
     titles = [:]
-    if let data = try? Data(contentsOf: index) {
-      titleIDs = ids
-      indexDate = stamp
-      for row in data.logLines().reversed() {
+    titleIDs = ids
+    indexDate = stamp
+    // Titles are optional. Seek backwards and stop as soon as all menu entries are known.
+    guard !ids.isEmpty, let file = try? FileHandle(forReadingFrom: index) else { return current }
+    defer { try? file.close() }
+    var end = (try? file.seekToEnd()) ?? 0
+    var carry = Data()
+    while end > 0 && titles.count < ids.count {
+      let count = Int(min(65536, end))
+      end -= UInt64(count)
+      guard (try? file.seek(toOffset: end)) != nil,
+        var block = try? file.read(upToCount: count), block.count == count
+      else { break }
+      block.append(carry)
+      var rows = block.logLines()
+      if end > 0 { carry = Data(rows.removeFirst().prefix(65536)) }
+      for row in rows.reversed() {
         if let d = try? JSONSerialization.jsonObject(with: row) as? [String: Any],
           let key = d["id"] as? String, ids.contains(key), titles[key] == nil,
           let name = d["thread_name"] as? String
@@ -67,7 +91,9 @@ package final class Catalog {
       sqlite3_close(db)
     }
     guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
-    let columns = ["model_provider", "model", "reasoning_effort", "cwd"].map { name in
+    let columns = [
+      "model_provider", "model", "reasoning_effort", "cwd", "creator_account_id", "creator_user_id",
+    ].map { name in
       sqlite3_table_column_metadata(db, nil, "threads", name, nil, nil, nil, nil, nil) == SQLITE_OK
         ? name : "NULL"
     }.joined(separator: ",")
@@ -98,10 +124,15 @@ package final class Catalog {
         model: sqlite3_column_text(q, 3).map { String(cString: $0) },
         effort: sqlite3_column_text(q, 4).map { String(cString: $0) },
         cwd: sqlite3_column_text(q, 5).map { String(cString: $0) })
-      list.append(Record(id: String(cString: i), url: u, source: source, settings: settings))
+      let owner = Owner(
+        sqlite3_column_text(q, 6).map { String(cString: $0) },
+        sqlite3_column_text(q, 7).map { String(cString: $0) })
+      list.append(
+        Record(id: String(cString: i), url: u, source: source, owner: owner, settings: settings))
     }
     if let id, list.contains(where: { $0.id == id }) {
-      if id != statsID || now.timeIntervalSince(statsDate) >= 300
+      if current?.owner != list.first(where: { $0.id == id })?.owner || id != statsID
+        || now.timeIntervalSince(statsDate) >= 300
         || !Calendar.current.isDate(now, inSameDayAs: statsDate)
       {
         statsID = id

@@ -26,25 +26,29 @@ extension Monitor {
     }
     if let advice, let window = advice.quota {
       if let context = advice.context {
-        item("上下文剩余 " + context.display, nil, in: menu)
+        item(tr("上下文剩余 ", "Context left ") + context.display, nil, in: menu)
       }
       item(
-        window.period + " 额度剩余 " + window.percent(at: advice.now) + " · "
-          + window.countdown(at: advice.now) + "后重置", nil, in: menu)
+        window.period + tr(" 额度剩余 ", " quota left ") + window.percent(at: advice.now) + " · "
+          + window.countdown(at: advice.now) + tr("后重置", " to reset"), nil, in: menu)
       menu.addItem(.separator())
     }
     if advice == nil || advice?.context != nil {
-      item("复制 /compact 压缩命令", .copy("/compact"), in: menu)
+      item(tr("复制 /compact 压缩命令", "Copy /compact"), .copy("/compact"), in: menu)
     }
-    item("复制会话交接提示词", .copy(CodexTools.handoff), in: menu)
+    item(tr("复制会话交接提示词", "Copy handoff prompt"), .copy(CodexTools.handoff), in: menu)
     if advice == nil || advice?.context != nil {
-      item("在当前项目新建对话", folder.flatMap(CodexTools.newChat).map(ToolAction.open), in: menu)
+      item(
+        tr("在当前项目新建对话", "New chat in this project"),
+        folder.flatMap(CodexTools.newChat).map(ToolAction.open), in: menu)
     }
     if advice == nil || advice?.quota != nil {
       menu.addItem(.separator())
-      item("复制 /status 状态命令", .copy("/status"), in: menu)
-      if advice == nil { item("打开 Codex 设置", .open(CodexTools.settings), in: menu) }
-      item("使用情况与计费（网页）", .open(CodexTools.usage), in: menu)
+      item(tr("复制 /status 状态命令", "Copy /status"), .copy("/status"), in: menu)
+      if advice == nil {
+        item(tr("打开 Codex 设置", "Open Codex settings"), .open(CodexTools.settings), in: menu)
+      }
+      item(tr("使用情况与计费（网页）", "Usage and billing (web)"), .open(CodexTools.usage), in: menu)
     }
     guard advice == nil else { return menu }
     menu.addItem(.separator())
@@ -64,22 +68,26 @@ extension Monitor {
         return directory ? .reveal($0) : .edit($0)
       }
       item(name, action, in: parent)
-      parent.items.last?.toolTip = url?.path ?? "未找到对应路径"
+      parent.items.last?.toolTip = url?.path ?? tr("未找到对应路径", "Path unavailable")
     }
     let home = Store.home
-    let files = group("配置与指令")
+    let files = group(tr("配置与指令", "Settings and instructions"))
     let project = folder.map(CodexTools.projectFiles)
-    local("项目 config.toml", project?.config, in: files)
-    local("项目 AGENTS.md", project?.instructions, in: files)
+    local(tr("项目 config.toml", "Project config.toml"), project?.config, in: files)
+    local(tr("项目 AGENTS.md", "Project AGENTS.md"), project?.instructions, in: files)
     files.addItem(.separator())
-    local("全局 config.toml", home.appendingPathComponent("config.toml"), in: files)
-    local("全局 AGENTS.md", home.appendingPathComponent("AGENTS.md"), in: files)
-    let dirs = group("在 Finder 中查看")
-    local("当前工作目录", folder, in: dirs, directory: true)
-    local("Codex 目录", home, in: dirs, directory: true)
+    local(
+      tr("全局 config.toml", "Global config.toml"), home.appendingPathComponent("config.toml"),
+      in: files)
+    local(
+      tr("全局 AGENTS.md", "Global AGENTS.md"), home.appendingPathComponent("AGENTS.md"), in: files)
+    let dirs = group(tr("在 Finder 中查看", "Reveal in Finder"))
+    local(tr("当前工作目录", "Working directory"), folder, in: dirs, directory: true)
+    local(tr("Codex 目录", "Codex home"), home, in: dirs, directory: true)
     local("Codex Skills", home.appendingPathComponent("skills"), in: dirs, directory: true)
     local(
-      "用户 Skills", fm.homeDirectoryForCurrentUser.appendingPathComponent(".agents/skills"),
+      tr("用户 Skills", "User skills"),
+      fm.homeDirectoryForCurrentUser.appendingPathComponent(".agents/skills"),
       in: dirs, directory: true)
     return menu
   }

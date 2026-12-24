@@ -29,6 +29,13 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var recent = [Record](), current: Record?, data: Usage?, titles = [String: String]()
   var narrow = CommandLine.arguments.contains("--narrow")
   let store = Store()
+  var waiting = Waiting.loading
+  var overflow = [String]()
+  var stripLimit: CGFloat = 850
+  var scan: Progress?
+  private var nextRefresh = Date.distantPast
+  private var idleCount = 0
+  private var positionTimer: Timer?
   var busy = false, showing = false
   private var pricing: BlockOperation?
   private var pricedRevision = 0
@@ -98,67 +105,33 @@ final class Monitor: NSObject, NSApplicationDelegate {
       }
     }
     if preview {
-      let fixture = Data(
-        #"{"payload":{"type":"token_count","info":{"model_context_window":200000,"last_token_usage":{"input_tokens":49000,"output_tokens":1000,"cached_input_tokens":48000,"total_tokens":50000},"total_token_usage":{"input_tokens":2500000,"output_tokens":32500,"cached_input_tokens":2400000}}}}"#
-          .utf8)
-      let highUsage = CommandLine.arguments.contains("--high-usage")
-      data = Usage(fixture)
-      if highUsage {
-        data = Usage(
-          Data(
-            #"{"payload":{"type":"token_count","info":{"model_context_window":200000,"last_token_usage":{"input_tokens":49000,"output_tokens":1000,"cached_input_tokens":48000,"total_tokens":50000},"total_token_usage":{"input_tokens":250000000,"output_tokens":3250000,"cached_input_tokens":240000000}}}}"#
-              .utf8))
-      }
-      data?.turn =
-        Usage(
-          Data(
-            #"{"payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1250000,"output_tokens":3450,"cached_input_tokens":1234500},"total_token_usage":{"input_tokens":1250000,"output_tokens":3450,"cached_input_tokens":1234500}}}}"#
-              .utf8))?.total
-      data?.turnCalls = 8
-      if source == .openAI {
-        data?.api =
-          CommandLine.arguments.contains("--unpriced")
-          ? APIValue() : APIValue(session: highUsage ? 306 : 3.06, turn: 0.7558, last: 0.0672)
-      }
-      let now = Date()
-      if CommandLine.arguments.contains("--pro-500") { card.visit = 3 }
-      if CommandLine.arguments.contains("--weekly") { card.visit = 1 }
-      if CommandLine.arguments.contains("--egg") { card.visit = 2 }
-      if CommandLine.arguments.contains("--milestone") {
-        data?.api?.sessionCalls = 128
-        card.visit = 2
-      }
-      let previewPlan =
-        CommandLine.arguments.contains("--free")
-        ? "free" : (CommandLine.arguments.contains("--pro-500") ? "promax" : "prolite")
-      quota = Quota([
-        "timestamp": ISO8601DateFormatter().string(from: now),
-        "payload": [
-          "type": "token_count",
-          "rate_limits": [
-            "plan_type": previewPlan,
-            "primary": [
-              "window_minutes": 300, "used_percent": 28,
-              "resets_at": now.timeIntervalSince1970 + 12240,
-            ],
-            "secondary": [
-              "window_minutes": 10080, "used_percent": 45,
-              "resets_at": now.timeIntervalSince1970 + 194400,
-            ],
-          ],
-        ],
-      ])
-      if source != .openAI { quota = nil }
+      loadPreview()
       update()
       return
     }
     update()
     position()
     refresh(force: true)
-    Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in self?.position() }
-      .tolerance = 0.08
-    Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { [weak self] _ in self?.refresh() }
-      .tolerance = 0.12
+    NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+    ) { [weak self] _ in self?.scheduleTracking() }
+    scheduleTracking()
+  }
+
+  func scheduleTracking() {
+    positionTimer?.invalidate()
+    position()
+    guard !defaults.bool(forKey: "hidden"),
+      NSWorkspace.shared.frontmostApplication?.bundleIdentifier == codexID
+    else {
+      scan?.cancel()
+      return
+    }
+    positionTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
+      self?.position()
+      self?.refresh()
+    }
+    positionTimer?.tolerance = 0.08
   }
   func position() {
     if showing { return }
@@ -178,7 +151,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
       })?.visibleFrame
     else { return }
     let small = r.width < 754 || CommandLine.arguments.contains("--narrow")
-    if small != narrow {
+    let available = min(small ? 352 : 850, max(300, min(screen.width, r.width) - 40))
+    if small != narrow || stripLimit != available {
+      stripLimit = available
       narrow = small
       update()
     }
@@ -198,7 +173,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     }
     if !panel.isVisible {
       panel.orderFrontRegardless()
-      refresh()
+      refresh(force: true)
     }
     // A resize or Space change can put a stationary pointer on the strip
     // without delivering a tracking-area enter or exit event.
@@ -207,13 +182,41 @@ final class Monitor: NSObject, NSApplicationDelegate {
     if !inside && details.isVisible { hover(false) }
   }
   func refresh(force: Bool = false) {
-    guard !busy, force || panel.isVisible || preview else { return }
+    guard !busy, force || (panel.isVisible && Date() >= nextRefresh) else { return }
+    let token = Progress(totalUnitCount: 1)
+    scan = token
     busy = true
     let fixed = pin
     let store = self.store
     DispatchQueue.global(qos: .utility).async {
-      let record = store.catalog.lookup(fixed ?? store.routes.poll())
-      let raw = record.flatMap { store.reader.read($0.url) }
+      let selected = fixed ?? store.routes.poll()
+      let record = store.catalog.lookup(selected)
+      var checkAt = store.reader.bytesRead + 4 * 1024 * 1024
+      let raw = record.flatMap { record in
+        store.reader.read(record.url) {
+          if token.isCancelled { return true }
+          if fixed == nil && store.reader.bytesRead >= checkAt {
+            checkAt = store.reader.bytesRead + 4 * 1024 * 1024
+            if store.routes.poll() != selected {
+              token.cancel()
+              return true
+            }
+          }
+          return false
+        }
+      }
+      let status: Waiting
+      if selected == nil {
+        status = .openChat
+      } else if record == nil {
+        status = fixed == nil ? .unavailable : .lostPin
+      } else if store.reader.deferredURL != nil {
+        status = .loading
+      } else if store.reader.unavailable {
+        status = .unavailable
+      } else {
+        status = .firstCall
+      }
       let chosen = record.map { r -> Record in
         var updated = r
         if let hint = raw?.source, r.source == .unknown || hint != .openAI {
@@ -228,17 +231,24 @@ final class Monitor: NSObject, NSApplicationDelegate {
       let stats = store.catalog.milestones
       DispatchQueue.main.async {
         self.busy = false
-        if fixed != self.pin {
-          self.refresh(force: true)
+        self.scan = nil
+        if fixed != self.pin || token.isCancelled {
+          if self.panel.isVisible { self.refresh(force: true) }
           return
         }
         self.recent = list
         let values = self.price(raw, for: chosen, revision: revision)
+        let unchanged =
+          self.current == chosen && self.data == values && self.quota == report
+          && self.waiting == status
+        self.idleCount = unchanged ? min(10, self.idleCount + 1) : 0
+        self.nextRefresh = Date().addingTimeInterval(self.idleCount >= 10 ? 1.5 : 0.65)
         let minute = Int(Date().timeIntervalSince1970 / 60)
         guard
-          self.current != chosen || self.data != values || self.titles != index
+          !unchanged || self.titles != index
             || self.quota != report || self.lastMinute != minute || self.milestones != stats
         else { return }
+        self.waiting = status
         self.lastMinute = minute
         self.quota = report
         self.milestones = stats
@@ -306,7 +316,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     label.lineBreakMode = .byClipping
     label.frame = NSRect(x: 4, y: floor((size.height - h) / 2), width: width - 8, height: h)
     label.attributedStringValue = s
-    label.setAccessibilityLabel(s.string)
+    label.setAccessibilityLabel(([s.string] + overflow).joined(separator: ", "))
     if details.isVisible { drawDetails() }
     if preview {
       drawDetails()
@@ -321,97 +331,26 @@ final class Monitor: NSObject, NSApplicationDelegate {
       }
       NSApp.terminate(nil)
     }
-    item.button?.toolTip = (current.map { titles[$0.id] ?? $0.id } ?? "暂无会话") + " · 点击打开菜单"
+    item.button?.toolTip =
+      (current.map { titles[$0.id] ?? $0.id } ?? tr("暂无会话", "No session"))
+      + tr(" · 点击打开菜单", " · Click for menu")
   }
   func toggleScope() {
+    if data == nil {
+      if waiting == .lostPin {
+        defaults.removeObject(forKey: "pin")
+        waiting = .loading
+        update()
+      }
+      refresh(force: true)
+      return
+    }
     hover(false)
     defaults.set(mode == "total" ? "turn" : "total", forKey: "mode")
     update()
     position()
   }
 
-  @objc func openMenu() {
-    refresh(force: true)
-    hover(false)
-    showing = true
-    defer {
-      showing = false
-      position()
-    }
-    makeMenu().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-  }
-
-  func makeMenu() -> NSMenu {
-    let menu = NSMenu()
-    func row(_ parent: NSMenu, _ text: String, _ key: String = "", _ checked: Bool = false) {
-      let item = parent.addItem(
-        withTitle: text, action: key.isEmpty ? nil : #selector(select(_:)), keyEquivalent: "")
-      item.target = self
-      item.representedObject = key
-      item.state = checked ? .on : .off
-    }
-    func group(_ title: String, _ child: NSMenu = NSMenu()) -> NSMenu {
-      menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = child
-      return child
-    }
-    let advice = Guidance(context: data?.context, quota: quota, source: source, now: Date())
-    if let title = advice.title {
-      _ = group(title, tools(advice: advice))
-      menu.addItem(.separator())
-    }
-    let scope = group("统计范围 · " + modeName)
-    row(scope, "会话累计", "total", mode == "total")
-    row(scope, "本轮提问", "turn", mode == "turn")
-    row(scope, "最近一次调用", "last", mode == "last")
-    _ = group("显示字段", fieldMenu())
-    let sessions = group(pin == nil ? "会话 · 自动跟随" : "会话 · 已锁定")
-    row(sessions, "自动跟随", "auto", pin == nil)
-    if !recent.isEmpty { sessions.addItem(.separator()) }
-    for r in recent.prefix(6) {
-      row(sessions, titles[r.id] ?? String(r.id.suffix(10)), r.id, pin == r.id)
-    }
-    if let d = data {
-      let info = group("用量明细")
-      info.autoenablesItems = false
-      let content = NSMenuItem()
-      content.view = UsageMenu(
-        title: current.flatMap { titles[$0.id] } ?? "当前会话", usage: d, quota: quota)
-      info.addItem(content)
-    }
-    _ = group("Codex 工具箱", tools())
-    menu.addItem(.separator())
-    row(menu, defaults.bool(forKey: "hidden") ? "显示浮条" : "隐藏浮条", "hide")
-    row(menu, "重置位置", "reset")
-    menu.addItem(.separator())
-    row(menu, "退出 TokenBar", "quit")
-    return menu
-  }
-  @objc func select(_ i: NSMenuItem) {
-    guard let k = i.representedObject as? String else { return }
-    switch k {
-    case "quit": NSApp.terminate(nil)
-    case "hide": defaults.set(!defaults.bool(forKey: "hidden"), forKey: "hidden")
-    case "reset":
-      defaults.removeObject(forKey: "x")
-      defaults.removeObject(forKey: "y")
-      defaults.removeObject(forKey: "topX")
-      defaults.removeObject(forKey: "topY")
-    case "turn", "last", "total": defaults.set(k, forKey: "mode")
-    case "standard": defaults.removeObject(forKey: "fields")
-    case "compact": defaults.set(Metric.compactSet.map(\.rawValue), forKey: "fields")
-    case let key where key.hasPrefix("field."):
-      guard let metric = Metric(rawValue: String(key.dropFirst(6))) else { return }
-      defaults.set(Metric.toggling(metric, in: fields).map(\.rawValue), forKey: "fields")
-    case "auto": defaults.removeObject(forKey: "pin")
-    default: defaults.set(k, forKey: "pin")
-    }
-    if k == "auto" || UUID(uuidString: k) != nil {
-      current = nil
-      data = nil
-    }
-    update()
-    refresh(force: true)
-  }
 }
 let app = NSApplication.shared
 let controller = Monitor()

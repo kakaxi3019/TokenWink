@@ -13,14 +13,14 @@ package enum Source: Equatable {
       "deepseek": "DeepSeek", "anthropic": "Anthropic", "openrouter": "OpenRouter",
       "ollama": "Ollama", "lmstudio": "LM Studio", "lm_studio": "LM Studio",
       "azure": "Azure", "google": "Google", "gemini": "Gemini", "qwen": "Qwen",
-      "dashscope": "DashScope", "moonshot": "Moonshot", "zhipu": "智谱",
+      "dashscope": "DashScope", "moonshot": "Moonshot", "zhipu": tr("智谱", "Zhipu"),
     ]
     if let name = labels[p] {
       self = .external(name)
       return
     }
     if !p.isEmpty && p != "openai" {
-      self = .external("自定义接入")
+      self = .external(tr("自定义接入", "Custom"))
       return
     }
     if let family = ["deepseek", "claude", "gemini", "qwen", "llama", "glm", "kimi", "mistral"]
@@ -45,7 +45,7 @@ package enum Source: Equatable {
   package func badge(_ quota: Quota?, at now: Date) -> String {
     switch self {
     case .external(let name): return "◇ " + name
-    case .unknown: return "◇ 来源待确认"
+    case .unknown: return tr("◇ 来源待确认", "◇ Unknown source")
     case .openAI:
       guard let quota, !quota.isStale(at: now), let plan = quota.plan else { return "OpenAI" }
       return "✦ " + plan

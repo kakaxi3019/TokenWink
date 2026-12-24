@@ -25,8 +25,9 @@ package struct SessionSettings: Equatable {
     }
     self.effort = effort.flatMap {
       [
-        "none": "关闭", "minimal": "最低", "low": "低", "medium": "中", "high": "高", "xhigh": "极高",
-        "max": "最高",
+        "none": tr("关闭", "Off"), "minimal": tr("最低", "Minimal"), "low": tr("低", "Low"),
+        "medium": tr("中", "Medium"), "high": tr("高", "High"), "xhigh": tr("极高", "Extra high"),
+        "max": tr("最高", "Max"),
       ][$0.lowercased()]
     }
     if let cwd, cwd.hasPrefix("/"), !cwd.contains("\0") {
@@ -61,23 +62,36 @@ package struct Guidance {
   }
   package var critical: Bool { (context?.percent ?? 100) <= 5 || (quota?.left ?? 100) <= 5 }
   package var message: String? {
-    if quota?.left == 0 { return "额度用完了，右键查看重置时间" }
-    if context != nil && quota != nil { return "上下文和额度都偏低，先做小结" }
-    if context != nil { return critical ? "上下文快满了，先做个小结" : "上下文快满了，右键查看建议" }
+    if quota?.left == 0 { return tr("额度用完了，右键查看重置时间", "Quota used up · Check reset") }
+    if context != nil && quota != nil { return tr("上下文和额度都偏低，先做小结", "Low context & quota · Recap") }
+    if context != nil {
+      return critical
+        ? tr("上下文快满了，先做个小结", "Almost full · Save a recap")
+        : tr("上下文快满了，右键查看建议", "Low context · Right-click for help")
+    }
     guard let quota else { return nil }
-    if quota.reset.timeIntervalSince(now) <= 3600 { return "额度不多了，一小时内重置" }
-    return critical ? "额度快用完了，先保存进度" : "额度不多了，按你的节奏来"
+    if quota.reset.timeIntervalSince(now) <= 3600 {
+      return tr("额度不多了，一小时内重置", "Quota resets within an hour")
+    }
+    return critical
+      ? tr("额度快用完了，先保存进度", "Low quota · Save your progress")
+      : tr("额度不多了，按你的节奏来", "Low quota · Set your own pace")
   }
   package var title: String? {
-    if context != nil && quota != nil { return "上下文与额度提醒" }
-    if let context { return "上下文剩余 " + context.display }
-    if let quota { return quota.period + " 额度剩余 " + quota.percent(at: now) }
+    if context != nil && quota != nil { return tr("上下文与额度提醒", "Context and quota") }
+    if let context { return tr("上下文剩余 ", "Context left ") + context.display }
+    if let quota { return quota.period + tr(" 额度剩余 ", " quota left ") + quota.percent(at: now) }
     return nil
   }
 }
 
 package enum CodexTools {
-  package static let handoff = """
+  package static let handoff =
+    useEnglish
+    ? """
+    Write a short handoff for a new chat. Include the goal, constraints, decisions and reasons, changes and file paths, tests and results, remaining uncertainties and next steps. Include essential commands and uncommitted work. Omit secrets, credentials and personal details. Only output the summary. Do not take further actions.
+    """
+    : """
     请为这次任务写一份可直接粘贴到新对话的简短交接摘要。列出目标和约束、关键决策及原因、已完成的修改和相关文件路径、已运行的测试与结果、未验证项及下一步。保留必要的命令和复现步骤，标明尚未提交的改动。省略密钥、凭据和不必要的个人信息。只输出摘要，不执行新操作。
     """
   package static let settings = URL(string: "codex://settings")!

@@ -56,13 +56,23 @@ package struct Milestones: Equatable {
 
   func messages(total: Int) -> [String] {
     var lines = [String]()
-    if anniversary > 0 { lines.append("本机首次对话 \(anniversary) 周年，值得纪念！") }
-    if conversations >= 5, otherPeak > 0, total > otherPeak {
-      lines.append("本机会话用量创新高啦！")
+    if anniversary > 0 {
+      lines.append(
+        tr("本机首次对话 \(anniversary) 周年，值得纪念！", "Year \(anniversary) since your first chat!"))
     }
-    if consecutiveDays >= 3 { lines.append("连续 \(consecutiveDays) 天开启新对话！") }
-    if conversations >= 5 { lines.append("本机已有 \(conversations) 段对话，精彩！") }
-    if creationDays >= 3 { lines.append("累计 \(creationDays) 天开启新对话！") }
+    if conversations >= 5, otherPeak > 0, total > otherPeak {
+      lines.append(tr("本机会话用量创新高啦！", "A new session high on this Mac!"))
+    }
+    if consecutiveDays >= 3 {
+      lines.append(
+        tr("连续 \(consecutiveDays) 天开启新对话！", "New chats \(consecutiveDays) days in a row!"))
+    }
+    if conversations >= 5 {
+      lines.append(tr("本机已有 \(conversations) 段对话，精彩！", "\(conversations) chats on this Mac!"))
+    }
+    if creationDays >= 3 {
+      lines.append(tr("累计 \(creationDays) 天开启新对话！", "New chats on \(creationDays) days!"))
+    }
     return lines
   }
 }

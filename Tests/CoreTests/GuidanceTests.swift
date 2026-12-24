@@ -31,7 +31,7 @@ extension CoreTests {
     XCTAssertEqual(Guidance.quotaLevel(5), .critical)
     let empty = Guidance(
       context: nil, quota: Quota(snapshot(now, used: 100)), source: .openAI, now: now)
-    XCTAssertTrue(empty.message?.contains("用完") == true)
+    XCTAssertTrue(empty.message?.contains(tr("用完", "used up")) == true)
   }
 
   func testLowQuotaOverridesCelebrationUntilReset() throws {
@@ -63,7 +63,7 @@ extension CoreTests {
       context: ContextUsage(used: 90, limit: 100), quota: q, source: .openAI, now: now)
     XCTAssertTrue(both.critical)
     XCTAssertEqual(both.quota?.left, 4)
-    XCTAssertTrue(both.title?.contains("上下文与额度") == true)
+    XCTAssertTrue(both.title?.contains(tr("上下文与额度", "Context and quota")) == true)
     XCTAssertEqual(
       Guidance(context: nil, quota: q, source: .openAI, now: now.addingTimeInterval(121)).quota?
         .left, 9)
@@ -101,7 +101,7 @@ extension CoreTests {
     let reader = UsageReader()
     let first = try XCTUnwrap(reader.read(log)?.settings)
     XCTAssertEqual(first.model, "GPT-6.3 Astra")
-    XCTAssertEqual(first.effort, "中")
+    XCTAssertEqual(first.effort, tr("中", "Medium"))
     let before = reader.bytesRead
     try append(event(23))
     XCTAssertEqual(reader.read(log)?.settings, first)
