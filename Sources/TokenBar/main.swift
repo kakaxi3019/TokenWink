@@ -10,7 +10,6 @@ final class Store {
     ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
   let catalog = Catalog(home: home)
   let routes = Routes()
-  let reader = UsageReader()
   let activity = Activity()
   let prices = ValueReader(root: home.appendingPathComponent("sessions"))
   let pricingQueue: OperationQueue = {
@@ -34,6 +33,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   let resetMenu = ResetMenu()
   var waiting = Waiting.loading
   var overflow = [String]()
+  var stripShowsPrice = false
   var stripLimit: CGFloat = 850
   var scan: Progress?
   private var nextRefresh = Date.distantPast
@@ -44,6 +44,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   private var pricedRevision = 0
   private var pricedAt = Date.distantPast
   var pricingPending: Bool { pricing != nil }
+  private var windowProbe = WindowProbe()
   private var placement: Placement?
   var quota: Quota?
   var milestones: Milestones?
@@ -58,7 +59,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   let card = DetailCard()
   let details = NSPanel(
     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
-    defer: false)
+    defer: true)
   var lastMinute = -1
   var pin: String? { defaults.string(forKey: "pin") }
   func applicationDidFinishLaunching(_ n: Notification) {
@@ -143,7 +144,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   }
   func position() {
     if showing { return }
-    guard !defaults.bool(forKey: "hidden"), let r = target() else {
+    guard !defaults.bool(forKey: "hidden"), let r = windowProbe.target() else {
       if panel.isVisible {
         hover(false)
         panel.orderOut(nil)
@@ -199,12 +200,14 @@ final class Monitor: NSObject, NSApplicationDelegate {
     DispatchQueue.global(qos: .utility).async {
       let selected = fixed ?? store.routes.poll()
       let record = store.catalog.lookup(selected)
-      var checkAt = store.reader.bytesRead + 4 * 1024 * 1024
-      let raw = record.flatMap { record in
-        store.reader.read(record.url) {
+      let reader = record.map { store.activity.reader(for: $0.url) }
+      let raw = reader.flatMap { reader -> Usage? in
+        guard let record else { return nil }
+        var checkAt = reader.bytesRead + 4 * 1024 * 1024
+        return reader.read(record.url) {
           if token.isCancelled { return true }
-          if fixed == nil && store.reader.bytesRead >= checkAt {
-            checkAt = store.reader.bytesRead + 4 * 1024 * 1024
+          if fixed == nil && reader.bytesRead >= checkAt {
+            checkAt = reader.bytesRead + 4 * 1024 * 1024
             if store.routes.poll() != selected {
               token.cancel()
               return true
@@ -213,7 +216,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
           return false
         }
       }
-      let active = record != nil && store.reader.active(at: Date())
+      let active = reader?.active(at: Date()) == true
       let status: Waiting
       if record == nil && !FileManager.default.isReadableFile(atPath: Store.home.path) {
         status = .missingHome
@@ -221,9 +224,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
         status = .openChat
       } else if record == nil {
         status = fixed == nil ? .unavailable : .lostPin
-      } else if store.reader.deferredURL != nil {
+      } else if reader?.deferredURL != nil {
         status = .loading
-      } else if store.reader.unavailable {
+      } else if reader?.unavailable == true {
         status = .unavailable
       } else {
         status = active ? .working : .firstCall
@@ -235,7 +238,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         }
         return updated
       }
-      let revision = store.reader.revision
+      let revision = reader?.revision ?? 0
       let list = store.catalog.recent.map { $0.id == chosen?.id ? chosen ?? $0 : $0 }
       let running = store.activity.snapshot(
         Array(list.prefix(6).map { $0.url }), selected: chosen?.url, active: active, usage: raw,
@@ -313,7 +316,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         }
         self.pricedAt = Date()
         self.data?.api = result ?? APIValue()
-        self.update()
+        self.refreshPriceDisplay()
       }
     }
     pricing = job
@@ -321,10 +324,21 @@ final class Monitor: NSObject, NSApplicationDelegate {
     return usage
   }
 
+  // The standard and compact strips do not show prices. The next hover
+  // reads the latest data even if the card was closed when pricing finished.
+  func refreshPriceDisplay() {
+    if stripShowsPrice {
+      update()
+    } else if details.isVisible {
+      drawDetails()
+    }
+  }
+
   func update() {
     let s = summary(now: Date())
-    let width = ceil(s.size().width) + 32
-    let h = ceil(s.size().height) + 2
+    let measured = s.size()
+    let width = ceil(measured.width) + 32
+    let h = ceil(measured.height) + 2
     let size = NSSize(width: width, height: max(30, h + 12))
     if size != panel.frame.size { panel.setContentSize(size) }
     label.maximumNumberOfLines = 0

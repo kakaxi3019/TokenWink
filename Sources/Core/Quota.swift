@@ -50,6 +50,13 @@ package struct Quota: Equatable {
   ]
   fileprivate let planID: String?
   package var plan: String? { planID.flatMap { Self.labels[$0] } }
+  // These formatters are never mutated after creation.
+  private static let wholeSeconds = ISO8601DateFormatter()
+  private static let fractional: ISO8601DateFormatter = {
+    let f = ISO8601DateFormatter()
+    f.formatOptions.insert(.withFractionalSeconds)
+    return f
+  }()
   package init?(_ row: [String: Any]) {
     guard let payload = row["payload"] as? [String: Any],
       payload["type"] as? String == "token_count",
@@ -57,8 +64,7 @@ package struct Quota: Equatable {
       (limits["limit_id"] as? String ?? "codex") == "codex",
       let raw = row["timestamp"] as? String
     else { return nil }
-    let f = ISO8601DateFormatter()
-    if raw.contains(".") { f.formatOptions.insert(.withFractionalSeconds) }
+    let f = raw.contains(".") ? Self.fractional : Self.wholeSeconds
     guard let date = f.date(from: raw) else { return nil }
     let code = (limits["plan_type"] as? String)?.lowercased()
     switch code {

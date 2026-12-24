@@ -11,9 +11,12 @@ package final class Routes {
     f.dateFormat = "yyyy/MM/dd"
     return f
   }()
+  private var running: NSRunningApplication?
   package func poll() -> String? {
-    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: codexID).first
-    else { return nil }
+    if running?.isTerminated != false {
+      running = NSRunningApplication.runningApplications(withBundleIdentifier: codexID).first
+    }
+    guard let app = running else { return nil }
     if pid != app.processIdentifier {
       pid = app.processIdentifier
       file = nil
@@ -49,7 +52,7 @@ package final class Routes {
       let sorted = logs.sorted { $0.date < $1.date }
       if file == nil {
         for log in sorted.suffix(3) { consume(log.url) }
-      } else if let u = sorted.last?.url {
+      } else if let u = sorted.last?.url, u != file {
         consume(u)
       }
     }
@@ -57,6 +60,14 @@ package final class Routes {
     return selected
   }
   func consume(_ url: URL) {
+    if file == url {
+      var info = stat()
+      if url.withUnsafeFileSystemRepresentation({ p in p.map { stat($0, &info) == 0 } ?? false }),
+        info.st_size >= 0, UInt64(info.st_size) == offset
+      {
+        return
+      }
+    }
     guard let h = try? FileHandle(forReadingFrom: url) else { return }
     defer { try? h.close() }
     guard let end = try? h.seekToEnd() else { return }
@@ -66,23 +77,40 @@ package final class Routes {
       file = url
     }
     if end == offset { return }
+    // Only the newest complete route matters. Try the tail first on startup
+    // and after rotation, then fall back to streaming if the route is older.
+    if offset == 0, end > 65536, (try? h.seek(toOffset: end - 65536)) != nil,
+      let tail = try? h.read(upToCount: 65536), tail.count == 65536
+    {
+      let lines = tail.logLines()
+      if selectLatest(lines.dropFirst().dropLast()) {
+        pending = Data(lines.last!.prefix(8192))
+        offset = end
+        return
+      }
+    }
     do { try h.seek(toOffset: offset) } catch { return }
-    let key = Data("received browser sidebar owner sync ".utf8)
     while offset < end {
-      guard let part = try? h.read(upToCount: Int(min(262144, end - offset))) else { break }
-      if part.isEmpty { break }
+      guard let part = try? h.read(upToCount: Int(min(65536, end - offset))), !part.isEmpty
+      else { return }
       offset += UInt64(part.count)
       pending.append(part)
       var lines = pending.logLines()
       pending = Data(lines.removeLast().prefix(8192))
-      for l in lines where l.range(of: key) != nil {
-        let s = String(decoding: l, as: UTF8.self)
-        guard let range = s.range(of: "ownerRoutePath=") else { continue }
-        let path = s[range.upperBound...].prefix { $0 != " " }
-        let id = String(path.dropFirst(7).prefix(36))
-        selected = path.hasPrefix("/local/") && UUID(uuidString: id) != nil ? id : nil
-
-      }
+      _ = selectLatest(lines[...])
     }
+  }
+
+  private static let marker = Data("received browser sidebar owner sync ".utf8)
+  private func selectLatest(_ lines: ArraySlice<Data>) -> Bool {
+    for line in lines.reversed() where line.range(of: Self.marker) != nil {
+      let s = String(decoding: line, as: UTF8.self)
+      guard let range = s.range(of: "ownerRoutePath=") else { continue }
+      let path = s[range.upperBound...].prefix { $0 != " " }
+      let id = String(path.dropFirst(7).prefix(36))
+      selected = path.hasPrefix("/local/") && UUID(uuidString: id) != nil ? id : nil
+      return true
+    }
+    return false
   }
 }

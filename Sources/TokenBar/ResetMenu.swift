@@ -48,8 +48,8 @@ final class ResetMenu: NSObject {
       item.title = title + " ↗"
       item.action = #selector(openUsage)
       item.toolTip = tr(
-        "灵感来了，多一份余量。时间为本地时间，点击只打开用量网页，是否重置由你决定。",
-        "Local time. Open Usage to verify your account and decide whether to reset.")
+        "点击查看使用情况，不会自动重置额度。",
+        "Click to view usage. This won’t reset your limits.")
     } else {
       item.title =
         !failed

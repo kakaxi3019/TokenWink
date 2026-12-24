@@ -75,3 +75,47 @@ extension CoreTests {
     XCTAssertNil(QuotaFeed().latest([record], current: record.url, sample: nil))
   }
 }
+
+extension CoreTests {
+  func testSwitchReusesCursorsAndOnlyReadsAppends() throws {
+    let other = dir.appendingPathComponent("other")
+    let now = Date()
+    let activity = Activity()
+    try (startEvent + event()).write(to: log)
+    try (startEvent + event(25)).write(to: other)
+    let current = activity.reader(for: log)
+    let first = current.read(log)
+    _ = activity.snapshot([log, other], selected: log, active: true, usage: first, now: now)
+    let background = activity.reader(for: other)
+    let bytes = background.bytesRead
+    XCTAssertGreaterThan(bytes, 0)
+    let next = background.read(other)
+    XCTAssertEqual(next?.total.input, 25)
+    XCTAssertEqual(background.bytesRead, bytes)
+    let initial = current.bytesRead
+    let delta = event(29)
+    try append(delta)
+    _ = activity.snapshot([other, log], selected: other, active: true, usage: next, now: now)
+    XCTAssertTrue(activity.reader(for: log) === current)
+    XCTAssertEqual(current.read(log)?.total.input, 29)
+    XCTAssertEqual(current.bytesRead - initial, delta.count)
+    try event(19).write(to: log, options: .atomic)
+    XCTAssertEqual(current.read(log)?.total.input, 19)
+    XCTAssertNil(current.read(log)?.turn)
+    try Data().write(to: log)
+    XCTAssertNil(current.read(log))
+    _ = activity.snapshot([other], selected: other, active: true, usage: next, now: now)
+    XCTAssertFalse(activity.reader(for: log) === current)
+  }
+
+  func testInactiveOrSymlinkedBackgroundLogsAreNotRead() throws {
+    let alias = dir.appendingPathComponent("alias")
+    try (startEvent + event()).write(to: log)
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: log)
+    let r = UsageReader()
+    XCTAssertNil(Activity.summary(alias, now: Date(), reader: r))
+    XCTAssertNil(Activity.summary(log, now: Date().addingTimeInterval(301), reader: r))
+    XCTAssertEqual(r.bytesRead, 0)
+    XCTAssertNotNil(r.read(log))
+  }
+}

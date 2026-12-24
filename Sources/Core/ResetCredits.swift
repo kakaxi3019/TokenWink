@@ -24,8 +24,10 @@ package struct ResetCredits: Equatable {
       let summary = result.rateLimitResetCredits, summary.availableCount >= 0
     else { return nil }
     let available = summary.availableCount
+    // nil means count-only. An explicit empty list reports no available credits.
+    guard available == 0 || summary.credits?.isEmpty != true else { return nil }
     let credits = summary.credits ?? []
-    var seen = Set<String>()
+    var seen = [String: Int]()
     var expired = 0
     var next: Date?
     for entry in credits
@@ -33,9 +35,13 @@ package struct ResetCredits: Equatable {
       && entry.resetType == "codexRateLimits"
     {
       guard let id = entry.id, !id.isEmpty,
-        let seconds = entry.expiresAt, seconds > 0, seconds < 253_402_300_800,
-        seen.insert(id).inserted
+        let seconds = entry.expiresAt, seconds > 0, seconds < 253_402_300_800
       else { continue }
+      if let previous = seen[id] {
+        guard previous == seconds || available == 0 else { return nil }
+        continue
+      }
+      seen[id] = seconds
       let expiry = Date(timeIntervalSince1970: TimeInterval(seconds))
       if expiry <= now {
         expired += 1
@@ -44,24 +50,29 @@ package struct ResetCredits: Equatable {
       next = min(next ?? expiry, expiry)
     }
     // The service may cap the detail list. Never use its length as the balance.
-    count = max(0, available - expired)
+    // An expired entry may already be excluded from the server count.
+    // If details conflict, request a retry instead of guessing a balance.
+    let live = seen.count - expired
+    guard available == 0 || (live <= available && (expired == 0 || live == available))
+    else { return nil }
+    count = available
     earliest = count > 0 ? next : nil
-    partial = seen.count < available
+    partial = live < available
   }
 
   package var menuTitle: String? {
     guard count > 0 else { return nil }
-    let text = tr("恭喜，你有 \(count) 次免费重置机会", "\(count) reset\(count == 1 ? "" : "s") in reserve")
+    let text = tr("你有 \(count) 次免费额度重置机会", "\(count) reset\(count == 1 ? "" : "s") in reserve")
     guard let earliest else { return text }
     let format = DateFormatter()
     format.locale = Locale(identifier: "en_US_POSIX")
-    format.dateFormat = tr("M月d日 HH:mm", "MMM d, HH:mm")
+    format.dateFormat = tr("M月d日", "MMM d")
     let stamp = format.string(from: earliest)
     let prefix =
       partial
       ? tr("已知最早", "Earliest known expiry ")
       : (count > 1 ? tr("最早", "Next expiry ") : tr("", "Expires "))
-    return text + " · " + prefix + stamp + tr(" 到期", "")
+    return text + " · " + prefix + stamp + tr("到期", "")
   }
 }
 

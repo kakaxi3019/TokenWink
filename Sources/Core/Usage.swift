@@ -4,10 +4,7 @@ package struct Counts: Equatable {
   package let input, output, cache: Int
   package var sum: Int { input + output }
   func minus(_ other: Counts) -> Counts? {
-    Counts([
-      "input_tokens": input - other.input, "output_tokens": output - other.output,
-      "cached_input_tokens": cache - other.cache,
-    ])
+    Counts(input - other.input, output - other.output, cache - other.cache)
   }
   package var missed: Int { input - cache }
   package var rate: String {
@@ -19,9 +16,12 @@ package struct Counts: Equatable {
   }
   init?(_ raw: Any?) {
     guard let d = raw as? [String: Any], let i = d["input_tokens"] as? Int,
-      let o = d["output_tokens"] as? Int, let c = d["cached_input_tokens"] as? Int,
-      i >= 0, o >= 0, i <= Int.max - o, c >= 0, c <= i
+      let o = d["output_tokens"] as? Int, let c = d["cached_input_tokens"] as? Int
     else { return nil }
+    self.init(i, o, c)
+  }
+  init?(_ i: Int, _ o: Int, _ c: Int) {
+    guard i >= 0, o >= 0, i <= Int.max - o, c >= 0, c <= i else { return nil }
     input = i
     output = o
     cache = c
@@ -47,23 +47,19 @@ package struct Usage: Equatable {
   package var settings: SessionSettings?
   package var quota: Quota?
   package init?(_ line: Data) {
-    guard let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
-      return nil
-    }
-    self.init(row: row)
+    guard let event = try? JSONDecoder().decode(LogEvent.self, from: line) else { return nil }
+    self.init(event)
+    quota = event.quota(from: line)
   }
-  init?(row: [String: Any], includeQuota: Bool = true) {
-    guard let p = row["payload"] as? [String: Any], p["type"] as? String == "token_count",
-      let info = p["info"] as? [String: Any], let total = Counts(info["total_token_usage"]),
-      let last = Counts(info["last_token_usage"])
+  init?(_ event: LogEvent) {
+    guard event.payload.type == "token_count", let info = event.payload.info,
+      let total = info.total_token_usage.counts, let last = info.last_token_usage.counts
     else { return nil }
-    quota = includeQuota ? Quota(row) : nil
     self.total = total
     // A compaction snapshot can report a new context size but no model call.
     self.last = last.sum > 0 ? last : nil
-    if let limit = info["model_context_window"] as? Int, limit > 0,
-      let recent = info["last_token_usage"] as? [String: Any],
-      let used = recent["total_tokens"] as? Int, used >= 0
+    if let limit = info.model_context_window, limit > 0,
+      let used = info.last_token_usage.total_tokens, used >= 0
     {
       context = ContextUsage(used: used, limit: limit)
     } else {
@@ -76,23 +72,22 @@ package struct Usage: Equatable {
 // Preserve the leading fragment for reverse scans and the trailing one for forward scans.
 extension Data {
   func logLines() -> [Data] {
-    let ends = withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> [Int] in
-      var offsets = [Int]()
-      for i in bytes.indices where bytes[i] == 10 { offsets.append(i) }
-      return offsets
+    withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+      guard let base = bytes.baseAddress else { return [self] }
+      var rows = [Data]()
+      var pos = 0
+      while pos < count, let found = memchr(base.advanced(by: pos), 10, count - pos) {
+        let end = base.distance(to: UnsafeRawPointer(found))
+        rows.append(self[(startIndex + pos)..<(startIndex + end)])
+        pos = end + 1
+      }
+      rows.append(self[(startIndex + pos)...])
+      return rows
     }
-    var rows = [Data]()
-    var start = startIndex
-    for end in ends {
-      rows.append(self[start..<(startIndex + end)])
-      start = startIndex + end + 1
-    }
-    rows.append(self[start..<endIndex])
-    return rows
   }
 }
 
-// A single cursor follows the selected file. Revisit an unterminated last line on append.
+// One cursor per monitored file. Revisit an unterminated last line on append.
 package final class UsageReader {
   private var path: URL?, inode: UInt64 = 0, size: UInt64 = 0, modified: Date?, boundary: UInt64 = 0
   private var value: Usage?
@@ -110,15 +105,30 @@ package final class UsageReader {
   package init(chunk: Int = 32768) { self.chunk = max(1, chunk) }
   package private(set) var deferredURL: URL?
   package private(set) var unavailable = false
-  package func read(_ url: URL, cancelled: () -> Bool = { false }) -> Usage? {
+  package func read(_ url: URL, activeAt now: Date? = nil, cancelled: () -> Bool = { false })
+    -> Usage?
+  {
     let resume = deferredURL == url
     deferredURL = nil
     unavailable = true
     do {
-      let a = try FileManager.default.attributesOfItem(atPath: url.path)
-      guard let n = a[.size] as? UInt64, let id = a[.systemFileNumber] as? UInt64,
-        let date = a[.modificationDate] as? Date
+      var info = stat()
+      guard
+        url.withUnsafeFileSystemRepresentation({ path in
+          path.map { lstat($0, &info) == 0 } ?? false
+        }), info.st_size >= 0
       else { return nil }
+      let n = UInt64(info.st_size)
+      let id = info.st_ino
+      let date = Date(
+        timeIntervalSince1970: Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec)
+          / 1e9)
+      // The background activity check shares this lstat with the incremental reader.
+      if let now {
+        guard (info.st_mode & S_IFMT) == S_IFREG,
+          (-5..<300).contains(now.timeIntervalSince(date))
+        else { return nil }
+      }
       let same = url == path && id == inode
       if same && n == size && date == modified {
         unavailable = false
@@ -130,13 +140,8 @@ package final class UsageReader {
       let floor = append ? boundary : 0
       var source: Source?
       var sessionSettings: SessionSettings?
-      let settings = Data("\"thread_settings_applied\"".utf8)
-      let contextKey = Data(#""turn_context""#.utf8)
-      let meta = Data("\"session_meta\"".utf8)
       var start = false
       var activity: Bool?
-      let completed = Data("\"task_complete\"".utf8)
-      let stopped = Data("\"turn_aborted\"".utf8)
       var latestTurnID: String?
       var before: Counts?
       // In reverse order, count transitions between cumulative usage samples.
@@ -145,12 +150,10 @@ package final class UsageReader {
       var transitions = 0
       var monotonic = true
       var quota: Quota?
-      let marker = Data("\"task_started\"".utf8)
       var end = n
       var carry = Data()
       var found: Usage?
       var next: UInt64?
-      let key = Data("\"token_count\"".utf8)
       // A cold read seeks back to the last turn boundary. Bound that extra
       // work for very long tasks or older clients without task markers.
       scan: while end > floor {
@@ -167,65 +170,47 @@ package final class UsageReader {
         let count = Int(min(end - floor, UInt64(chunk)))
         end -= UInt64(count)
         try file.seek(toOffset: end)
-        guard var block = try file.read(upToCount: count), block.count == count else { return nil }
+        guard let block = try file.read(upToCount: count), block.count == count else { return nil }
         bytesRead += count
-        if next == nil, let i = block.lastIndex(of: 10) { next = end + UInt64(i + 1) }
-        block.append(carry)
         var lines = block.logLines()
-        // Cap fragments of huge unrelated tool outputs when crossing blocks.
-        if end > floor { carry = Data(lines.removeFirst().prefix(262144)) }
-        for line in lines.reversed() {
-          // A turn can record its actual model without a thread settings event.
-          if sessionSettings == nil, line.range(of: contextKey) != nil,
-            let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-            row["type"] as? String == "turn_context",
-            let p = row["payload"] as? [String: Any], let model = p["model"] as? String
-          {
-            sessionSettings = SessionSettings(
-              model: model, effort: p["effort"] as? String,
-              cwd: p["cwd"] as? String)
+        if next == nil, lines.count > 1 {
+          next = end + UInt64(count - lines[lines.count - 1].count)
+        }
+        // Join only the split record. Do not copy or scan the rest of the block again.
+        if !carry.isEmpty { lines[lines.count - 1].append(carry) }
+        if end > floor { carry = Data(lines[0].prefix(262144)) }
+        for line in lines.dropFirst(end > floor ? 1 : 0).reversed() {
+          guard let event = LogEvent.read(line) else { continue }
+          let p = event.payload
+          if sessionSettings == nil, event.type == "turn_context", let model = p.model {
+            sessionSettings = SessionSettings(model: model, effort: p.effort, cwd: p.cwd)
           }
-          if source == nil, line.range(of: settings) != nil || line.range(of: meta) != nil,
-            let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-            let p = row["payload"] as? [String: Any]
-          {
-            if p["type"] as? String == "thread_settings_applied",
-              let d = p["thread_settings"] as? [String: Any]
-            {
+          if source == nil, event.type == "session_meta" {
+            source = Source(provider: p.model_provider, model: nil)
+          }
+          switch p.type {
+          case "thread_settings_applied":
+            if source == nil, let d = p.thread_settings {
               sessionSettings =
                 sessionSettings
                 ?? SessionSettings(
-                  model: d["model"] as? String, effort: d["reasoning_effort"] as? String,
-                  cwd: d["cwd"] as? String)
-              source = Source(
-                provider: d["model_provider_id"] as? String, model: d["model"] as? String)
-            } else if row["type"] as? String == "session_meta" {
-              source = Source(provider: p["model_provider"] as? String, model: nil)
+                  model: d.model, effort: d.reasoning_effort, cwd: d.cwd)
+              source = Source(provider: d.model_provider_id, model: d.model)
             }
-          }
-          if activity == nil, line.range(of: completed) != nil || line.range(of: stopped) != nil,
-            let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-            let p = row["payload"] as? [String: Any],
-            let kind = p["type"] as? String, kind == "task_complete" || kind == "turn_aborted"
-          {
-            activity = false
-          }
-          if line.range(of: marker) != nil,
-            let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-            let p = row["payload"] as? [String: Any], p["type"] as? String == "task_started"
-          {
+            continue
+          case "task_complete", "turn_aborted":
+            if activity == nil { activity = false }
+            continue
+          case "task_started":
             if activity == nil { activity = true }
-            if !start {
-              latestTurnID = p["turn_id"] as? String ?? row["timestamp"] as? String
-            }
+            if !start { latestTurnID = p.turn_id ?? event.timestamp }
             start = true
             continue
+          case "token_count": break
+          default: continue
           }
-          guard line.range(of: key) != nil,
-            let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
-          else { continue }
-          if quota == nil { quota = Quota(row) }
-          guard let u = Usage(row: row, includeQuota: false) else { continue }
+          if quota == nil { quota = event.quota(from: line) }
+          guard let u = Usage(event) else { continue }
           if found == nil { found = u }
           if found?.last == nil && found?.total == u.total { found?.last = u.last }
           if start {

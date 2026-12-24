@@ -118,34 +118,30 @@ private struct Ledger {
   var provider: String?
   var model: String?
   var value = APIValue(session: 0)
-  static let keys = [
-    "token_count", "turn_context", "session_meta", "thread_settings_applied", "task_started",
-  ]
-  .map { Data("\"\($0)\"".utf8) }
-
   mutating func consume(_ line: Data) {
-    guard line.count <= 262144, Self.keys.contains(where: { line.range(of: $0) != nil }),
-      let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-      let p = row["payload"] as? [String: Any]
+    guard line.count <= 262144, let event = LogEvent.read(line)
     else { return }
-    switch row["type"] as? String {
-    case "session_meta": provider = p["model_provider"] as? String
-    case "turn_context": model = p["model"] as? String
+    let p = event.payload
+    switch event.type {
+    case "session_meta": provider = p.model_provider
+    case "turn_context": model = p.model
     case "event_msg":
-      switch p["type"] as? String {
+      switch p.type {
       case "task_started":
         baseline = previous
         value.turn = 0
         model = nil
       case "thread_settings_applied":
-        guard let d = p["thread_settings"] as? [String: Any] else { return }
-        provider = d["model_provider_id"] as? String ?? provider
-        model = d["model"] as? String ?? model
+        guard let d = p.thread_settings else { return }
+        provider = d.model_provider_id ?? provider
+        model = d.model ?? model
       case "token_count":
-        guard let u = Usage(row: row, includeQuota: false), u.total != previous else { return }
-        let delta: Counts? = previous == nil ? u.total : previous.flatMap { u.total.minus($0) }
-        previous = u.total
-        guard let last = u.last, delta == last, provider == "openai", let model,
+        guard let info = p.info, let total = info.total_token_usage.counts,
+          let last = info.last_token_usage.counts, total != previous
+        else { return }
+        let delta: Counts? = previous == nil ? total : previous.flatMap { total.minus($0) }
+        previous = total
+        guard last.sum > 0, delta == last, provider == "openai", let model,
           let cost = APIValue.price(last, model: model)
         else {
           value = APIValue()

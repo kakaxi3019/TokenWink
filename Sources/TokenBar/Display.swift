@@ -51,6 +51,20 @@ private let pinIcon: NSAttributedString? = {
   return NSAttributedString(attachment: attachment)
 }()
 
+// The strip always uses the same font, gap and two-digit overflow reservation.
+private enum StripTypography {
+  static let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+  static let gap = NSAttributedString(
+    string: "   ", attributes: [.font: font, .foregroundColor: muted])
+  static let spacing = ceil(gap.size().width)
+  static let more = ceil(("+99" as NSString).size(withAttributes: [.font: font]).width)
+  static let paragraph: NSParagraphStyle = {
+    let style = NSMutableParagraphStyle()
+    style.alignment = .center
+    return style
+  }()
+}
+
 extension Monitor {
   var showsPin: Bool { preview ? CommandLine.arguments.contains("--pinned") : pin != nil }
 
@@ -76,14 +90,13 @@ extension Monitor {
       ? (CommandLine.arguments.contains("--turn") ? "turn" : "total")
       : defaults.string(forKey: "mode") ?? (defaults.bool(forKey: "last") ? "last" : "total")
   }
-  var counts: Counts? { mode == "turn" ? data?.turn : mode == "last" ? data?.last : data?.total }
   var modeName: String {
     mode == "turn" ? tr("本轮", "Turn") : mode == "last" ? tr("单次", "Last") : tr("累计", "Total")
   }
   func summary(now: Date) -> NSAttributedString {
     let text = NSMutableAttributedString()
     overflow.removeAll(keepingCapacity: true)
-    let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+    let font = StripTypography.font
     func part(_ str: String, _ color: NSColor) -> NSAttributedString {
       NSAttributedString(string: str, attributes: [.font: font, .foregroundColor: color])
     }
@@ -96,7 +109,10 @@ extension Monitor {
     }
     var parts = [NSAttributedString]()
     func add(_ str: String, _ color: NSColor) { parts.append(part(str, color)) }
+    let mode = self.mode
+    let counts = mode == "turn" ? data?.turn : mode == "last" ? data?.last : data?.total
     let metrics = fields
+    stripShowsPrice = metrics.contains(.apiValue)
     let minimal = metrics == Metric.compactSet
     let scoped = metrics.contains {
       [Metric.input, .miss, .hit, .output, .rate, .apiValue].contains($0)
@@ -190,9 +206,9 @@ extension Monitor {
       let title = name + " "
       add(title + (value ?? "—"), value == nil ? muted : color)
     }
-    let gap = part("   ", muted)
-    let spacing = ceil(gap.size().width)
-    let more = ceil(part("+99", blue).size().width)
+    let gap = StripTypography.gap
+    let spacing = StripTypography.spacing
+    let more = StripTypography.more
     func fit() -> StripLayout {
       StripLayout(
         widths: parts.map { ceil($0.size().width) }, gap: spacing, limit: stripLimit, more: more)
@@ -217,10 +233,9 @@ extension Monitor {
       text.append(layout.wrap == layout.visible ? part("\n", muted) : gap)
       text.append(part("+" + String(overflow.count), blue))
     }
-    let style = NSMutableParagraphStyle()
-    style.alignment = .center
     text.addAttribute(
-      .paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
+      .paragraphStyle, value: StripTypography.paragraph,
+      range: NSRange(location: 0, length: text.length))
     return text
   }
 

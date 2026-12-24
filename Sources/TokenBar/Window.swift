@@ -1,27 +1,49 @@
 import Cocoa
 import Core
 
+// Reuse the formatter across the strip, detail card and usage table.
+private let decimal: NumberFormatter = {
+  let formatter = NumberFormatter()
+  formatter.locale = .autoupdatingCurrent
+  formatter.numberStyle = .decimal
+  return formatter
+}()
 func exact(_ n: Int) -> String {
-  NumberFormatter.localizedString(from: NSNumber(value: n), number: .decimal)
+  decimal.string(from: NSNumber(value: n)) ?? String(n)
 }
-func target() -> NSRect? {
-  guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == codexID,
-    let windows = CGWindowListCopyWindowInfo(
-      [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as NSArray?
-  else { return nil }
-  for case let w as NSDictionary in windows
-  where w["kCGWindowOwnerPID"] as? Int == Int(app.processIdentifier)
-    && w["kCGWindowLayer"] as? Int == 0
-  {
-    if let b = w["kCGWindowBounds"] as? [String: Any],
-      let r = CGRect(dictionaryRepresentation: b as CFDictionary), r.width > 380, r.height > 260
-    {
+// Keep the previous window as a search boundary, never as cached geometry.
+// Include everything above it so another Codex window can take focus immediately.
+struct WindowProbe {
+  private var anchor = kCGNullWindowID
+
+  mutating func target() -> NSRect? {
+    guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == codexID
+    else { return nil }
+    let pid = Int(app.processIdentifier)
+    if anchor != kCGNullWindowID, let rect = find(pid, above: anchor) { return rect }
+    anchor = kCGNullWindowID
+    return find(pid, above: kCGNullWindowID)
+  }
+
+  private mutating func find(_ pid: Int, above id: CGWindowID) -> NSRect? {
+    let options: CGWindowListOption =
+      id == kCGNullWindowID
+      ? [.optionOnScreenOnly, .excludeDesktopElements]
+      : [.optionOnScreenAboveWindow, .optionIncludingWindow, .excludeDesktopElements]
+    guard let windows = CGWindowListCopyWindowInfo(options, id) as NSArray? else { return nil }
+    for case let w as NSDictionary in windows
+    where w["kCGWindowOwnerPID"] as? Int == pid && w["kCGWindowLayer"] as? Int == 0 {
+      guard w["kCGWindowIsOnscreen"] as? Bool == true,
+        let b = w["kCGWindowBounds"] as? [String: Any],
+        let r = CGRect(dictionaryRepresentation: b as CFDictionary), r.width > 380, r.height > 260
+      else { continue }
+      anchor = w["kCGWindowNumber"] as? CGWindowID ?? kCGNullWindowID
       return NSRect(
         x: r.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - r.maxY, width: r.width,
         height: r.height)
     }
+    return nil
   }
-  return nil
 }
 class Strip: NSView {
   var hover: ((Bool) -> Void)?
