@@ -266,36 +266,11 @@ final class Monitor: NSObject, NSApplicationDelegate {
     }
     if let d = data {
       let info = group("用量明细")
-      if let calls = d.turnCalls { row(info, "本轮模型调用  " + exact(calls) + " 次") }
-      row(info, current.flatMap { titles[$0.id] } ?? "当前会话")
-      for (name, sample) in [("本轮", d.turn), ("累计", d.total), ("单次", d.last)] {
-        guard let v = sample else { continue }
-        info.addItem(.separator())
-        row(info, name + " " + exact(v.sum) + "    命中率 " + v.rate)
-        row(info, "输入 " + exact(v.input) + "    输出 " + exact(v.output))
-        row(info, "命中 " + exact(v.cache) + "    未命中 " + exact(v.missed))
-      }
-      if let ctx = d.context {
-        info.addItem(.separator())
-        row(
-          info,
-          "上下文 " + exact(ctx.used) + " / " + exact(ctx.limit) + "    剩余 " + exact(ctx.remaining))
-      }
-      if let q = quota {
-        info.addItem(.separator())
-        let now = Date()
-        row(info, "额度快照 · " + q.timestamp.formatted(date: .abbreviated, time: .shortened))
-        if q.isStale(at: now) {
-          row(info, "快照已过期，等待更新")
-        } else {
-          for w in [q.primary, q.secondary].compactMap({ $0 }) {
-            row(
-              info,
-              w.period + " 剩余 " + w.percent(at: now) + "    "
-                + (w.reset > now ? w.countdown(at: now) + "后重置" : "等待更新"))
-          }
-        }
-      }
+      info.autoenablesItems = false
+      let content = NSMenuItem()
+      content.view = UsageMenu(
+        title: current.flatMap { titles[$0.id] } ?? "当前会话", usage: d, quota: quota)
+      info.addItem(content)
     }
     menu.addItem(.separator())
     row(menu, defaults.bool(forKey: "hidden") ? "显示浮条" : "隐藏浮条", "hide")
