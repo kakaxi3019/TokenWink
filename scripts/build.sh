@@ -6,6 +6,7 @@ bin=$(swift build -c release --show-bin-path)
 dest=.build/TokenWink.app
 mkdir -p "$dest/Contents/MacOS" "$dest/Contents/Resources"
 install -m 644 assets/TokenWink.icns "$dest/Contents/Resources/TokenWink.icns"
+install -m 644 LICENSE "$dest/Contents/Resources/LICENSE"
 install -m 755 "$bin/TokenWink" "$dest/Contents/MacOS/TokenWink"
 install -m 755 "$bin/Watcher" "$dest/Contents/MacOS/Watcher"
 # Strip only the packaged copies. SwiftPM keeps the full binaries and dSYMs.

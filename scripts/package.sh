@@ -35,6 +35,7 @@ ditto -c -k --keepParent --norsrc "$bundle" "$stage/$name"
 ditto -x -k "$stage/$name" "$stage/check"
 verified="$stage/check/TokenWink.app"
 codesign --verify --deep --strict "$verified"
+cmp LICENSE "$verified/Contents/Resources/LICENSE"
 for tool in TokenWink Watcher; do
   file="$verified/Contents/MacOS/$tool"
   test -x "$file"

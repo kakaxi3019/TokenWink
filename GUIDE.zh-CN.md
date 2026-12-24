@@ -1,5 +1,7 @@
 # TokenWink 使用指南
 
+TokenWink 是个人独立开发的第三方工具，非 Codex 官方项目，与 OpenAI 无隶属关系，也未获其赞助或背书。
+
 [返回中文首页](README.zh-CN.md) · [English guide](README.en.md) · [用量说明](#用量说明) · [更新与卸载](#更新与卸载)
 
 ## 从 TokenBar 升级
@@ -22,8 +24,7 @@
 
 下载版采用临时签名，未经 Apple 公证。若系统拦截，请先阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)，确认来源可信后再决定是否打开。
 
-<details>
-<summary>通过 Homebrew 安装</summary>
+## Homebrew
 
 ```bash
 brew tap kakaxi3019/tokenwink https://github.com/kakaxi3019/TokenWink.git
@@ -31,8 +32,6 @@ brew install --cask kakaxi3019/tokenwink/tokenwink
 ```
 
 更新时先退出 TokenWink，再运行 `brew upgrade --cask kakaxi3019/tokenwink/tokenwink`。
-
-</details>
 
 <details>
 <summary>从源码安装</summary>

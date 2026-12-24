@@ -1,5 +1,7 @@
 # TokenWink user guide
 
+TokenWink is an independent personal project, not an official Codex app. It is not affiliated with, sponsored by, or endorsed by OpenAI.
+
 [Quick start](README.md) · [简体中文](GUIDE.zh-CN.md) · [Contributing](CONTRIBUTING.md) · [Contact](mailto:jupiter3019@163.com)
 
 The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 15 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. The Calls field always counts model calls in the latest turn. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
