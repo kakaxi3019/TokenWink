@@ -180,7 +180,10 @@ final class DetailCard: NSView {
     case 4...9: message = "灵感正在变成作品"
     default: message = "一步一步，做到这里了"
     }
-    label(message, edge, 17, 12, .white, true)
+    let messageFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+    if width + 26 + (message as NSString).size(withAttributes: [.font: messageFont]).width <= edge {
+      label(message, edge, 17, 12, .white, true)
+    }
     for (x, name, value, color) in [
       (CGFloat(20), "模型调用", sample?.turnCalls, blue),
       (132, "未缓存输入", turn?.missed, gold),

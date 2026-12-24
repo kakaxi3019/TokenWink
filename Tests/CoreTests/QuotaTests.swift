@@ -4,13 +4,13 @@ import XCTest
 @testable import Core
 
 extension CoreTests {
-  func snapshot(_ date: Date, used: Double = 25) -> [String: Any] {
+  func snapshot(_ date: Date, used: Double = 25, plan: String = "plus") -> [String: Any] {
     [
       "timestamp": ISO8601DateFormatter().string(from: date),
       "payload": [
         "type": "token_count",
         "rate_limits": [
-          "limit_id": "codex", "plan_type": "plus",
+          "limit_id": "codex", "plan_type": plan,
           "primary": [
             "used_percent": used, "window_minutes": 300,
             "resets_at": date.timeIntervalSince1970 + 5400,
@@ -37,6 +37,18 @@ extension CoreTests {
     XCTAssertEqual(Quota(snapshot(now, used: 110))?.primary?.left, 0)
     XCTAssertNil(Quota(snapshot(now, used: -10))?.primary)
   }
+  func testDistinctEnterprisePlansDoNotShareQuota() throws {
+    let now = Date()
+    let active = Record(id: "active", url: dir.appendingPathComponent("active"), source: .openAI)
+    let other = Record(id: id, url: log, source: .openAI)
+    let q = try XCTUnwrap(Quota(snapshot(now.addingTimeInterval(-30), plan: "business")))
+    let row = snapshot(now, used: 95, plan: "enterprise")
+    try JSONSerialization.data(withJSONObject: row).write(to: log)
+    XCTAssertEqual(q.plan, Quota(row)?.plan)
+    XCTAssertEqual(
+      QuotaFeed().latest([active, other], current: active.url, sample: q, now: now), q)
+  }
+
   func testLatestQuotaAcrossThreads() throws {
     let now = Date()
     let q = Quota(snapshot(now.addingTimeInterval(-30)))

@@ -11,7 +11,7 @@ Hover for 250 ms to see the latest turn, total usage, context and recorded quota
 <img src="docs/details.png" width="345" alt="Hover card with simulated usage and quota windows">
 <img src="docs/custom-provider.png" width="345" alt="Custom provider example">
 
-The optional 会员 / 接入来源 badge shows the plan reported by recent OpenAI usage data, or a provider label. Detected custom, local and unidentified connections hide ChatGPT quotas. This is a log-based hint. It cannot authenticate proxies that reuse official metadata or distinguish accounts with the same plan.
+The optional 会员 / 接入来源 badge shows the plan reported by recent OpenAI usage data, or a provider label. Names follow [Codex status](https://github.com/openai/codex/blob/main/codex-rs/tui/src/subscription.rs). Individual plans include Free, Go, Plus, and [Pro 100, Pro 200, and Pro 500](https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers). The three Pro tiers correspond to `prolite`, `pro`, and `promax`, respectively. Detected custom, local and unidentified connections hide ChatGPT quotas. This is a log-based hint. It cannot authenticate proxies that reuse official metadata or distinguish accounts with the same plan.
 
 The hover card counts increases in cumulative usage during the current task as model calls. Repeated snapshots and quota-only updates do not count. Missing boundaries or counter resets can leave the count unavailable. Calls with no recorded usage are invisible. Total processed tokens include uncached input, cached input and output, including history read across calls.
 

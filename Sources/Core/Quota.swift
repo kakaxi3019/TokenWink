@@ -34,7 +34,22 @@ package struct Quota: Equatable {
   }
   package let primary, secondary: Window?
   package let timestamp: Date
-  package let plan: String?
+  // Match Codex's status labels (codex-rs/tui/src/subscription.rs).
+  // Distinct wire IDs can share a label. Keep them separate in QuotaFeed.
+  private static let labels = [
+    "free": "Free", "go": "Go", "plus": "Plus",
+    "prolite": "Pro 100", "pro": "Pro 200", "promax": "Pro 500",
+    "team": "Business", "self_serve_business_usage_based": "Business",
+    "self_serve_business_prolite": "Business Premium",
+    "business": "Enterprise", "ent26": "Enterprise", "enterprise": "Enterprise",
+    "enterprise_cbp_usage_based": "Enterprise",
+    "enterprise_cbp_automation": "Enterprise (Automation)",
+    "hc_consumption": "Enterprise", "law": "Enterprise", "finserv": "Enterprise",
+    "edu": "Edu", "edu_plus": "Edu Plus", "edu_pro": "Edu Pro",
+    "sci": "Academic Researchers", "sci_plus": "Academic Researchers Plus",
+  ]
+  fileprivate let planID: String?
+  package var plan: String? { planID.flatMap { Self.labels[$0] } }
   package init?(_ row: [String: Any]) {
     guard let payload = row["payload"] as? [String: Any],
       payload["type"] as? String == "token_count",
@@ -45,13 +60,12 @@ package struct Quota: Equatable {
     let f = ISO8601DateFormatter()
     if raw.contains(".") { f.formatOptions.insert(.withFractionalSeconds) }
     guard let date = f.date(from: raw) else { return nil }
-    let code =
-      (limits["plan_type"] as? String)?.lowercased().replacingOccurrences(of: "_", with: "") ?? ""
-    plan =
-      [
-        "plus": "Plus", "prolite": "Pro Lite", "pro": "Pro", "free": "Free", "go": "Go",
-        "team": "Team", "business": "Business", "enterprise": "Enterprise", "edu": "Edu",
-      ][code]
+    let code = (limits["plan_type"] as? String)?.lowercased()
+    switch code {
+    case "pro_lite": planID = "prolite"
+    case "pro_max": planID = "promax"
+    default: planID = code.flatMap { Self.labels[$0] == nil ? nil : $0 }
+    }
     timestamp = date
     primary = Window(limits["primary"])
     secondary = Window(limits["secondary"])
@@ -71,7 +85,7 @@ package final class QuotaFeed {
     -> Quota?
   {
     guard let current, recent.contains(where: { $0.url == current && $0.source == .openAI }),
-      let sample, let plan = sample.plan
+      let sample, let planID = sample.planID
     else { return nil }
     if now.timeIntervalSince(checked) >= 15 {
       checked = now
@@ -107,7 +121,8 @@ package final class QuotaFeed {
       cache = next
     }
     return cache.values.compactMap { $0.1 }.reduce(sample) { best, candidate in
-      candidate.plan == plan && candidate.timestamp > best.timestamp && !candidate.isStale(at: now)
+      candidate.planID == planID && candidate.timestamp > best.timestamp
+        && !candidate.isStale(at: now)
         ? candidate : best
     }
   }

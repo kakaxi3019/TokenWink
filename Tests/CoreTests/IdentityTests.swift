@@ -4,16 +4,23 @@ import XCTest
 @testable import Core
 
 extension CoreTests {
+  func testCodexStatusLabels() {
+    let now = Date()
+    for (code, label) in [
+      "free": "Free", "go": "Go", "plus": "Plus", "prolite": "Pro 100",
+      "pro": "Pro 200", "promax": "Pro 500", "PRO_LITE": "Pro 100",
+      "team": "Business", "self_serve_business_prolite": "Business Premium",
+      "business": "Enterprise", "edu_pro": "Edu Pro", "sci_plus": "Academic Researchers Plus",
+    ] {
+      XCTAssertEqual(Quota(snapshot(now, plan: code))?.plan, label, code)
+    }
+    XCTAssertEqual(Source.openAI.badge(Quota(snapshot(now, plan: "future")), at: now), "OpenAI")
+  }
+
   func testPlanAndExpiry() throws {
     let now = Date()
-    var row = snapshot(now)
-    var payload = row["payload"] as! [String: Any]
-    var limits = payload["rate_limits"] as! [String: Any]
-    limits["plan_type"] = "prolite"
-    payload["rate_limits"] = limits
-    row["payload"] = payload
-    let quota = try XCTUnwrap(Quota(row))
-    XCTAssertEqual(Source.openAI.badge(quota, at: now), "✦ Pro Lite")
+    let quota = try XCTUnwrap(Quota(snapshot(now, plan: "prolite")))
+    XCTAssertEqual(Source.openAI.badge(quota, at: now), "✦ Pro 100")
     XCTAssertEqual(Source.openAI.badge(quota, at: now.addingTimeInterval(901)), "OpenAI")
     XCTAssertEqual(Source.openAI.badge(nil, at: now), "OpenAI")
     XCTAssertEqual(Source.external("DeepSeek").badge(quota, at: now), "◇ DeepSeek")
