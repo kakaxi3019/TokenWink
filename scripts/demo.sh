@@ -15,6 +15,7 @@ capture total --compact
 capture turn --turn --compact
 capture standard --standard --turn
 capture light --standard --turn --light
+swift scripts/icon.swift --wink-frames
 swift scripts/demo.swift "$lang"
 if [[ "${2:-}" == --movie ]]; then
   swift scripts/demo.swift --movie "$lang"

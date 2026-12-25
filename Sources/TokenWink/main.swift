@@ -119,7 +119,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     label.frame = NSRect(x: 4, y: 7, width: 572, height: 17)
     label.alignment = .center
     bar.addSubview(label)
-    item.button?.image = Self.brandMark
+    setLaunchMark()
     item.button?.setAccessibilityLabel("TokenWink")
     item.button?.target = self
     item.button?.action = #selector(openMenu)

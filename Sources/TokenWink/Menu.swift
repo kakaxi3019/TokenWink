@@ -29,7 +29,9 @@ final class ChatMenu: NSMenu {
 
 extension Monitor: NSMenuDelegate {
   // One template for the menu bar and restore hint, drawn at the display scale.
-  static let brandMark: NSImage = {
+  static let brandMark = makeMark(1)
+
+  private static func makeMark(_ wink: CGFloat) -> NSImage {
     let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
       func capsule(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
         let radius = min(width, height) / 2
@@ -42,13 +44,54 @@ extension Monitor: NSMenuDelegate {
       capsule(1, 12.5, 16, 3.5)
       capsule(2.5, 5.5, 3, 5.5)
       capsule(7.5, 2, 3, 9)
-      capsule(12.5, 8, 3, 3)
+      if wink == 0 {
+        capsule(12.7, 7.75, 3, 3)
+      } else {
+        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+          NSPoint(x: 14.2 + x * 0.03 * wink, y: 9.25 + y * 0.03 * wink)
+        }
+        let eye = NSBezierPath()
+        eye.move(to: point(40, 49))
+        eye.curve(to: point(-43, 0), controlPoint1: point(9, 39), controlPoint2: point(-21, 21))
+        eye.curve(to: point(44, -34), controlPoint1: point(-10, 0), controlPoint2: point(19, -13))
+        eye.lineWidth = 3 - 1.6 * wink
+        eye.lineCapStyle = .round
+        eye.lineJoinStyle = .round
+        NSColor.black.setStroke()
+        eye.stroke()
+      }
       return true
     }
     image.isTemplate = true
     image.accessibilityDescription = "TokenWink"
     return image
-  }()
+  }
+
+  func setLaunchMark() {
+    guard let button = item.button else { return }
+    guard !preview, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+      button.image = Self.brandMark
+      return
+    }
+    // One 600 ms blink. Only the small status item animates, never the app icon.
+    let openEye = Self.makeMark(0)
+    button.image = openEye
+    let start = DispatchTime.now() + 0.52
+    let poses = [1, 3, 5, 6, 7, 8, 7, 6, 5, 4, 2, 1, 0]
+    var offset = 0
+    for pose in poses {
+      DispatchQueue.main.asyncAfter(deadline: start + .milliseconds(offset)) { [weak button] in
+        guard let button else { return }
+        if pose == 8 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+          button.image = Self.brandMark
+        } else {
+          let t = CGFloat(pose) / 8
+          button.image = pose == 0 ? openEye : Self.makeMark(t * t * (3 - 2 * t))
+        }
+      }
+      offset += pose == 8 ? 160 : 40
+    }
+  }
 
 
   func menuWillOpen(_ menu: NSMenu) {

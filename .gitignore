@@ -11,4 +11,5 @@ xcuserdata/
 
 # Generated README demos belong in release assets.
 /docs/*.gif
+!/docs/icon.gif
 /docs/*.mp4

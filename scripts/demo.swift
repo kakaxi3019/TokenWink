@@ -281,7 +281,7 @@ func menu(_ overlay: Overlay, bar: Int) {
     tr("会话 · 自动跟随 · 1 个对话进行中", "Chat · Following · 1 chat running"),
     tr("导出回复…", "Export replies…"), tr("Codex 工具箱", "Codex tools"),
     tr("隐藏浮条", "Hide bar"), tr("重置位置", "Reset position"),
-    "TokenWink · 0.5.0", tr("退出 TokenWink", "Quit TokenWink"),
+    "TokenWink · 0.6.0", tr("退出 TokenWink", "Quit TokenWink"),
   ]
   for (i, text) in labels.enumerated() {
     let y = top + CGFloat(34 + i * 48 + (i >= 4 ? 24 : 0) + (i >= 8 ? 24 : 0))
@@ -312,6 +312,7 @@ struct Frame {
   var window = Window()
   var caption = tr("TokenWink  ·  切换对话，浮条自动跟随", "TokenWink  ·  Follow the active chat")
   var x: CGFloat = 316, y: CGFloat = 440, zoom: CGFloat = 1, hold: Double = 1.1
+  var eye = 8
   var bar = 0, mode: Overlay = .none, click = false
 }
 var f = Frame()
@@ -421,10 +422,17 @@ move(1787, 1177, 4)
 pause(0.12, true)
 f.mode = .done
 pause(0.85)
-if movie {
-  f.mode = .end
-  pause(1.75)
+f.mode = .end
+f.eye = 0
+pause(0.52)
+let poses = try JSONDecoder().decode([Int].self,
+  from: Data(contentsOf: URL(fileURLWithPath: ".build/demo/wink/poses.json")))
+for pose in poses {
+  f.eye = pose
+  pause(pose == 8 ? 0.16 : 0.04)
 }
+f.eye = 0
+pause(0.63)
 let duration = frames.reduce(0) { $0 + $1.hold }
 print("Seconds", duration)
 precondition(duration < 30)
@@ -499,7 +507,8 @@ for (index, frame) in frames.enumerated() {
       x: CGFloat(width) / 2688, y: CGFloat(height) / 1556)
     if frame.mode == .end {
       box(0, 0, 2688, 1556, 0, NSColor(srgbRed: 0.055, green: 0.08, blue: 0.135, alpha: 1))
-      icon.draw(in: rect(1200, 402, 288, 288))
+      let mark = NSImage(contentsOfFile: ".build/demo/wink/\(frame.eye).png") ?? icon
+      mark.draw(in: rect(1200, 402, 288, 288))
       func center(_ text: String, _ y: CGFloat, _ size: CGFloat, _ strong: Bool, _ color: NSColor) {
         let font = NSFont.systemFont(ofSize: size, weight: strong ? .semibold : .regular)
         let len = (text as NSString).size(withAttributes: [.font: font]).width

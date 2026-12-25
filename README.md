@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/icon.png" width="40" align="absmiddle" alt=""> TokenWink</h1>
+<h1 align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/icon.png"><img src="docs/icon.gif" width="40" height="40" align="absmiddle" alt=""></picture> TokenWink</h1>
 <p align="center">
   <strong>A floating token bar that follows your active chat.</strong><br>
   For Codex Desktop on macOS 13+ · v0.6.0 · No API key required
@@ -17,8 +17,8 @@
 
 This build is not notarized. [Apple’s guidance](https://support.apple.com/en-us/102445) · [Upgrade from TokenBar and keep your settings](README.en.md#upgrading-from-tokenbar)
 
-<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/blob/demos-1/docs/demo.en.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-1/demo.en.gif" width="720" alt="TokenWink follows the chat, switches totals, layouts and themes, then previews and exports replies as a PDF"></a><br>
-<sub><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-1/TokenWink-en.mp4">Download 1080p MP4 · 30 s</a> · Sample data</sub></p>
+<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.en.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.en.gif" width="720" alt="TokenWink follows the chat, switches totals, layouts and themes, then previews and exports replies as a PDF"></a><br>
+<sub><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/TokenWink-en.mp4">Download 1080p MP4 · 30 s</a> · Sample data</sub></p>
 
 ## Using the bar
 

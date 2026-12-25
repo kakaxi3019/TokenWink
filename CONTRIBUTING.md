@@ -25,6 +25,8 @@ scripts/demo.sh en
 
 Add `--movie` after the language for a silent 1080p MP4 under 30 seconds in `.build/demo/`. This requires FFmpeg with libx264. Set `FFMPEG` to its path if needed. The script uses the built app’s sample bar and hover card, a simulated chat and menus, and captured export windows with fictional data in `scripts/demo-assets/`.
 
+Run \`scripts/wink.sh\` to generate the standalone single-blink icon in \`.build/demo/\` as a transparent GIF, transparent animated PNG and silent MP4. It uses the same FFmpeg setup. It also refreshes the small, single-play `docs/icon.gif` used by both READMEs. Keep `docs/icon.png` for reduced motion. The app draws its own small menu bar mark and never loads these files.
+
 ### Keep demo media out of Git
 
 Use `.build/` or a temporary directory for tests, previews and benchmarks. Keep `.git/` for Git. Commit the generator and small source fixtures only. GIFs and MP4s go in `.build/demo/`.

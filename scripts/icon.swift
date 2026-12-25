@@ -7,7 +7,7 @@ func color(_ rgb: Int) -> NSColor {
     blue: CGFloat(rgb & 255) / 255, alpha: 1)
 }
 
-func icon(_ size: Int) throws -> Data {
+func icon(_ size: Int, wink: CGFloat = 1) throws -> Data {
   let rep = NSBitmapImageRep(
     bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: size >= 512 ? 16 : 8,
     samplesPerPixel: 4,
@@ -32,7 +32,23 @@ func icon(_ size: Int) throws -> Data {
   capsule(216, 638, 592, 132, 0x48dfca, 0x95f9df)
   capsule(272, 382, 124, 208, 0x488fe9, 0x86dafa)
   capsule(450, 246, 124, 344, 0x34c3ac, 0x7af5cf)
-  capsule(628, 466, 124, 124, 0xa191fa, 0xd5caff)
+  // Collapse the two rounded strokes to a dot for the open-eye pose.
+  let eye = NSBezierPath()
+  func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+    NSPoint(x: 692 + x * wink, y: 524 + y * wink)
+  }
+  eye.move(to: point(40, 49))
+  eye.curve(to: point(-43, 0), controlPoint1: point(9, 39), controlPoint2: point(-21, 21))
+  eye.curve(to: point(44, -34), controlPoint1: point(-10, 0), controlPoint2: point(19, -13))
+  eye.lineWidth = 124 - 80 * wink
+  eye.lineCapStyle = .round
+  eye.lineJoinStyle = .round
+  color(0xbcaaff).set()
+  if wink == 0 {
+    NSBezierPath(ovalIn: NSRect(x: 630, y: 462, width: 124, height: 124)).fill()
+  } else {
+    eye.stroke()
+  }
   if size < 512 { return rep.representation(using: .png, properties: [:])! }
   // Render large gradients at higher precision, then round once to avoid random
   // 8-bit dithering that compresses poorly. This runs only when rebuilding artwork.
@@ -92,4 +108,23 @@ func generate() throws {
   try chunk("icns", contents).write(
     to: URL(fileURLWithPath: "assets/TokenWink.icns"), options: .atomic)
 }
-try generate()
+if CommandLine.arguments.contains("--wink-frames") {
+  let folder = URL(fileURLWithPath: ".build/demo/wink", isDirectory: true)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  // One timing source for the README, standalone animations and both demo endings.
+  let poses = [1, 3, 5, 6, 7, 8, 7, 6, 5, 4, 2, 1]
+  let data = try JSONEncoder().encode(poses)
+  try data.write(to: folder.appendingPathComponent("poses.json"))
+  var timing = "file wink/0.png\nduration 0.52\n"
+  for pose in poses {
+    timing += "file wink/\(pose).png\nduration \(pose == 8 ? 0.16 : 0.04)\n"
+  }
+  try timing.write(to: folder.deletingLastPathComponent().appendingPathComponent("blink.txt"),
+    atomically: true, encoding: .utf8)
+  for i in 0...8 {
+    let t = CGFloat(i) / 8
+    try icon(512, wink: t * t * (3 - 2 * t)).write(to: folder.appendingPathComponent("\(i).png"))
+  }
+} else {
+  try generate()
+}

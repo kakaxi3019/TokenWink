@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/icon.png" width="40" align="absmiddle" alt=""> TokenWink</h1>
+<h1 align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/icon.png"><img src="docs/icon.gif" width="40" height="40" align="absmiddle" alt=""></picture> TokenWink</h1>
 <p align="center">
   <strong>跟随当前对话的 Token 用量悬浮条</strong><br>
   适用于 macOS 13+ 的 Codex 桌面版 · v0.6.0 · 无需 API Key
@@ -17,8 +17,8 @@
 
 应用未经 Apple 公证。[macOS 拦截说明](https://support.apple.com/zh-cn/102445) · [从 TokenBar 保留设置升级](GUIDE.zh-CN.md#从-tokenbar-升级)
 
-<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/blob/demos-1/docs/demo.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-1/demo.gif" width="720" alt="TokenWink 自动跟随对话，切换统计、布局和深浅主题，预览并导出 PDF"></a><br>
-<sub><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-1/TokenWink-zh.mp4">下载高清 MP4 · 30 秒</a> · 示例数据</sub></p>
+<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.gif" width="720" alt="TokenWink 自动跟随对话，切换统计、布局和深浅主题，预览并导出 PDF"></a><br>
+<sub><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/TokenWink-zh.mp4">下载高清 MP4 · 30 秒</a> · 示例数据</sub></p>
 
 ## 使用浮条
 
