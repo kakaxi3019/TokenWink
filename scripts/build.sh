@@ -7,6 +7,7 @@ dest=.build/TokenWink.app
 mkdir -p "$dest/Contents/MacOS" "$dest/Contents/Resources"
 install -m 644 assets/TokenWink.icns "$dest/Contents/Resources/TokenWink.icns"
 install -m 644 LICENSE "$dest/Contents/Resources/LICENSE"
+ditto assets/Export "$dest/Contents/Resources/Export"
 install -m 755 "$bin/TokenWink" "$dest/Contents/MacOS/TokenWink"
 install -m 755 "$bin/Watcher" "$dest/Contents/MacOS/Watcher"
 # Strip only the packaged copies. SwiftPM keeps the full binaries and dSYMs.

@@ -8,6 +8,16 @@ Choose **Appearance** to match macOS or select Light or Dark for the strip and h
 
 The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 16 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. The Calls field always counts model calls in the latest turn. Turn time shows elapsed wall time, including tools and waits. It follows the selected chat and stops showing live time after five minutes without log activity. Open Chat for a snapshot of active timers. On completion the card shows the duration and time to first token reported by Codex when available. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
 
+### Export replies
+
+Right-click → **Export replies…** to save the latest completed reply, select one or more previous replies, or use **Select all** for the entire chat. When searching, Select matches applies only to the search results. **Include my questions** starts off and remembers your choice across chats. The list shows newest first. Files use chronological order.
+
+**Preview** shows the generated file. Page through a PDF, zoom into a long image or check the Markdown source. Press Esc to return. **Export** saves the same bytes while your choices stay unchanged. You can also export directly.
+
+The dialog uses a snapshot of the followed or pinned chat. Forks include only replies after the fork point. Incomplete turns, progress messages and tool output are excluded. Export stops if the fork boundary cannot be verified.
+
+Choose Markdown for the source, PDF for print, PNG for a single long image, HTML for the browser or TXT for plain text. PNG is typeset locally without capturing the desktop. Markdown preserves original image references. Other formats show image descriptions. For long chats, HTML keeps formatting and renders faster. PDF shows page progress and PNG shows a percentage. Cancel rendering to keep your selection, or use Show in Finder after saving.
+
 ![TokenWink with the English interface and sample data](docs/english.png)
 
 The strip, hover card and chat list show exact token counts below 10,000. Larger counts use decimal K, M, B and T for thousands, millions, billions and trillions. K shows up to one decimal place and the other units show up to two. Each number rounds independently. Calls and API estimates keep their own formats.
@@ -77,7 +87,7 @@ Quit TokenWink before running `brew upgrade --cask kakaxi3019/tokenwink/tokenwin
 
 ## Build from source
 
-Use macOS 13 or later with Swift 5.9+ and a Codex desktop installation that writes local session logs. Install Apple's developer tools with `xcode-select --install` if needed. No third-party packages or elevated privileges are required.
+Use macOS 13 or later with Swift 5.9+ and a Codex desktop installation that writes local session logs. Install Apple's developer tools with `xcode-select --install` if needed. [Marked 15.0.12](assets/Export/marked-LICENSE.md) is bundled for exports. No extra installation or elevated privileges are required.
 
 ```bash
 git clone https://github.com/kakaxi3019/TokenWink.git

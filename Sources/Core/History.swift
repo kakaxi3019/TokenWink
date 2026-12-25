@@ -5,19 +5,24 @@ import Foundation
 struct History {
   enum Failure: Error { case incomplete }
   // A fork starts a new ledger. Its parent can itself be a paginated thread.
-  private static func forkBoundary(_ meta: [String: Any]) -> Bool {
+  static func forkBoundary(_ meta: [String: Any]) -> Bool {
     guard let parent = meta["forked_from_id"] as? String,
       let base = meta["history_base"] as? [String: Any]
     else { return false }
     if let ordinal = meta["forked_from_ordinal_exclusive"] as? Int,
-      let end = base["end_ordinal_exclusive"] as? Int { return ordinal == end }
+      let end = base["end_ordinal_exclusive"] as? Int
+    {
+      return ordinal == end
+    }
     return base["thread_id"] as? String == parent
   }
 
   enum Scope: Equatable {
-    case session, branch(Counts), unresolved
+    case session
+    case branch(Counts)
+    case unresolved
     var offset: Counts? {
-      if case let .branch(counts) = self { return counts }
+      if case .branch(let counts) = self { return counts }
       return nil
     }
   }
@@ -33,7 +38,8 @@ struct History {
     }
     guard let end = header.firstIndex(of: 10),
       let meta = metadata(header[..<end]),
-      meta["forked_from_id"] is String else { return .session }
+      meta["forked_from_id"] is String
+    else { return .session }
     enum Stop: Error { case result(Scope) }
     var started = false
     var scanned = 0
@@ -71,9 +77,9 @@ struct History {
         try block.forEachRecord(fragment: &fragment, inspect)
       }
       if budget > 0, !fragment.isEmpty { try inspect(fragment) }
-    } catch Stop.result(let scope) { return scope }
-    catch is CancellationError { throw CancellationError() }
-    catch { return .unresolved }
+    } catch Stop.result(let scope) { return scope } catch is CancellationError {
+      throw CancellationError()
+    } catch { return .unresolved }
     return .unresolved
   }
 
@@ -91,7 +97,10 @@ struct History {
     }
   }
 
-  static func load(before file: URL, root: URL, consume: (Data) throws -> Void) throws {
+  static func load(
+    before file: URL, root: URL, recordLimit: Int = 262144, skip: ((Data) -> Bool)? = nil,
+    consume: (Data) throws -> Void
+  ) throws {
     let name = file.lastPathComponent
     guard name.hasPrefix("rollout-") else { return }
     let header = try FileHandle(forReadingFrom: file)
@@ -134,7 +143,7 @@ struct History {
             guard let block = try stream.read(upToCount: Int(min(left, 262144))), !block.isEmpty
             else { throw Failure.incomplete }
             left -= UInt64(block.count)
-            try block.forEachRecord(fragment: &fragment) { line in
+            try block.forEachRecord(fragment: &fragment, limit: recordLimit, skip: skip) { line in
               if first {
                 first = false
                 guard let p = metadata(line), matches(p, id) else { throw Failure.incomplete }
@@ -191,25 +200,35 @@ struct History {
 }
 
 extension Data {
-  // Slice whole records without copying large tool outputs. Retain at most 256 KiB across blocks.
-  func forEachRecord(fragment: inout Data, _ body: (Data) throws -> Void) rethrows {
+  // Slice whole records without copying large tool outputs. Usage scans retain at most 256 KiB across blocks by default.
+  func forEachRecord(
+    fragment: inout Data, limit: Int = 262144, skip: ((Data) -> Bool)? = nil,
+    _ body: (Data) throws -> Void
+  ) rethrows {
     try withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
       guard let base = bytes.baseAddress else { return }
+      // For export, discard the rest of ignored records (images and tool output)
+      // once the same 512-byte prefix used by the parser is available.
       var pos = 0
+      if fragment.count >= 512, let skip, skip(fragment) {
+        guard let newline = memchr(base, 10, bytes.count) else { return }
+        pos = base.distance(to: UnsafeRawPointer(newline)) + 1
+        fragment = Data()
+      }
       while pos < bytes.count, let found = memchr(base.advanced(by: pos), 10, bytes.count - pos) {
         let end = base.distance(to: UnsafeRawPointer(found))
         let line = self[(startIndex + pos)..<(startIndex + end)]
         if fragment.isEmpty {
           try body(line)
         } else {
-          fragment.append(line.prefix(262144 - fragment.count))
+          fragment.append(line.prefix(limit - fragment.count))
           try body(fragment)
           fragment.removeAll(keepingCapacity: true)
         }
         pos = end + 1
       }
       if pos < bytes.count {
-        fragment.append(self[(startIndex + pos)...].prefix(262144 - fragment.count))
+        fragment.append(self[(startIndex + pos)...].prefix(limit - fragment.count))
       }
     }
   }

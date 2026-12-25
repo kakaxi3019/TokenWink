@@ -27,6 +27,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   let bar = Strip(), label = NSTextField(labelWithString: "")
   let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   var restoreHint: NSPanel?
+  var exportWindow: ReplyWindow?
   weak var openChats: ChatMenu?
   var runningChats = [URL: RunningChat]()
   var currentClock: TurnClock? { current.flatMap { runningChats[$0.url]?.clock } }

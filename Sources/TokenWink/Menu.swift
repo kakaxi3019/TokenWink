@@ -194,6 +194,11 @@ extension Monitor: NSMenuDelegate {
         ? tr("已锁定此会话", "Pinned chat") : tr("点击锁定此会话的用量", "Click to pin usage for this chat")
     }
     menu.addItem(.separator())
+    let export = menu.addItem(
+      withTitle: tr("导出回复…", "Export replies…"),
+      action: current == nil ? nil : #selector(openExport), keyEquivalent: "")
+    export.target = self
+    export.representedObject = current
     let toolboxTitle = tr("Codex 工具箱", "Codex tools")
     let toolbox = group(toolboxTitle)
     toolbox.identifier = NSUserInterfaceItemIdentifier("tools")
