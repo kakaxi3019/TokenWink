@@ -102,7 +102,7 @@ extension CoreTests {
     XCTAssertEqual(Metric.toggling(.input, in: [.quota]), [.input, .quota])
     XCTAssertEqual(
       Metric.toggling(.remaining, in: Metric.compactSet), [.input, .hit, .output, .remaining])
-    XCTAssertEqual(Set(Metric.allCases.map(\.rawValue)).count, 15)
+    XCTAssertEqual(Set(Metric.allCases.map(\.rawValue)).count, 16)
   }
 
   func testTurnCallsAreOptionalAndPersistByName() {

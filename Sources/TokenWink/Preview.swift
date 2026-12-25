@@ -30,6 +30,7 @@ extension Monitor {
           #"{"payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1250000,"output_tokens":3450,"cached_input_tokens":1234500},"total_token_usage":{"input_tokens":1250000,"output_tokens":3450,"cached_input_tokens":1234500}}}}"#
             .utf8))?.total
     data?.turnCalls = 8
+    data?.turnDurationMS = 83120
     if source == .openAI {
       data?.api =
         CommandLine.arguments.contains("--unpriced")

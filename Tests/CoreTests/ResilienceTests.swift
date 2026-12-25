@@ -82,6 +82,13 @@ extension CoreTests {
     XCTAssertEqual(layout.wrap, 2)
     XCTAssertEqual(layout.visible, 4)
   }
+  func testLayoutKeepsNearbyCacheFieldsTogether() {
+    let layout = StripLayout(widths: [90, 90, 50, 70, 70, 70], gap: 12, limit: 330, more: 26) {
+      $0 == 2
+    }
+    XCTAssertEqual(layout.wrap, 2)
+    XCTAssertEqual(layout.visible, 6)
+  }
   func testLayoutKeepsOverflowInsideSecondRow() {
     for limit in stride(from: 300, through: 850, by: 10) {
       for n in 1...18 {

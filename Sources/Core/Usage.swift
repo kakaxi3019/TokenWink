@@ -42,6 +42,15 @@ package struct Usage: Equatable {
   package let context: ContextUsage?
   package var turn: Counts?
   package var turnCalls: Int?
+  package var turnDurationMS: Int?
+  package var turnDurationLabel: String? {
+    guard let ms = turnDurationMS, ms > 0 else { return nil }
+    let seconds = ms / 1000
+    if seconds == 0 { return "<1s" }
+    if seconds < 60 { return "\(seconds)s" }
+    if seconds < 3600 { return "\(seconds / 60)m \(seconds % 60)s" }
+    return "\(seconds / 3600)h \(seconds / 60 % 60)m"
+  }
   package var api: APIValue?
   package var source: Source?
   package var settings: SessionSettings?
@@ -99,6 +108,7 @@ package final class UsageReader {
   }
   private var hasStart = false
   private var turnID: String?
+  private var startedID: String?
   package private(set) var bytesRead = 0
   package private(set) var revision = 0
   private let chunk: Int
@@ -143,6 +153,8 @@ package final class UsageReader {
       var start = false
       var activity: Bool?
       var latestTurnID: String?
+      var latestStartedID: String?
+      var completion: (id: String, ms: Int)?
       var before: Counts?
       // In reverse order, count transitions between cumulative usage samples.
       // One final comparison joins the oldest sample to the previous read or turn.
@@ -199,11 +211,21 @@ package final class UsageReader {
             }
             continue
           case "task_complete", "turn_aborted":
-            if activity == nil { activity = false }
+            if activity == nil {
+              activity = false
+              if event.type == "event_msg", let id = p.turn_id, !id.isEmpty,
+                let ms = p.duration_ms, ms > 0
+              {
+                completion = (id, ms)
+              }
+            }
             continue
           case "task_started":
             if activity == nil { activity = true }
-            if !start { latestTurnID = p.turn_id ?? event.timestamp }
+            if !start {
+              latestTurnID = p.turn_id ?? event.timestamp
+              latestStartedID = event.type == "event_msg" ? p.turn_id : nil
+            }
             start = true
             continue
           case "token_count": break
@@ -231,10 +253,12 @@ package final class UsageReader {
         baseline = nil
         hasStart = false
         turnID = nil
+        startedID = nil
       }
       if start {
         hasStart = true
         turnID = latestTurnID
+        startedID = latestStartedID
         baseline = before ?? (append ? value?.total : nil)
       }
       if hasStart && baseline == nil && end == floor && (!append || value == nil),
@@ -245,6 +269,12 @@ package final class UsageReader {
       var result = found ?? (append ? value : nil)
       if append, result?.last == nil, result?.total == value?.total { result?.last = value?.last }
       result?.turnID = turnID
+      // Keep the timestamp fallback for identity only. Timing requires an explicit ID pair.
+      if let completion, completion.id == startedID {
+        result?.turnDurationMS = completion.ms
+      } else {
+        result?.turnDurationMS = append && activity == nil ? value?.turnDurationMS : nil
+      }
       let report = quota ?? (append ? value?.quota : nil)
       let continuing = append && !start && value != nil
       let prior = continuing ? value?.total : baseline

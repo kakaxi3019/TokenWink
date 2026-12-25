@@ -51,12 +51,58 @@ private let pinIcon: NSAttributedString? = {
   return NSAttributedString(attachment: attachment)
 }()
 
-// The strip always uses the same font, gap and two-digit overflow reservation.
+private enum FieldGroup {
+  case status, model, tokens, cache, turn, limits
+  init(_ metric: Metric) {
+    switch metric {
+    case .membership: self = .status
+    case .model, .effort: self = .model
+    case .input, .output: self = .tokens
+    case .miss, .hit, .rate: self = .cache
+    case .turn, .turnCalls, .turnDuration, .apiValue: self = .turn
+    case .context, .remaining, .quota, .reset: self = .limits
+    }
+  }
+}
+
 private enum StripTypography {
-  static let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+  static let caption = NSFont.systemFont(ofSize: 12)
+  static let secondary = NSColor(srgbRed: 0.73, green: 0.78, blue: 0.84, alpha: 1)
+  static let divider = NSAttributedString(
+    string: "  │  ", attributes: [.font: NSFont.systemFont(ofSize: 10),
+      .foregroundColor: NSColor.white.withAlphaComponent(0.28)])
+
+  // One cached decorative ring. The adjacent text carries the precise percentage.
+  private static var lastRing: (percent: Int, icon: NSAttributedString)?
+  static func ring(_ remaining: Double) -> NSAttributedString {
+    let percent = Int(remaining.rounded())
+    if let lastRing, lastRing.percent == percent { return lastRing.icon }
+    let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { _ in
+      let track = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 9, height: 9))
+      track.lineWidth = 2
+      NSColor.white.withAlphaComponent(0.2).setStroke()
+      track.stroke()
+      if percent > 0 {
+        let arc = NSBezierPath()
+        arc.appendArc(withCenter: NSPoint(x: 6, y: 6), radius: 4.5, startAngle: 90,
+          endAngle: 90 - CGFloat(percent) * 3.6, clockwise: true)
+        arc.lineWidth = 2
+        contextTint(Double(percent)).setStroke()
+        arc.stroke()
+      }
+      return true
+    }
+    let attachment = NSTextAttachment()
+    attachment.image = image
+    attachment.bounds = NSRect(x: 0, y: -1.5, width: 12, height: 12)
+    let icon = NSAttributedString(attachment: attachment)
+    lastRing = (percent, icon)
+    return icon
+  }
+  static let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
   static let gap = NSAttributedString(
     string: "   ", attributes: [.font: font, .foregroundColor: muted])
-  static let spacing = ceil(gap.size().width)
+  static let spacing = ceil(max(gap.size().width, divider.size().width))
   static let more = ceil(("+99" as NSString).size(withAttributes: [.font: font]).width)
   static let paragraph: NSParagraphStyle = {
     let style = NSMutableParagraphStyle()
@@ -79,6 +125,9 @@ extension Monitor {
     let selected = defaults.stringArray(forKey: "fields")?.compactMap(Metric.init(rawValue:)) ?? []
     if preview && CommandLine.arguments.contains("--all") {
       return Metric.resolved(Metric.allCases)
+    }
+    if preview && CommandLine.arguments.contains("--timing") {
+      return Metric.compactSet + [.turnDuration, .remaining]
     }
     if preview && CommandLine.arguments.contains("--compact") { return Metric.compactSet }
     if preview && CommandLine.arguments.contains("--standard") { return Metric.standard }
@@ -108,11 +157,17 @@ extension Monitor {
         part(waiting.message, waiting == .lostPin || waiting == .unavailable ? gold : blue))
       return text
     }
-    var parts = [NSAttributedString]()
-    func add(_ str: String, _ color: NSColor) { parts.append(part(str, color)) }
+    var parts = [(text: NSAttributedString, group: FieldGroup)]()
+    func add(_ str: String, _ color: NSColor) { parts.append((part(str, color), .status)) }
     let mode = self.mode
     let counts = mode == "turn" ? data?.turn : mode == "last" ? data?.last : data?.total
-    let metrics = fields
+    var metrics = fields
+    // Keep input/output together in canonical field lists without rewriting preferences.
+    if let index = metrics.firstIndex(of: .input), let output = metrics.firstIndex(of: .output),
+      output > index + 1, metrics[(index + 1)..<output].allSatisfy({ $0 == .hit || $0 == .miss })
+    {
+      metrics.insert(metrics.remove(at: output), at: index + 1)
+    }
     stripShowsPrice = metrics.contains(.apiValue)
     let minimal = metrics == Metric.compactSet
     let scoped = metrics.contains {
@@ -127,7 +182,7 @@ extension Monitor {
       let badge = NSMutableAttributedString(
         attributedString: pinIcon ?? part(tr("锁定", "Pinned"), gold))
       if !prefix.isEmpty { badge.append(part(" " + prefix, muted)) }
-      parts.append(badge)
+      parts.append((badge, .status))
     } else if !prefix.isEmpty {
       add(prefix, muted)
     }
@@ -150,40 +205,35 @@ extension Monitor {
         let info = modelInfo
         let title = info.model ?? tr("模型 —", "Model —")
         let combined = NSMutableAttributedString(
-          attributedString: part(title, info.model == nil ? muted : blue))
-        if let effort = info.effort { combined.append(part(" · " + effort, lilac)) }
-        parts.append(combined)
+          attributedString: part(title, info.model == nil ? muted : .white))
+        if let effort = info.effort { combined.append(part(" · " + effort, StripTypography.secondary)) }
+        parts.append((combined, .model))
         continue
       case .effort:
         value = modelInfo.effort
-        color = lilac
       case .input: value = counts.map { compact($0.input) }
       case .hit:
         value = counts.map { compact($0.cache) }
-        color = mint
+        if !metrics.contains(.rate) { color = mint }
       case .miss:
         value = counts.map { compact($0.missed) }
-        color = gold
       case .rate:
         value = counts?.rate
         color = mint
       case .output:
         value = counts.map { compact($0.output) }
-        color = blue
       case .turn:
         value = data?.turn.map { compact($0.sum) }
-        color = blue
       case .turnCalls:
         value = data?.turnCalls.map { exact($0) + tr(" 次", "") }
-        color = blue
+      case .turnDuration: value = data?.turnDurationLabel
       case .apiValue:
         let api = data?.api
         let amount = mode == "turn" ? api?.turn : mode == "last" ? api?.last : api?.session
         value = pricingPending ? tr("计算中…", "Estimating…") : amount.map(APIValue.dollars)
-        color = mint
       case .context:
         value = ctx.map { compact($0.used) }
-        color = contextColor
+        if advice.context != nil { color = contextColor }
       case .remaining:
         value = ctx?.display
         color = contextColor
@@ -193,7 +243,7 @@ extension Monitor {
         } else {
           value = valid ? q?.percent(at: now) : nil
         }
-        color = quotaTint(advice.quota?.left ?? 100)
+        if let low = advice.quota { color = quotaTint(low.left) }
       case .reset:
         value = valid ? q?.countdown(at: now) : nil
         color = muted
@@ -204,15 +254,28 @@ extension Monitor {
         priority.append(parts.count)
       }
       let name = minimal && field == .hit ? tr("缓存命中", "Cached") : field.name
-      let title = name + " "
-      add(title + (value ?? "—"), value == nil ? muted : color)
+      let item = NSMutableAttributedString()
+      if field == .remaining, let ctx {
+        item.append(StripTypography.ring(ctx.percent))
+        item.append(part(" ", muted))
+      }
+      let title = field == .remaining && !metrics.contains(.context)
+        ? tr("上下文剩余", "Context left") : name
+      item.append(NSAttributedString(string: title + " ",
+        attributes: [.font: StripTypography.caption, .foregroundColor: StripTypography.secondary]))
+      item.append(part(value ?? "—", value == nil ? muted : color))
+      parts.append((item, FieldGroup(field)))
     }
     let gap = StripTypography.gap
     let spacing = StripTypography.spacing
     let more = StripTypography.more
+    func separatesGroups(_ i: Int) -> Bool {
+      i > 0 && i < parts.count && parts[i - 1].group != .status && parts[i - 1].group != parts[i].group
+    }
     func fit() -> StripLayout {
       StripLayout(
-        widths: parts.map { ceil($0.size().width) }, gap: spacing, limit: stripLimit, more: more)
+        widths: parts.map { ceil($0.text.size().width) }, gap: spacing, limit: stripLimit,
+        more: more, separatesGroups: separatesGroups)
     }
     var layout = fit()
     // Preserve muscle memory. Only move a warning if it would otherwise be hidden.
@@ -224,11 +287,14 @@ extension Monitor {
     }
     for i in parts.indices {
       if i >= layout.visible {
-        overflow.append(parts[i].string)
+        overflow.append(parts[i].text.string.replacingOccurrences(of: "\u{FFFC} ", with: ""))
         continue
       }
-      if i > 0 { text.append(i == layout.wrap ? part("\n", muted) : gap) }
-      text.append(parts[i])
+      if i > 0 {
+        let separator = separatesGroups(i) ? StripTypography.divider : gap
+        text.append(i == layout.wrap ? part("\n", muted) : separator)
+      }
+      text.append(parts[i].text)
     }
     if !overflow.isEmpty {
       text.append(layout.wrap == layout.visible ? part("\n", muted) : gap)

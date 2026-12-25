@@ -85,8 +85,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
     bar.wantsLayer = true
     bar.layer?.cornerRadius = 15
     bar.layer?.backgroundColor =
-      NSColor(srgbRed: 0.075, green: 0.095, blue: 0.125, alpha: 0.82).cgColor
-    bar.layer?.borderWidth = 1
+      NSColor(srgbRed: 0.075, green: 0.095, blue: 0.125, alpha: 0.88).cgColor
+    bar.layer?.borderWidth = 0.5
     bar.layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
     label.frame = NSRect(x: 4, y: 7, width: 572, height: 17)
     label.alignment = .center
@@ -351,7 +351,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
     label.lineBreakMode = .byClipping
     label.frame = NSRect(x: 4, y: floor((size.height - h) / 2), width: width - 8, height: h)
     label.attributedStringValue = s
-    let spoken = s.string.replacingOccurrences(of: "\u{FFFC}", with: tr("已锁定会话", "Pinned chat"))
+    let spoken = (showsPin && data != nil ? tr("已锁定会话，", "Pinned chat, ") : "")
+      + s.string.replacingOccurrences(of: "\u{FFFC}", with: "")
     label.setAccessibilityLabel(([spoken] + overflow).joined(separator: ", "))
     if details.isVisible { drawDetails() }
     if preview {

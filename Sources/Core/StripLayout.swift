@@ -4,7 +4,10 @@ import Foundation
 package struct StripLayout {
   package let visible: Int
   package let wrap: Int?
-  package init(widths: [CGFloat], gap: CGFloat, limit: CGFloat, more: CGFloat) {
+  package init(
+    widths: [CGFloat], gap: CGFloat, limit: CGFloat, more: CGFloat,
+    separatesGroups: (Int) -> Bool = { _ in false }
+  ) {
     var line: CGFloat = 0
     var split: Int?
     var best = 0
@@ -37,9 +40,11 @@ package struct StripLayout {
       for i in 0..<split {
         left += widths[i] + (i == 0 ? 0 : gap)
         let right = total - left - gap
-        if right <= limit && abs(left - right) < difference {
+        // Prefer a nearby group boundary, but do not orphan a field to reach one.
+        let score = abs(left - right) - (separatesGroups(i + 1) ? total * 0.25 : 0)
+        if right <= limit && score < difference {
           bestSplit = i + 1
-          difference = abs(left - right)
+          difference = score
         }
       }
     }

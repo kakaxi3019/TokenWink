@@ -90,14 +90,16 @@ struct LogEvent: Decodable {
       }
     }
     let type, model_provider, model, turn_id, effort, cwd: String?
+    let duration_ms: Int?
     let thread_settings: Settings?
     let info: Info?
     private enum Keys: String, CodingKey {
-      case type, model_provider, model, turn_id, effort, cwd, thread_settings, info
+      case type, model_provider, model, turn_id, effort, cwd, thread_settings, info, duration_ms
     }
     init(from decoder: Decoder) throws {
       let fields = try decoder.container(keyedBy: Keys.self)
       type = try? fields.decodeIfPresent(String.self, forKey: .type)
+      duration_ms = type == "task_complete" ? (try? fields.decode(Int.self, forKey: .duration_ms)) : nil
       model_provider = try? fields.decodeIfPresent(String.self, forKey: .model_provider)
       model = try? fields.decodeIfPresent(String.self, forKey: .model)
       turn_id = try? fields.decodeIfPresent(String.self, forKey: .turn_id)

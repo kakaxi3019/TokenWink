@@ -239,7 +239,7 @@ func layouts(_ highlight: Bool) {
     [
       tr("输入", "Input"), tr("未缓存输入", "Uncached input"), tr("缓存命中量", "Cached input"),
       tr("输出", "Output"), tr("命中率", "Hit rate"), tr("本轮总用量", "Turn total"), tr("本轮调用", "Calls"),
-      tr("API 折合", "API est."),
+      tr("本轮耗时", "Turn time"), tr("API 折合", "API est."),
     ],
     [tr("上下文已用量", "Context used"), tr("上下文剩余比例", "Context remaining")],
     [tr("额度余量", "Quota"), tr("额度重置", "Reset")],
@@ -260,7 +260,7 @@ func layouts(_ highlight: Bool) {
       if active { box(1350, y - 24, 340, 48, 12, .systemBlue) }
       if checked.contains(title) { label("✓", 1362, y, 25, true) }
       label(title, 1400, y, 26, true, active ? .white : ink)
-      y += 48
+      y += 45
     }
   }
 }

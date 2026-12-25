@@ -1,5 +1,5 @@
 package enum Metric: String, CaseIterable {
-  case membership, model, effort, input, miss, hit, output, rate, turn, turnCalls, apiValue,
+  case membership, model, effort, input, miss, hit, output, rate, turn, turnCalls, turnDuration, apiValue,
     context, remaining,
     quota, reset
   package static let standard: [Metric] = [
@@ -52,6 +52,7 @@ package enum Metric: String, CaseIterable {
     case .rate: return tr("命中率", "Hit rate")
     case .turn: return tr("本轮", "Turn")
     case .turnCalls: return tr("本轮调用", "Calls")
+    case .turnDuration: return tr("本轮耗时", "Turn time")
     case .apiValue: return tr("API 折合", "API est.")
     case .context: return tr("上下文", "Context")
     case .remaining: return tr("剩余", "Left")
