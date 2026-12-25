@@ -29,7 +29,7 @@ For reader changes compare bytes read for a cold sample, 100 unchanged refreshes
 
 ## CI and releases
 
-Pull requests and main pushes run the macOS workflow. The default Intel runner tests English and Chinese, builds for both architectures and verifies the extracted ZIP. If runner capacity is limited, use **Actions → macOS → Run workflow** with `macos-26` or `macos-15` to run natively on Apple silicon. A new run on the same ref cancels the previous run. AppKit snapshots require a logged-in Mac and stay outside CI.
+Pull requests and main pushes run the macOS workflow. The default Intel runner tests English and Chinese and builds the native app. Manual workflow runs also build universal packages and verify the extracted ZIP. If runner capacity is limited, use **Actions → macOS → Run workflow** with `macos-26` or `macos-15` to run natively on Apple silicon. A new run on the same ref cancels the previous run. AppKit snapshots require a logged-in Mac and stay outside CI.
 
 Run `swift scripts/icon.swift` only when the artwork changes. It uses Xcode’s `pngcrush` for the large PNGs and preserves all ten icon representations. Normal builds use the checked-in ICNS. Use the executable's `--preview --chinese` or `--preview --english` flags in a scratch directory for individual screenshots. Add `--narrow --all`, `--warning`, `--empty`, `--unpriced` or `--third-party` to check edge cases.
 
