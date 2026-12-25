@@ -35,7 +35,6 @@ The bar follows your active chat and shows input, output and cached input. It mo
 
 ---
 
-<p align="center">
-  <strong>GPT-6.3 Astra</strong> built the entire project. I just kept “蹬模型” — trying each build and prompting the model to improve it.<br>
-  <a href="mailto:jupiter3019@163.com">jupiter3019@163.com</a>
-</p>
+<p align="center"><strong>GPT-6.3 Astra</strong> built TokenWink from start to finish. I kept testing each version and nudging the model to improve it.</p>
+
+<p align="center">Get in touch · <a href="mailto:jupiter3019@163.com">jupiter3019@163.com</a></p>

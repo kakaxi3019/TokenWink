@@ -35,7 +35,6 @@
 
 ---
 
-<p align="center">
-  这个项目全部是用 <strong>GPT-6.3 Astra</strong> 开发的，我本人只是一直在不断通过「蹬模型」的方式迭代项目。<br>
-  <a href="mailto:jupiter3019@163.com">jupiter3019@163.com</a>
-</p>
+<p align="center">这个项目完全由 <strong>GPT-6.3 Astra</strong> 开发，我负责不断「蹬模型」，把它迭代成了现在的样子。</p>
+
+<p align="center">欢迎交流 · <a href="mailto:jupiter3019@163.com">jupiter3019@163.com</a></p>
