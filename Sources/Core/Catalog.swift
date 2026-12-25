@@ -25,6 +25,10 @@ package final class Catalog {
   package private(set) var recent = [Record](), titles = [String: String]()
   private var current: Record?
   private var busy = false
+  private var lockAttempts = 0
+  private var retryAt = Date.distantPast
+  private var fallbackAt = Date.distantPast
+  package var waitingForIndex: Bool { busy && current == nil && lockAttempts < 3 }
   package private(set) var milestones: Milestones?
   private var statsID: String?
   private var statsDate = Date.distantPast
@@ -32,9 +36,14 @@ package final class Catalog {
   private var indexDate: Date?
   package init(home: URL) { self.home = home }
   package func lookup(_ id: String?, now: Date = Date()) -> Record? {
-    guard
-      cachedID != id || now.timeIntervalSince(previous) >= (current == nil && id != nil ? 0.5 : 10)
-    else { return current }
+    if cachedID != id {
+      lockAttempts = 0
+      fallbackAt = .distantPast
+    } else if busy {
+      if now < retryAt { return current }
+    } else if now.timeIntervalSince(previous) < (current == nil && id != nil ? 0.5 : 10) {
+      return current
+    }
     previous = now
     cachedID = id
     let dbName = ((try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []).filter {
@@ -43,9 +52,18 @@ package final class Catalog {
     busy = false
     if let name = dbName, let list = query(home.appendingPathComponent(name), id: id, now: now) {
       recent = list
+      lockAttempts = 0
+      fallbackAt = .distantPast
     } else if busy {
-      // Retry soon without walking the entire sessions tree during a write lock.
-      previous = .distantPast
+      lockAttempts = min(6, lockAttempts + 1)
+      retryAt = now.addingTimeInterval(min(10, 0.5 * Double(1 << (lockAttempts - 1))))
+      // Only walk the tree for an uncached chat after sustained contention.
+      if let id, lockAttempts >= 3, now >= fallbackAt, !recent.contains(where: { $0.id == id }) {
+        fallbackAt = now.addingTimeInterval(30)
+        if let hit = fallback(id).first(where: { $0.id == id }) {
+          recent = [hit] + recent.prefix(12)
+        }
+      }
       if current?.id != id {
         statsID = nil
         milestones = nil
@@ -53,6 +71,7 @@ package final class Catalog {
     } else {
       milestones = nil
       statsID = nil
+      lockAttempts = 0
       recent = fallback(id)
     }
     current = recent.first { $0.id == id }

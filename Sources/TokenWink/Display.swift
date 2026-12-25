@@ -309,6 +309,20 @@ extension Monitor {
     }
     card.modelInfo = modelInfo
     card.layoutExtras(cardExtras)
+    if !details.isVisible || preview {
+      card.multiple = preview ? CommandLine.arguments.contains("--multi-window")
+        : !showsPin && WindowProbe.multipleWindows()
+    }
+    card.borderLegend = quotaBorderEnabled
+    if showsPin || card.multiple {
+      let title = preview
+        ? (CommandLine.arguments.contains("--blank-title") ? "  " : tr("整理本周开发记录", "Review weekly changes"))
+        : current.flatMap { titles[$0.id] }
+      let clean = title?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") ?? ""
+      card.chatTitle = clean.isEmpty ? tr("会话标题不可用", "Chat title unavailable") : clean
+    } else {
+      card.chatTitle = nil
+    }
     let now = Date()
     let changed =
       reactionSession != current?.id || card.source != source || card.sample?.turnID != data?.turnID
@@ -325,7 +339,7 @@ extension Monitor {
     card.quota = source == .openAI && quota?.plan != nil ? quota : nil
     card.chooseReaction(newTurn: changed, entering: !details.isVisible && !preview)
     let two = card.quota?.windows.count == 2 && card.quota?.isStale(at: now) == false
-    let size = NSSize(width: 382, height: (two ? 393 : 347) + card.extraHeight + card.modelHeight + card.timingHeight)
+    let size = NSSize(width: 382, height: (two ? 393 : 347) + card.extraHeight + card.modelHeight + card.timingHeight + card.chatHeight)
     details.setContentSize(size)
     guard let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
     let r = panel.frame

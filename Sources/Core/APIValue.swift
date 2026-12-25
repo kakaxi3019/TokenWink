@@ -76,7 +76,9 @@ package final class ValueReader {
         if usage.scope == .unresolved { c.state.value = APIValue() }
         if let root {
           do {
-            try History.load(before: file, root: root) { line in
+            try History.load(before: file, root: root, onContinuation: {
+              c.state.continuation = true
+            }) { line in
               if cancelled() { throw CancellationError() }
               c.state.consume(line)
             }
@@ -132,17 +134,29 @@ private struct Ledger {
   var turnCounts: Counts? { baseline.flatMap { previous?.minus($0) } ?? previous }
   var provider: String?
   var model: String?
+  var continuation = false
   var contextID: String?
   var value = APIValue(session: 0)
   mutating func consume(_ line: Data) {
-    guard let event = LogEvent.read(line)
-    else { return }
+    let verifiedHeader = continuation
+    continuation = false
+    guard let event = LogEvent.read(line) else {
+      if verifiedHeader || (line.count >= 262144 && line.hasContextHeader) {
+        contextID = nil
+        model = nil
+      }
+      return
+    }
     let p = event.payload
     switch event.type {
     case "session_meta":
+      // History.load verifies segment identity, fork boundaries and byte limits.
+      // A verified continuation can start in the middle of an existing turn.
+      if !verifiedHeader || provider == nil || provider != p.model_provider {
+        contextID = nil
+        model = nil
+      }
       provider = p.model_provider
-      contextID = nil
-      model = nil
     case "turn_context":
       contextID = p.turn_id
       model = p.model
@@ -155,6 +169,7 @@ private struct Ledger {
         contextID = nil
       case "thread_settings_applied":
         guard let d = p.thread_settings else { return }
+        if let next = d.model_provider_id, next != provider { model = nil }
         provider = d.model_provider_id ?? provider
         model = d.model ?? model
       case "token_count":

@@ -194,6 +194,127 @@ extension CoreTests {
     XCTAssertNil(APIValue.price(counts, model: "gpt-5.4-2099-03-05"))
   }
 
+  private func context(_ model: String, padding: Int = 0) -> Data {
+    Data("""
+      {"type":"turn_context","payload":{"instructions":"\(String(repeating: "x", count: padding))","model":"\(model)"}}
+
+      """.utf8)
+  }
+
+  private func sample(_ index: Int) -> Data {
+    pricedTurn("unused", index: index).logLines()[2] + Data([10])
+  }
+
+  func testVerifiedContinuationRetainsModelOnlyWithinSameProviderAndTurn() throws {
+    let first = header() + pricedTurn("gpt-6.3-astra", index: 1)
+    try first.write(to: segment())
+    let next = segment("_" + UUID().uuidString)
+    let continued = header(id, bytes: first.count)
+    let changed = Data(String(decoding: continued, as: UTF8.self)
+      .replacingOccurrences(of: "openai", with: "proxy").utf8)
+    let start = Data(#"{"type":"event_msg","payload":{"type":"task_started"}}"#.utf8) + Data([10])
+    let cases: [(Data, Double?)] = [
+      (continued, 0.92), (continued + start, nil), (changed, nil), (continued + continued, nil),
+    ]
+    for (prefix, expected) in cases {
+      try (prefix + sample(2)).write(to: next)
+      let usage = try XCTUnwrap(UsageReader().read(next))
+      let result = try XCTUnwrap(ValueReader(root: dir).read(next, usage: usage))
+      XCTAssertEqual(result.session, expected)
+      XCTAssertEqual(result.sessionCalls, 2)
+    }
+  }
+
+  func testEffortOnlyUpdateKeepsThirdPartyModel() throws {
+    try (header() + context("deepseek-chat") + sample(1)).write(to: log)
+    let reader = UsageReader()
+    XCTAssertEqual(reader.read(log)?.source, .external("DeepSeek"))
+    let effort = Data(
+      #"{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model_provider_id":"openai","reasoning_effort":"high"}}}"#.utf8
+    ) + Data([10])
+    try append(startEvent + effort + sample(2))
+    for r in [reader, UsageReader(chunk: 91)] {
+      let u = try XCTUnwrap(r.read(log))
+      XCTAssertEqual(u.source, .external("DeepSeek"))
+      XCTAssertEqual(u.settings?.model, "deepseek-chat")
+      XCTAssertEqual(u.settings?.effort, tr("高", "High"))
+      XCTAssertEqual(u.turnCalls, 1)
+      XCTAssertNil(ValueReader().read(log, usage: u)?.session)
+    }
+    try append(context("gpt-5.4") + sample(3))
+    XCTAssertEqual(reader.read(log)?.source, .openAI)
+    XCTAssertEqual(UsageReader().read(log)?.source, .openAI)
+  }
+
+  func testProviderChangeWithoutModelDoesNotReusePricingOrIdentity() throws {
+    let reader = UsageReader()
+    try (header() + context("deepseek-chat")).write(to: log)
+    XCTAssertNil(reader.read(log))
+    try append(sample(1))
+    XCTAssertEqual(reader.read(log)?.source, .external("DeepSeek"))
+    let patch = Data(
+      #"{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model_provider_id":"openrouter","reasoning_effort":"high"}}}"#.utf8
+    ) + Data([10])
+    try append(patch + sample(2))
+    XCTAssertEqual(reader.read(log)?.source, .external("OpenRouter"))
+    XCTAssertNil(reader.read(log)?.settings?.model)
+    let switchBack = Data(
+      #"{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model_provider_id":"openai","reasoning_effort":"low"}}}"#.utf8
+    ) + Data([10])
+    try append(switchBack + sample(3))
+    for r in [reader, UsageReader()] {
+      let u = try XCTUnwrap(r.read(log))
+      XCTAssertEqual(u.source, .unknown)
+      XCTAssertNil(u.settings?.model)
+      XCTAssertNil(ValueReader().read(log, usage: u)?.session)
+    }
+  }
+
+  func testPayloadFirstLongContext() throws {
+    let block = String(repeating: "z", count: 600000)
+    let record = Data(
+      #"{"payload":{"instructions":"\#(block)","model":"gpt-6.3-astra"},"type":"turn_context"}"#.utf8
+    ) + Data([10])
+    try (header() + record + sample(1)).write(to: log)
+    let u = try XCTUnwrap(UsageReader().read(log))
+    XCTAssertEqual(u.settings?.model, "GPT-6.3 Astra")
+    XCTAssertEqual(ValueReader().read(log, usage: u)?.session, 0.46)
+  }
+
+  func testLongTurnContextColdAndAppended() throws {
+    let file = segment()
+    let first = header() + startEvent + context("gpt-6.3-astra", padding: 600000) + sample(1)
+    try first.write(to: file)
+    let reader = UsageReader(), prices = ValueReader()
+    let a = try XCTUnwrap(reader.read(file))
+    XCTAssertEqual(a.source, .openAI)
+    XCTAssertNotNil(a.settings?.model)
+    XCTAssertEqual(prices.read(file, usage: a)?.session, 0.46)
+    let handle = try FileHandle(forWritingTo: file)
+    try handle.seekToEnd()
+    try handle.write(contentsOf: startEvent + context("deepseek-chat", padding: 700000) + sample(2))
+    try handle.close()
+    for r in [reader, UsageReader()] {
+      let b = try XCTUnwrap(r.read(file))
+      XCTAssertEqual(b.source, .external("DeepSeek"))
+      XCTAssertNil(prices.read(file, usage: b)?.session)
+    }
+  }
+
+  func testFallbackProviderFollowsRawModelAcrossAppends() throws {
+    let file = segment()
+    let r = UsageReader()
+    var bytes = header()
+    for (index, model) in ["gpt-6.3-astra", "deepseek-chat", "gpt-5.4"].enumerated() {
+      bytes += startEvent + context(model) + sample(index + 1)
+      try bytes.write(to: file)
+      for reader in [r, UsageReader()] {
+        let u = try XCTUnwrap(reader.read(file))
+        XCTAssertEqual(u.source, index == 1 ? .external("DeepSeek") : .openAI)
+      }
+    }
+  }
+
   func testLargeForkHeaderKeepsChildBaseline() throws {
     let url = segment()
     var data = forkHeader()

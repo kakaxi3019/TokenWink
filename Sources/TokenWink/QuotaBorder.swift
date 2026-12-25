@@ -1,9 +1,9 @@
 import Cocoa
 import Core
 
-// Full and top paths start at bottom center. Reverse vertically for the lower half.
+// Top paths start at bottom center. Reverse vertically for the lower half.
 private final class QuotaArc {
-  enum Span { case full, top, bottom }
+  enum Span { case top, bottom }
   private var span: Span?
   private let stroke = CAShapeLayer()
   private var lastLeft: Double?
@@ -18,6 +18,7 @@ private final class QuotaArc {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
+    let changedShape = (lastLeft == 0) != (left == 0)
     lastLeft = left
     self.light = palette.light
     if breathing != pulse {
@@ -36,6 +37,7 @@ private final class QuotaArc {
       }
     }
     guard let left else {
+      self.span = nil
       stroke.removeFromSuperlayer()
       return
     }
@@ -43,30 +45,36 @@ private final class QuotaArc {
       stroke.fillColor = nil
       host.addSublayer(stroke)
     }
-    if stroke.frame != host.bounds || self.span != span {
+    if stroke.frame != host.bounds || self.span != span || changedShape {
       self.span = span
-      stroke.lineCap = span == .full ? .round : .butt
+      stroke.lineCap = .butt
       stroke.frame = host.bounds
       let box = stroke.bounds.insetBy(dx: 1, dy: 1)
       let r = min(14, box.height / 2)
       let path = CGMutablePath()
       let start = span == .bottom ? box.maxY : box.minY
       let end = span == .bottom ? box.minY : box.maxY
-      path.move(to: CGPoint(x: box.midX, y: start))
-      let corners = [
-        CGPoint(x: box.maxX, y: start), CGPoint(x: box.maxX, y: end),
-        CGPoint(x: box.minX, y: end), CGPoint(x: box.minX, y: start),
-      ]
-      for i in corners.indices {
-        path.addArc(tangent1End: corners[i], tangent2End: corners[(i + 1) % 4], radius: r)
+      if left == 0 {
+        // A fixed dash denotes exhaustion, independent of the progress scale.
+        stroke.path = CGPath(roundedRect: CGRect(x: box.midX - 5, y: end - 1,
+          width: 10, height: 2), cornerWidth: 1, cornerHeight: 1, transform: nil)
+      } else {
+        path.move(to: CGPoint(x: box.midX, y: start))
+        let corners = [
+          CGPoint(x: box.maxX, y: start), CGPoint(x: box.maxX, y: end),
+          CGPoint(x: box.minX, y: end), CGPoint(x: box.minX, y: start),
+        ]
+        for i in corners.indices {
+          path.addArc(tangent1End: corners[i], tangent2End: corners[(i + 1) % 4], radius: r)
+        }
+        path.closeSubpath()
+        stroke.path = path
       }
-      path.closeSubpath()
-      stroke.path = path
     }
-    stroke.strokeColor = palette.quotaTint(left).cgColor
-    stroke.opacity = left == 0 ? 0.42 : 1
-    stroke.lineWidth = left == 0 ? 1.2 : 1.85
-    let extent = (left == 0 ? 100 : left) / (span == .full ? 200 : 400)
+    stroke.strokeColor = left == 0 ? nil : palette.quotaTint(left).cgColor
+    stroke.fillColor = left == 0 ? palette.coral.cgColor : nil
+    stroke.lineWidth = 1.85
+    let extent = left / 400
     stroke.strokeStart = 0.5 - extent
     stroke.strokeEnd = 0.5 + extent
   }
@@ -77,14 +85,13 @@ final class QuotaBorder {
   private let lower = QuotaArc()
 
   func update(on host: CALayer, windows: [Quota.Window], at now: Date, palette: Palette, reduceMotion: Bool) {
-    let dual = windows.count == 2
     func left(_ window: Quota.Window?) -> Double? {
       guard let window, window.reset > now else { return nil }
       return window.left
     }
-    upper.update(on: host, left: left(windows.first), span: dual ? .top : .full,
+    upper.update(on: host, left: left(windows.first), span: .top,
       palette: palette, reduceMotion: reduceMotion)
-    lower.update(on: host, left: dual ? left(windows.last) : nil, span: .bottom,
+    lower.update(on: host, left: left(windows.last), span: .bottom,
       palette: palette, reduceMotion: reduceMotion)
   }
 }

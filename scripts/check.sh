@@ -9,6 +9,8 @@ check_stage() {
       bash -n scripts/build.sh
       bash -n scripts/manage.sh
       bash -n scripts/package.sh
+      bash -n scripts/check-ui.sh
+      bash -n scripts/check-exports.sh
       TOKENWINK_LANGUAGE=en swift test -c release -Xswiftc -warnings-as-errors
       ;;
     test-zh) TOKENWINK_LANGUAGE=zh swift test -c release --skip-build ;;

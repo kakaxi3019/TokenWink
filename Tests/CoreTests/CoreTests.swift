@@ -97,6 +97,49 @@ final class CoreTests: XCTestCase {
     XCTAssertNil(r.selected)
   }
 
+  func testOlderRouteAndRotationTail() throws {
+    let marker = "received browser sidebar owner sync ownerRoutePath=/local/"
+    let files = (0..<4).map { dir.appendingPathComponent("test\($0).log") }
+    for file in files { try Data("other\n".utf8).write(to: file) }
+    try Data((marker + id + "\n").utf8).write(to: files[0])
+    let routes = Routes()
+    XCTAssertTrue(routes.bootstrap(files))
+    XCTAssertEqual(routes.selected, id)
+    let second = UUID().uuidString
+    let stream = try FileHandle(forWritingTo: files[3])
+    try stream.seekToEnd()
+    try stream.write(contentsOf: Data((marker + second + "\n").utf8))
+    try stream.close()
+    try Data("other\n".utf8).write(to: log)
+    routes.rotate(to: log)
+    XCTAssertEqual(routes.selected, second)
+    XCTAssertEqual(routes.file, log)
+  }
+
+  func testBusyIndexWaitsAndFallsBackWithoutStaleOwner() throws {
+    let folder = dir.appendingPathComponent("sessions")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("rollout-2026-01-01T00-00-00-\(id).jsonl")
+    try event().write(to: file)
+    var db: OpaquePointer?
+    defer { sqlite3_close(db) }
+    XCTAssertEqual(sqlite3_open(dir.appendingPathComponent("state_5.sqlite").path, &db), SQLITE_OK)
+    let sql = "CREATE TABLE threads(id TEXT,rollout_path TEXT,archived INTEGER,updated_at INTEGER); BEGIN EXCLUSIVE"
+    XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+    let catalog = Catalog(home: dir), now = Date()
+    for offset in [0.0, 0.5, 0.7, 1.49] {
+      XCTAssertNil(catalog.lookup(id, now: now.addingTimeInterval(offset)))
+      XCTAssertTrue(catalog.waitingForIndex)
+    }
+    let fallback = try XCTUnwrap(catalog.lookup(id, now: now.addingTimeInterval(1.5)))
+    XCTAssertEqual(fallback.url.lastPathComponent, file.lastPathComponent)
+    XCTAssertNil(fallback.resetOwner)
+    XCTAssertFalse(catalog.waitingForIndex)
+    XCTAssertEqual(sqlite3_exec(db, "ROLLBACK", nil, nil, nil), SQLITE_OK)
+    XCTAssertNil(catalog.lookup(id, now: now.addingTimeInterval(4)))
+    XCTAssertFalse(catalog.waitingForIndex)
+  }
+
   func testStandardAndOverflowScopes() {
     XCTAssertEqual(Metric.standard, [.input, .output, .rate, .contextPercent])
     XCTAssertEqual(Metric.resolved(Metric.legacyStandard), Metric.legacyStandard)

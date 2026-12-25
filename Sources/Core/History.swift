@@ -119,7 +119,7 @@ struct History {
 
   static func load(
     before file: URL, root: URL, recordLimit: Int = 262144, skip: ((Data) -> Bool)? = nil,
-    consume: (Data) throws -> Void
+    onContinuation: () -> Void = {}, consume: (Data) throws -> Void
   ) throws {
     let name = file.lastPathComponent
     guard name.hasPrefix("rollout-") else { return }
@@ -170,7 +170,10 @@ struct History {
               if first {
                 first = false
                 guard let p = metadata(line), matches(p, id) else { throw Failure.incomplete }
-                if let parent = try Link(p) { try visit(parent) }
+                if let parent = try Link(p) {
+                  try visit(parent)
+                  onContinuation()
+                }
               }
               try consume(line)
             }
@@ -180,6 +183,7 @@ struct History {
       }
     }
     try visit(link)
+    onContinuation()
   }
 
   private static func metadata(_ line: Data) -> [String: Any]? {
@@ -232,6 +236,13 @@ extension Data {
       guard let base = bytes.baseAddress else { return }
       // For export, discard the rest of ignored records (images and tool output)
       // once the same 512-byte prefix used by the parser is available.
+      func join(_ slice: Data) {
+        let room = Swift.max(0, limit - fragment.count)
+        fragment.append(slice.prefix(room))
+        if slice.count > room, limit == 262144, fragment.hasContextHeader {
+          fragment.append(slice.dropFirst(room).prefix(History.headerLimit - fragment.count))
+        }
+      }
       var pos = 0
       if fragment.count >= 512, let skip, skip(fragment) {
         guard let newline = memchr(base, 10, bytes.count) else { return }
@@ -244,14 +255,14 @@ extension Data {
         if fragment.isEmpty {
           try body(line)
         } else {
-          fragment.append(line.prefix(limit - fragment.count))
+          join(line)
           try body(fragment)
           fragment.removeAll(keepingCapacity: fragment.count <= 262144)
         }
         pos = end + 1
       }
       if pos < bytes.count {
-        fragment.append(self[(startIndex + pos)...].prefix(limit - fragment.count))
+        join(self[(startIndex + pos)...])
       }
     }
   }

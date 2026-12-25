@@ -29,5 +29,9 @@ jobs:
         run: scripts/check.sh test-zh
       - name: Build and verify the native app
         run: scripts/check.sh build
+      - name: Check bilingual UI previews
+        run: scripts/check-ui.sh
+      - name: Check offline exports and paged PDF preview
+        run: scripts/check-exports.sh
       - if: github.event_name == 'workflow_dispatch'
         run: scripts/package.sh

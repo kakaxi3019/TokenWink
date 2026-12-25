@@ -240,7 +240,7 @@ func layouts(_ highlight: Bool) {
     ],
     [
       tr("输入", "Input"), tr("未缓存输入", "Uncached input"), tr("缓存命中量", "Cached input"),
-      tr("输出", "Output"), tr("命中率", "Hit rate"), tr("本轮总用量", "Turn total"), tr("本轮调用", "Calls"),
+      tr("输出", "Output"), tr("缓存命中率", "Cache hit rate"), tr("本轮总用量", "Turn total"), tr("本轮调用", "Calls"),
       tr("本轮耗时", "Turn time"), tr("API 折合", "API est."),
     ],
     [tr("上下文已用量", "Context used"), tr("上下文已用比例", "Context used (%)")],

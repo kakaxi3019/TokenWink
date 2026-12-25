@@ -75,21 +75,27 @@ package final class Routes {
       let yesterday = fmt.string(from: Calendar.current.date(byAdding: .day, value: -1, to: checked) ?? checked)
       collect(today)
       if yesterday != today { collect(yesterday) }
-      if file == nil, !searchedHistory, let launch, logs.count < 3 {
-        searchedHistory = true
-        let first = fmt.string(from: launch.addingTimeInterval(-3))
-        if first < yesterday {
-          for day in olderDays(root: dir, since: first, before: yesterday) {
-            collect(day)
-            if logs.count >= 3 { break }
+      let sorted = logs.sorted { $0.date < $1.date }.map(\.url)
+      if file == nil {
+        // Don't walk older directories if today's tail already identifies the chat.
+        let recent = sorted.suffix(8)
+        if !bootstrap(Array(recent)), !searchedHistory, let launch, recent.count < 8 {
+          searchedHistory = true
+          let first = fmt.string(from: launch.addingTimeInterval(-3))
+          if first < yesterday {
+            var left = 8 - recent.count
+            for day in olderDays(root: dir, since: first, before: yesterday) {
+              logs.removeAll(keepingCapacity: true)
+              collect(day)
+              let urls = logs.sorted { $0.date < $1.date }.suffix(left).map(\.url)
+              if bootstrap(urls) { break }
+              left -= urls.count
+              if left == 0 { break }
+            }
           }
         }
-      }
-      let sorted = logs.sorted { $0.date < $1.date }
-      if file == nil {
-        bootstrap(sorted.suffix(3).map(\.url))
-      } else if let u = sorted.last?.url, u != file {
-        consume(u)
+      } else if let u = sorted.last, u != file {
+        rotate(to: u)
       }
     }
     if let f = file { consume(f) }
@@ -98,14 +104,21 @@ package final class Routes {
 
   // Keep the live cursor on the newest readable file, including partial lines.
   // A complete non-chat route is authoritative and must stop the search too.
-  func bootstrap(_ files: [URL]) {
+  func rotate(to next: URL) {
+    if let old = file { consume(old) }
+    consume(next)
+  }
+
+  @discardableResult
+  func bootstrap(_ files: [URL]) -> Bool {
     for url in files.reversed() {
       let reader = file == nil ? self : Routes()
       if reader.consume(url) {
         selected = reader.selected
-        return
+        return true
       }
     }
+    return false
   }
 
   @discardableResult

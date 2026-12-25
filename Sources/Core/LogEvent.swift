@@ -6,6 +6,19 @@ extension Data {
     "task_complete", "turn_aborted",
   ].map { Data("\"\($0)\"".utf8) }
 
+  private static let contextMarker = Data(#""turn_context""#.utf8)
+  private static let payloadFirst = Data(#"{"payload":"#.utf8)
+  private static let contextKeys = ["instructions", "base_instructions", "developer_instructions",
+    "user_instructions", "model", "turn_id"].map { Data("\"\($0)\"".utf8) }
+  var hasContextHeader: Bool {
+    let head = prefix(512)
+    if head.range(of: Self.contextMarker) != nil { return head.mayAffectUsage }
+    // Payload-first writers may put the type after a large instruction block.
+    // Only widen the buffer for plausible metadata. Decode the full event as usual.
+    guard head.starts(with: Self.payloadFirst) else { return false }
+    return Self.contextKeys.contains { head.range(of: $0) != nil }
+  }
+
   // Skip large messages and tool results by inspecting only the compact Codex header.
   // Never extract counters here. Reordered or unfamiliar headers use the compatibility path.
   var mayAffectUsage: Bool {

@@ -115,6 +115,7 @@ extension Data {
 package final class UsageReader {
   private var path: URL?, inode: UInt64 = 0, size: UInt64 = 0, modified: Date?, boundary: UInt64 = 0
   private var value: Usage?
+  private var lastProvider, lastModel: String?
   private var baseline: Counts?
   private var running = false
   package func active(at now: Date) -> Bool {
@@ -168,8 +169,12 @@ package final class UsageReader {
       let file = try FileHandle(forReadingFrom: url)
       defer { try? file.close() }
       let floor = append ? boundary : 0
-      var source: Source?
-      var sessionSettings: SessionSettings?
+      var provider: String?
+      var rawModel: String?
+      var effort, cwd: String?
+      var partialSettings = false
+      var modelOnly = false
+      var providerBoundary = false
       var start = false
       var activity: Bool?
       var latestTurnID: String?
@@ -186,6 +191,7 @@ package final class UsageReader {
       var clearedQuota = false
       var end = n
       var carry = Data()
+      var carryBytes = 0
       var found: Usage?
       var next: UInt64?
       // A cold read seeks back to the last turn boundary. Bound that extra
@@ -212,27 +218,51 @@ package final class UsageReader {
           next = end + UInt64(count - lines[lines.count - 1].count)
         }
         // Join only the split record. Do not copy or scan the rest of the block again.
-        if !carry.isEmpty { lines[lines.count - 1].append(carry) }
-        if end > floor { carry = Data(lines[0].prefix(262144)) }
+        let last = lines.count - 1
+        let length = lines[last].count + carryBytes
+        if !carry.isEmpty { lines[last].append(carry) }
+        // Re-read only a confirmed long context, never buffer a whole tool result.
+        if (last > 0 || end == floor), length > lines[last].count,
+          length <= History.headerLimit, lines[last].hasContextHeader
+        {
+          let offset = end + UInt64(count + carryBytes - length)
+          try file.seek(toOffset: offset)
+          guard let full = try file.read(upToCount: length), full.count == length else { return nil }
+          bytesRead += length
+          lines[last] = full
+        }
+        if end > floor {
+          carryBytes = last == 0 ? length : lines[0].count
+          carry = Data(lines[0].prefix(262144))
+        }
         for line in lines.dropFirst(end > floor ? 1 : 0).reversed() {
           guard let event = LogEvent.read(line) else { continue }
           let p = event.payload
-          if sessionSettings == nil, event.type == "turn_context", let model = p.model {
-            sessionSettings = SessionSettings(model: model, effort: p.effort, cwd: p.cwd)
+          // Settings patches can omit the model. Resolve fields newest first,
+          // stopping at a provider change even if an older model is available.
+          if event.type == "turn_context", rawModel == nil, !providerBoundary, let model = p.model {
+            rawModel = model
+            effort = effort ?? p.effort
+            cwd = cwd ?? p.cwd
           }
-          if source == nil, event.type == "session_meta" {
-            source = Source(provider: p.model_provider, model: nil)
+          if event.type == "session_meta" { provider = provider ?? p.model_provider }
+          if p.type == "thread_settings_applied", let d = p.thread_settings {
+            if let current = provider, let older = d.model_provider_id, current != older {
+              providerBoundary = true
+            }
+            provider = provider ?? d.model_provider_id
+            if rawModel == nil && !providerBoundary {
+              partialSettings = true
+              rawModel = d.model
+              effort = effort ?? d.reasoning_effort
+              cwd = cwd ?? d.cwd
+            }
+          }
+          if modelOnly {
+            if rawModel != nil || providerBoundary || event.type == "session_meta" { break scan }
+            continue
           }
           switch p.type {
-          case "thread_settings_applied":
-            if source == nil, let d = p.thread_settings {
-              sessionSettings =
-                sessionSettings
-                ?? SessionSettings(
-                  model: d.model, effort: d.reasoning_effort, cwd: d.cwd)
-              source = Source(provider: d.model_provider_id, model: d.model)
-            }
-            continue
           case "task_complete", "turn_aborted":
             if activity == nil {
               activity = false
@@ -265,7 +295,12 @@ package final class UsageReader {
           if start {
             if before == nil { before = u.total }
             // Look past a context-only boundary for the previous real call.
-            if found?.last != nil || found?.total != u.total { break scan }
+            if found?.last != nil || found?.total != u.total {
+              // Cold reads only. Never count events before the turn baseline.
+              guard !append, partialSettings, rawModel == nil, !providerBoundary,
+                provider == nil || provider == "openai" else { break scan }
+              modelOnly = true
+            }
             continue
           }
           if let newer = earliest?.total {
@@ -280,7 +315,7 @@ package final class UsageReader {
         if append, let value { scope = value.scope }
         else {
           scope = try History.scope(of: url, file: file, provider: { name in
-            if source == nil { source = Source(provider: name, model: nil) }
+            provider = provider ?? name
           }, cancelled: cancelled)
         }
         found?.scope = scope
@@ -334,8 +369,27 @@ package final class UsageReader {
       if turn != nil, let prior, let priorCalls {
         calls = priorCalls + transitions + ((earliest?.total.sum ?? prior.sum) > prior.sum ? 1 : 0)
       }
-      result?.settings = sessionSettings ?? (append ? value?.settings : nil)
-      result?.source = source ?? (append ? value?.source : nil)
+      let resolved = provider ?? (append ? lastProvider : nil)
+      let inherit = append && !providerBoundary && resolved == lastProvider
+      if rawModel != nil || partialSettings || (inherit && value == nil && lastModel != nil) {
+        let model = rawModel ?? (inherit ? lastModel : nil)
+        result?.settings = SessionSettings(model: model, effort: effort,
+          cwd: cwd ?? (inherit ? value?.settings?.directory?.path : nil))
+        let hint = Source(provider: resolved, model: model)
+        if partialSettings && model == nil && resolved == "openai" {
+          result?.source = .unknown
+        } else {
+          result?.source = resolved == nil && hint == .unknown ? nil : hint
+        }
+        lastModel = model
+      } else if inherit {
+        result?.settings = value?.settings
+        result?.source = value?.source
+      } else {
+        lastModel = nil
+        result?.source = resolved.map { Source(provider: $0, model: nil) }
+      }
+      lastProvider = resolved
       result?.turnCalls = calls
       result?.turn = turn
       result?.quota = report

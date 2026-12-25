@@ -5,6 +5,10 @@ import Core
 final class DetailCard: NSView {
   var palette = Palette.night
   private var extra = [(String, String?)]()
+  var multiple = false
+  var chatTitle: String?
+  var chatHeight: CGFloat { chatTitle == nil ? 0 : 25 }
+  var borderLegend = false
   var modelInfo: (model: String?, effort: String?) = (nil, nil)
   var modelHeight: CGFloat { modelInfo.model == nil && modelInfo.effort == nil ? 0 : 27 }
   var extraHeight: CGFloat { extra.isEmpty ? 0 : CGFloat(extra.count) * 22 + 12 }
@@ -200,6 +204,17 @@ final class DetailCard: NSView {
     }
     NSGraphicsContext.saveGraphicsState()
     defer { NSGraphicsContext.restoreGraphicsState() }
+    if let chatTitle {
+      let caption = multiple ? tr("多窗口 · 统计中", "Multiple windows · Tracking") : tr("已锁定", "Pinned")
+      let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+      let x = 30 + ceil((caption as NSString).size(withAttributes: [.font: font]).width)
+      label(caption, 20, 48, 12, palette.muted)
+      let style = NSMutableParagraphStyle()
+      style.lineBreakMode = .byTruncatingTail
+      (chatTitle as NSString).draw(in: CGRect(x: x, y: 48, width: edge - x, height: 18),
+        withAttributes: [.font: font, .foregroundColor: palette.ink, .paragraphStyle: style])
+      NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: chatHeight)
+    }
     if modelHeight > 0 {
       let effort = tr("推理强度 ", "Effort ") + (modelInfo.effort ?? "—")
       let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
@@ -302,7 +317,10 @@ final class DetailCard: NSView {
       let y = CGFloat(301 + index * 46)
       let left = w.reset > now ? w.left : nil
       let quotaColor = left.map(palette.quotaTint) ?? palette.muted
-      label(w.period + "   " + w.percent(at: now), 20, y, 12, quotaColor)
+      let side = windows.count == 2 && borderLegend
+        ? (index == 0 ? tr("上沿 · ", "Top · ") : tr("下沿 · ", "Bottom · ")) : ""
+      let amount = left == 0 ? tr("已用尽", "Exhausted") : w.percent(at: now)
+      label(side + w.period + "   " + amount, 20, y, 12, quotaColor)
       label(
         w.countdown(at: now) + (left == nil ? "" : tr("后重置", " to reset")), edge, y, 12, palette.muted, true
       )

@@ -50,7 +50,7 @@ extension Monitor {
       ? "free" : (CommandLine.arguments.contains("--pro-500") ? "promax" : "prolite")
     let dual = CommandLine.arguments.contains("--dual-quota")
     let week: [String: Any] = [
-      "window_minutes": 10080, "used_percent": CommandLine.arguments.contains("--low-quota") ? 90 : 45,
+      "window_minutes": 10080, "used_percent": CommandLine.arguments.contains("--exhausted") ? 100 : (CommandLine.arguments.contains("--low-quota") ? 90 : 45),
       "resets_at": now.timeIntervalSince1970 + 194400,
     ]
     var limits: [String: Any] = ["plan_type": dual ? "plus" : previewPlan, "primary": week]

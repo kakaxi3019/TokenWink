@@ -260,6 +260,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
         status = .missingHome
       } else if selected == nil {
         status = .openChat
+      } else if record == nil && store.catalog.waitingForIndex {
+        status = .loading
       } else if record == nil {
         status = fixed == nil ? .unavailable : .lostPin
       } else if reader?.deferredURL != nil {
