@@ -10,6 +10,10 @@ on:
         type: choice
         options: [macos-26-intel, macos-26, macos-15]
         default: macos-26-intel
+      verify_packages:
+        description: Build and verify packages without publishing
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -17,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || vars.MACOS_RUNNER || 'macos-26-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,5 +37,5 @@ jobs:
         run: scripts/check-ui.sh
       - name: Check offline exports and paged PDF preview
         run: scripts/check-exports.sh
-      - if: github.event_name == 'workflow_dispatch'
+      - if: github.event_name == 'workflow_dispatch' && inputs.verify_packages
         run: scripts/package.sh
