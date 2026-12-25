@@ -204,7 +204,8 @@ package final class UsageReader {
         let count = Int(min(end - floor, UInt64(chunk)))
         end -= UInt64(count)
         try file.seek(toOffset: end)
-        guard let block = try file.read(upToCount: count), block.count == count else { return nil }
+        guard let block = try autoreleasepool(invoking: { try file.read(upToCount: count) }),
+          block.count == count else { return nil }
         bytesRead += count
         var lines = block.logLines()
         if next == nil, lines.count > 1 {

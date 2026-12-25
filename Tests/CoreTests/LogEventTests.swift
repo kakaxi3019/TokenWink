@@ -57,3 +57,36 @@ extension CoreTests {
     XCTAssertNil(latest.selected)
   }
 }
+
+extension CoreTests {
+  func testRouteBootstrapPreservesLiveCursorAndHonorsNonChat() throws {
+    let marker = "received browser sidebar owner sync ownerRoutePath="
+    let older = dir.appendingPathComponent("old.log")
+    try Data((marker + "/local/" + id + "\n").utf8).write(to: older)
+    try Data(("irrelevant\n" + marker + "/settings").utf8).write(to: log)
+    let r = Routes()
+    r.bootstrap([older, log])
+    XCTAssertEqual(r.selected, id)
+    XCTAssertEqual(r.file, log)
+    try append(Data([10]))
+    r.consume(log)
+    XCTAssertNil(r.selected)
+    let cold = Routes()
+    cold.bootstrap([older, log])
+    XCTAssertNil(cold.selected)
+    XCTAssertEqual(cold.file, log)
+  }
+
+  func testRouteMarkerSpanningReadBlocksAndAppends() throws {
+    let marker = "received browser sidebar owner sync ownerRoutePath="
+    let filler = String(repeating: "x\n", count: 32762)
+    try Data((filler + marker + "/local/" + id + "\n" + filler + "received browser").utf8)
+      .write(to: log)
+    let r = Routes()
+    r.consume(log)
+    XCTAssertEqual(r.selected, id)
+    try append(Data(" sidebar owner sync ownerRoutePath=/settings\n".utf8))
+    r.consume(log)
+    XCTAssertNil(r.selected)
+  }
+}
