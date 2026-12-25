@@ -6,21 +6,21 @@ import UniformTypeIdentifiers
 let english = CommandLine.arguments.last == "en"
 let lang = english ? "en" : "zh"
 func tr(_ zh: String, _ en: String) -> String { english ? en : zh }
-let width = 1344
-let height = 778
+let movie = CommandLine.arguments.contains("--movie")
+let width = movie ? 1920 : 1344
+let height = movie ? 1112 : 778
 let output = URL(fileURLWithPath: tr("docs/demo.gif", "docs/demo.en.gif"))
 let chrome = NSImage(contentsOfFile: "scripts/demo-assets/chrome.png")!
 chrome.size = NSSize(width: 1480, height: 460)
-let bars = ["other", "total", "turn", "standard", "session"].map {
+let bars = ["other", "total", "turn", "standard", "light"].map {
   NSImage(contentsOfFile: ".build/demo/\(lang)-\($0)/preview.png")!
 }
-let detail = NSImage(contentsOfFile: ".build/demo/\(lang)-turn/details.png")!
-let snapshot = try URL(fileURLWithPath: ".build/demo/\(lang)-turn/details.png").resourceValues(
-  forKeys: [
-    .contentModificationDateKey
-  ]).contentModificationDate!
-let usage = NSImage(
-  contentsOfFile: tr("scripts/demo-assets/usage.png", "scripts/demo-assets/usage.en.png"))!
+let darkDetail = NSImage(contentsOfFile: ".build/demo/\(lang)-turn/details.png")!
+let lightDetail = NSImage(contentsOfFile: ".build/demo/\(lang)-light/details.png")!
+let dialogs = ["select", "pdf", "done"].map {
+  NSImage(contentsOfFile: "scripts/demo-assets/\(lang)-\($0).png")!
+}
+let icon = NSImage(contentsOfFile: "docs/icon.png")!
 let ink = NSColor(srgbRed: 0.10, green: 0.11, blue: 0.12, alpha: 1)
 func gray(_ v: CGFloat) -> NSColor { NSColor(srgbRed: v, green: v, blue: v, alpha: 1) }
 // The reference window uses 2688 × 1556 pixels, measured from the top left.
@@ -228,7 +228,9 @@ func chat(_ second: Bool, _ window: Window) {
     label("Med", 2137, 1408, 23, false, gray(0.55))
   }
 }
-enum Overlay { case none, card, menu, usage, layouts, standard }
+enum Overlay {
+  case none, card, menu, layouts, standard, appearance, light, export, select, pdf, done, end
+}
 func layouts(_ highlight: Bool) {
   let groups = [
     [tr("精简", "Compact"), tr("标准", "Standard"), tr("专业", "Pro")],
@@ -264,50 +266,52 @@ func layouts(_ highlight: Bool) {
     }
   }
 }
-func menu(_ overlay: Overlay) {
-  let showLayouts = overlay == .layouts || overlay == .standard
-  let left: CGFloat = 792
-  let top: CGFloat = 977
-  shadow(28, 0.28) { box(left, top, 548, 500, 24, gray(0.968)) }
+func menu(_ overlay: Overlay, bar: Int) {
+  let layout = overlay == .layouts || overlay == .standard
+  let appearance = overlay == .appearance || overlay == .light
+  let left: CGFloat = 754
+  let top: CGFloat = 925
+  shadow(28, 0.28) { box(left, top, 586, 552, 24, gray(0.968)) }
   let labels = [
-    tr("用量明细", "Usage details"), tr("统计范围 · 本轮", "Scope · Turn"),
-    tr("布局与字段 · 精简", "Layout & fields · Compact"),
-    tr("会话 · 自动跟随 · 1 个对话进行中", "Chat · Following · 1 active chat"), tr("Codex 工具箱", "Codex tools"),
+    tr("统计范围 · 本轮", "Scope · Turn"),
+    bar < 3
+      ? tr("布局与字段 · 精简", "Layout & fields · Compact")
+      : tr("布局与字段 · 标准", "Layout & fields · Standard"),
+    bar < 4 ? tr("外观 · 深色", "Appearance · Dark") : tr("外观 · 浅色", "Appearance · Light"),
+    tr("会话 · 自动跟随 · 1 个对话进行中", "Chat · Following · 1 chat running"),
+    tr("导出回复…", "Export replies…"), tr("Codex 工具箱", "Codex tools"),
     tr("隐藏浮条", "Hide bar"), tr("重置位置", "Reset position"),
     "TokenWink · 0.5.0", tr("退出 TokenWink", "Quit TokenWink"),
   ]
   for (i, text) in labels.enumerated() {
-    let y = top + CGFloat(34 + i * 48 + (i >= 4 ? 24 : 0) + (i >= 7 ? 24 : 0))
-    if i == 4 || i == 7 { box(left + 25, y - 37, 498, 2, 0, gray(0.86)) }
-    let active = (i == 0 && overlay == .usage) || (i == 2 && showLayouts)
+    let y = top + CGFloat(34 + i * 48 + (i >= 4 ? 24 : 0) + (i >= 8 ? 24 : 0))
+    if i == 4 || i == 8 { box(left + 25, y - 37, 536, 2, 0, gray(0.86)) }
+    let active = (i == 1 && layout) || (i == 2 && appearance) || (i == 4 && overlay == .export)
     let tint: NSColor = active ? .white : ink
-    if active { box(left + 6, y - 24, 536, 48, 12, .systemBlue) }
+    if active { box(left + 6, y - 24, 574, 48, 12, .systemBlue) }
     label(text, left + 26, y, 26, true, tint)
-    if i <= 4 || i == 7 { label("›", left + 508, y - 1, 38, true, tint) }
+    if i < 4 || i == 5 || i == 8 { label("›", left + 548, y - 1, 38, true, tint) }
   }
-  if showLayouts { layouts(overlay == .standard) }
-  if overlay == .usage {
-    let h = CGFloat(usage.representations[0].pixelsHigh)
-    shadow(30, 0.25) { box(1344, 1477 - h, 820, h, 26, gray(0.98)) }
-    usage.draw(in: rect(1344, 1477 - h, 820, h))
-    // The native menu fixture and the freshly rendered hover card share a snapshot time.
-    let stamp = DateFormatter()
-    stamp.locale = Locale(identifier: tr("zh_CN", "en_US"))
-    stamp.dateFormat = tr("yyyy年M月d日 HH:mm", "MMM d, yyyy HH:mm")
-    let value = stamp.string(from: snapshot) as NSString
-    let attrs: [NSAttributedString.Key: Any] = [
-      .font: NSFont.monospacedDigitSystemFont(ofSize: 26, weight: .medium), .foregroundColor: ink,
-    ]
-    let size = value.size(withAttributes: attrs)
-    box(1660, 1477 - h + 518, 488, 44, 0, gray(0.98))
-    value.draw(
-      at: CGPoint(x: 2129 - size.width, y: 1556 - (1477 - h + 540) - size.height / 2),
-      withAttributes: attrs)
+  if layout { layouts(overlay == .standard) }
+  if appearance {
+    shadow(28, 0.24) { box(1344, 1021, 410, 236, 24, gray(0.968)) }
+    for (i, title) in [
+      tr("跟随系统", "System"), tr("浅色", "Light"), tr("深色", "Dark"),
+      tr("额度进度边框", "Quota progress border"),
+    ].enumerated() {
+      let y = CGFloat(1055 + 48 * i + (i == 3 ? 24 : 0))
+      let active = i == 1 && overlay == .light
+      if active { box(1350, y - 24, 398, 48, 12, .systemBlue) }
+      if i == 3 { box(1366, y - 37, 366, 2, 0, gray(0.86)) }
+      if i >= 2 { label("✓", 1362, y, 25, true) }
+      label(title, 1400, y, 26, true, active ? .white : ink)
+    }
   }
 }
 struct Frame {
   var window = Window()
-  var x: CGFloat = 316, y: CGFloat = 440, zoom: CGFloat = 1, hold: Double = 1.35
+  var caption = tr("TokenWink  ·  切换对话，浮条自动跟随", "TokenWink  ·  Follow the active chat")
+  var x: CGFloat = 316, y: CGFloat = 440, zoom: CGFloat = 1, hold: Double = 1.1
   var bar = 0, mode: Overlay = .none, click = false
 }
 var f = Frame()
@@ -320,83 +324,122 @@ func pause(_ seconds: Double, _ click: Bool = false) {
 }
 func move(_ x: CGFloat, _ y: CGFloat, _ n: Int, _ zoom: CGFloat? = nil) {
   let start = f
+  let n = movie ? n * 2 : n
   for i in 1...n {
     let t = (1 - cos(CGFloat.pi * CGFloat(i) / CGFloat(n))) / 2
     f.x = start.x + (x - start.x) * t
     f.y = start.y + (y - start.y) * t
     f.zoom = start.zoom + ((zoom ?? start.zoom) - start.zoom) * t
-    pause(0.075)
+    pause(movie ? 0.04 : 0.075)
   }
 }
-move(257, 574, 4)
+move(237, 572, 5)
 f.bar = 1
-pause(0.13, true)
-pause(1.55)
-move(805, 1212, 5)
-move(980, 1518, 6, 1.42)
-pause(0.15)
+pause(0.12, true)
+pause(1.0)
+f.caption = tr("单击切换累计和本轮用量", "Click to switch between total and turn")
+move(1235, 1516, 11, 1.46)
 f.bar = 2
 pause(0.12, true)
-move(1100, 1467, 3)
-pause(1.35)
-move(1298, 1515, 4)
-pause(0.26)
+pause(1.2)
+f.caption = tr("悬停查看 API 估价和订阅额度", "Hover for cost estimates and quota")
 f.mode = .card
-pause(3.3)
-f.mode = .none
-move(1120, 1468, 2)
-move(1098, 1515, 3)
+pause(2.4)
 f.mode = .menu
-pause(0.15, true)
-pause(1.4)
-move(1080, 1012, 6)
-f.mode = .usage
-pause(2.95)
-f.mode = .menu
-move(1200, 1107, 3)
+f.caption = tr("右键切换布局，自选显示字段", "Right-click to customize the layout")
+pause(0.22, true)
+move(1155, 1006, 6, 1.30)
 f.mode = .layouts
-pause(1.45)
-move(1430, 1107, 3)
-move(1475, 579, 6)
+move(1450, 1006, 4)
+move(1470, 576, 6)
 f.mode = .standard
-pause(0.7)
-pause(0.14, true)
+pause(0.72)
+pause(0.12, true)
 f.mode = .none
 f.bar = 3
-move(1310, 1390, 5)
-pause(2.0)
-move(710, 1518, 5)
-f.bar = 4
+move(1344, 1395, 6, 1.27)
+pause(1.28)
+f.caption = tr("外观可选深色、浅色或跟随系统", "Choose Dark, Light or System")
+move(1120, 1518, 3)
+f.mode = .menu
+pause(0.16, true)
+move(1240, 1056, 5)
+f.mode = .appearance
+pause(0.48)
+move(1480, 1104, 5)
+f.mode = .light
+pause(0.65)
 pause(0.12, true)
-move(788, 1395, 2)
-pause(0.85)
-move(640, 1150, 4, 1)
-// Show a smaller window, click the green control, then restore the same window.
+f.mode = .none
+f.bar = 4
+move(1385, 1517, 5)
+pause(0.36)
+f.mode = .card
+pause(1.55)
+f.mode = .none
+f.caption = tr("窗口放大，浮条移到顶部", "Expand the window and the bar moves up")
+move(650, 1237, 6, 1)
 func resize(to end: Window, steps: Int) {
   let start = f.window
+  let steps = movie ? steps * 2 : steps
   for i in 1...steps {
     let t = (1 - cos(CGFloat.pi * CGFloat(i) / CGFloat(steps))) / 2
     f.window = Window(
       inset: start.inset + (end.inset - start.inset) * t,
       expanded: start.expanded + (end.expanded - start.expanded) * t)
-    pause(0.075)
+    pause(movie ? 0.04 : 0.075)
   }
 }
-resize(to: Window(inset: 1), steps: 3)
-move(250, 86, 6)
-pause(1.15)
-pause(0.14, true)
-resize(to: Window(expanded: 1), steps: 6)
-pause(2.15)
+resize(to: Window(inset: 1), steps: 4)
+move(250, 86, 7)
+pause(0.12, true)
+resize(to: Window(expanded: 1), steps: 7)
+pause(1.48)
 move(138, 44, 3)
-pause(0.14, true)
-resize(to: Window(inset: 1), steps: 6)
-pause(1.55)
-// Loop back to the initial compact demonstration.
-let dest = CGImageDestinationCreateWithURL(
-  output as CFURL, UTType.gif.identifier as CFString, frames.count, nil)!
-CGImageDestinationSetProperties(
-  dest, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+pause(0.12, true)
+resize(to: Window(), steps: 6)
+f.caption = tr("右键导出回复", "Right-click to export replies")
+move(1100, 1516, 10, 1.32)
+f.mode = .menu
+pause(0.18, true)
+move(968, 1174, 5)
+f.mode = .export
+pause(0.62)
+pause(0.12, true)
+f.mode = .select
+f.caption = tr("选中多条回复，可附上提问", "Select replies and optionally include prompts")
+f.x = 900
+f.y = 611
+f.zoom = 1.29
+pause(1.65)
+move(1550, 1176, 7)
+pause(0.12, true)
+f.mode = .pdf
+f.caption = tr("先预览，再保存", "Preview before saving")
+pause(1.85)
+move(1787, 1177, 4)
+pause(0.12, true)
+f.mode = .done
+pause(0.85)
+if movie {
+  f.mode = .end
+  pause(1.75)
+}
+let duration = frames.reduce(0) { $0 + $1.hold }
+print("Seconds", duration)
+precondition(duration < 30)
+let folder = URL(fileURLWithPath: ".build/demo/film-" + lang, isDirectory: true)
+try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+var manifest = "ffconcat version 1.0\n"
+let dest =
+  movie
+  ? nil
+  : CGImageDestinationCreateWithURL(
+    output as CFURL, UTType.gif.identifier as CFString, frames.count, nil)
+if let dest {
+  CGImageDestinationSetProperties(
+    dest, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+}
 for (index, frame) in frames.enumerated() {
   autoreleasepool {
     let shot = NSBitmapImageRep(
@@ -409,7 +452,7 @@ for (index, frame) in frames.enumerated() {
     let scale = CGFloat(width) / 2688 * frame.zoom
     ctx.translateBy(x: CGFloat(width) / 2, y: 0)
     ctx.scaleBy(x: scale, y: scale)
-    ctx.translateBy(x: -1344, y: 0)
+    ctx.translateBy(x: -1344, y: [.select, .pdf, .done].contains(frame.mode) ? -216 : 0)
     ctx.interpolationQuality = .high
     chat(frame.bar != 0, frame.window)
     let bar = bars[frame.bar]
@@ -418,10 +461,17 @@ for (index, frame) in frames.enumerated() {
       bar.draw(in: rect(frame.window.x + (frame.window.width - w) / 2, frame.window.barY, w, 60))
     }
     if frame.mode == .card {
+      let detail = frame.bar == 4 ? lightDetail : darkDetail
       let height = 764 * detail.size.height / detail.size.width
       shadow(27, 0.26) { detail.draw(in: rect(962, 1476 - height, 764, height)) }
     }
-    if frame.mode != .none && frame.mode != .card { menu(frame.mode) }
+    let dialog = [Overlay.select, .pdf, .done].firstIndex(of: frame.mode)
+    if let dialog {
+      box(0, 0, 2688, 1556, 0, gray(0.1).withAlphaComponent(0.23))
+      shadow(64, 0.32) { dialogs[dialog].draw(in: rect(796, 270, 1096, 968)) }
+    } else if frame.mode != .none && frame.mode != .card && frame.mode != .end {
+      menu(frame.mode, bar: frame.bar)
+    }
     let x = frame.x
     let y = 1556 - frame.y
     if frame.click {
@@ -443,13 +493,58 @@ for (index, frame) in frames.enumerated() {
     NSColor.black.setFill()
     pointer.fill()
     NSGraphicsContext.restoreGraphicsState()
-    if frame.hold > 1 {
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: shot)!
+    NSGraphicsContext.current!.cgContext.scaleBy(
+      x: CGFloat(width) / 2688, y: CGFloat(height) / 1556)
+    if frame.mode == .end {
+      box(0, 0, 2688, 1556, 0, NSColor(srgbRed: 0.055, green: 0.08, blue: 0.135, alpha: 1))
+      icon.draw(in: rect(1200, 402, 288, 288))
+      func center(_ text: String, _ y: CGFloat, _ size: CGFloat, _ strong: Bool, _ color: NSColor) {
+        let font = NSFont.systemFont(ofSize: size, weight: strong ? .semibold : .regular)
+        let len = (text as NSString).size(withAttributes: [.font: font]).width
+        label(text, 1344 - len / 2, y, size, strong, color)
+      }
+      center("TokenWink", 790, 106, true, .white)
+      center(
+        tr("给 Mac 上的 Codex 加一条用量浮条", "A usage bar for Codex on Mac"), 922, 48, false, gray(0.92))
+      center(
+        "github.com/kakaxi3019/TokenWink", 1060, 41, false,
+        NSColor(srgbRed: 0.44, green: 0.91, blue: 0.83, alpha: 1))
+    } else if movie {
+      let caption = frame.caption
+      let font = NSFont.systemFont(ofSize: 38, weight: .semibold)
+      let len = (caption as NSString).size(withAttributes: [.font: font]).width
+      let y: CGFloat = frame.window.expanded > 0.01 ? 1435 : 84
+      let x = 1344 - (len + 140) / 2
+      shadow(16, 0.16) {
+        box(
+          x, y - 49, len + 140, 98, 49,
+          NSColor(srgbRed: 0.065, green: 0.095, blue: 0.155, alpha: 0.97))
+      }
+      icon.draw(in: rect(x + 16, y - 34, 68, 68))
+      label(caption, x + 96, y, 38, true, .white)
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    if movie {
+      let name = "frame-\(index).png"
+      try! shot.representation(using: .png, properties: [:])!.write(
+        to: folder.appendingPathComponent(name))
+      manifest += "file '\(name)'\nduration \(frame.hold)\n"
+    } else if frame.hold > 1 {
       try! shot.representation(using: .png, properties: [:])!.write(
         to: URL(fileURLWithPath: ".build/demo/full-\(index).png"))
     }
-    CGImageDestinationAddImage(
-      dest, shot.cgImage!,
-      [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: frame.hold]] as CFDictionary)
+    if let dest {
+      CGImageDestinationAddImage(
+        dest, shot.cgImage!,
+        [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: frame.hold]] as CFDictionary)
+    }
   }
 }
-precondition(CGImageDestinationFinalize(dest))
+if let dest { precondition(CGImageDestinationFinalize(dest)) }
+if movie {
+  manifest += "file 'frame-\(frames.count-1).png'\n"
+  try manifest.write(
+    to: folder.appendingPathComponent("frames.txt"), atomically: true, encoding: .utf8)
+}

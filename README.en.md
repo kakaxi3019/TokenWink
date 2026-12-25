@@ -8,6 +8,9 @@ Choose **Appearance** to match macOS or select Light or Dark for the strip and h
 
 The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 16 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. The Calls field always counts model calls in the latest turn. Turn time shows elapsed wall time, including tools and waits. It follows the selected chat and stops showing live time after five minutes without log activity. Open Chat for a snapshot of active timers. On completion the card shows the duration and time to first token reported by Codex when available. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
 
+<p><img src="docs/english.png" width="650" alt="Dark theme with context used"><br>
+<img src="docs/light.en.png" width="650" alt="Light theme with the same sample usage"></p>
+
 ### Export replies
 
 Right-click → **Export replies…** to save the latest completed reply, select one or more previous replies, or use **Select all** for the entire chat. When searching, Select matches applies only to the search results. **Include my questions** starts off and remembers your choice across chats. The list shows newest first. Files use chronological order.
@@ -18,7 +21,9 @@ The dialog uses a snapshot of the followed or pinned chat. Forks include only re
 
 Choose Markdown for the source, PDF for print, PNG for a single long image, HTML for the browser or TXT for plain text. PNG is typeset locally without capturing the desktop. Markdown preserves original image references. Other formats show image descriptions. For long chats, HTML keeps formatting and renders faster. PDF shows page progress and PNG shows a percentage. Cancel rendering to keep your selection, or use Show in Finder after saving.
 
-![TokenWink with the English interface and sample data](docs/english.png)
+<p><img src="scripts/demo-assets/en-select.png" width="340" alt="Selecting two replies"><img src="scripts/demo-assets/en-pdf.png" width="340" alt="Preview of the exported PDF"></p>
+
+PDFs over 100 pages render visible pages on demand. The full file is generated before preview opens. To select text in a long PDF, open the saved file in Preview.
 
 The strip, hover card and chat list show exact token counts below 10,000. Larger counts use decimal K, M, B and T for thousands, millions, billions and trillions. K shows up to one decimal place and the other units show up to two. Each number rounds independently. Calls and API estimates keep their own formats.
 
@@ -50,7 +55,7 @@ One quota window uses the full border. With two, the upper half tracks the short
 
 The hover card warns at 10% quota left, with a stronger warning at 5% and reset information at zero. Optional quota and reset fields show both periods separately. Expired windows and third-party providers do not trigger quota warnings. Warnings take priority over greetings without system notifications.
 
-**Saved resets.** TokenWink checks for free resets online through Codex when it first identifies an eligible OpenAI chat after launch and whenever you open either menu. The menu shows the available count and earliest known expiry date in your local time zone. Select the result to open [Usage settings](https://chatgpt.com/settings/usage). Check the signed-in account before redeeming. You can also use Codex Settings → Usage & billing. TokenWink never uses a reset. [How resets work](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex).
+**Saved resets.** To opt out, right-click → TokenWink → uncheck **Check for free quota resets automatically**. By default, TokenWink checks for free resets online through Codex when it first identifies an eligible OpenAI chat after launch and whenever you open either menu. The menu shows the available count and earliest known expiry date in your local time zone. Select the result to open [Usage settings](https://chatgpt.com/settings/usage). Check the signed-in account before redeeming. You can also use Codex Settings → Usage & billing. TokenWink never uses a reset. [How resets work](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex).
 
 Opening a menu during a check shares the pending request. See [Privacy](PRIVACY.md) to disable automatic checks. A confirmed zero hides the row. Positive results are valid in memory for up to five minutes or until the first known expiry. Opening Usage from the result clears it. Missing dates are omitted and partial lists show the earliest known date. Failed or conflicting results show as unavailable until the next menu check.
 
@@ -106,7 +111,7 @@ Open a local thread and wait for a model call to finish. The bar appears near th
 | Total / Turn / Last | Conversation total, latest task or last model call. One prompt may cause several calls. |
 | Input / Uncached / Cached | Input includes cache misses and hits. Do not add hits again. |
 | Output / Hit rate | Output tokens and cached input divided by all input |
-| Context / Left | Latest recorded context and percentage left in the full reported window |
+| Context used | Latest recorded context as a share of the full reported window. The ring fills as usage grows. |
 
 Turn totals use the change in cumulative input and output since task_started. Missing markers or tasks exceeding the 16 MiB cold lookup budget can leave this blank. The quota fields (Quota and Reset) use the latest local snapshot across recent OpenAI threads with the same account, user and plan. Without both identity fields in the local index, only the current chat is used. The enabled quota fields and hover card show both active windows when available. After 15 minutes, the card labels remaining amounts as historical. Each amount disappears at its scheduled reset. Snapshots describe recorded usage and may lag behind your account page.
 
@@ -116,7 +121,7 @@ Context-only compaction records update the context gauge without replacing the l
 
 The app reads window geometry and local files. It takes no screenshots, sends no telemetry and does not modify Codex. Local files can contain prompts and tool responses. Titles appear in the menu. Preferences store position, display options and a pinned thread ID.
 
-The strip shows the number of running chats. Token totals still apply only to the selected or pinned chat. Right-click → Chat for per-turn calls and tokens. Refreshes check the first six recent chats and cache other chats for about two seconds. A started turn counts if its log changed within five minutes and no completion or interruption was recorded. Each scan reads up to 16 MiB per file. Long tasks may lack an indicator. Saved logs can remain readable after sign-out. Plan snapshots do not confirm current sign-in.
+The strip shows the number of running chats. Token totals still apply only to the selected or pinned chat. Right-click → Chat for per-turn calls and tokens. TokenWink checks up to 12 recent chats in addition to the tracked chat and caches background results for about two seconds. Running chats take priority over idle rows. A started turn counts if its log changed within five minutes and no completion or interruption was recorded. Each scan reads up to 16 MiB per file. Long tasks may lack an indicator. Saved logs can remain readable after sign-out. Plan snapshots do not confirm current sign-in.
 
 Navigation detection relies on undocumented events in `~/Library/Logs/com.openai.codex/`. It can miss focus changes across windows. Reopen a conversation or pin it from the menu if the bar does not follow. Live usage comes from uncompressed session JSONL, a read-only state database and the title index in `~/.codex` or the app process's CODEX_HOME. Remote-only sessions and changed log formats may have no data. This project is unaffiliated with OpenAI.
 

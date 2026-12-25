@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Choose Light, Dark or System for the bar and hover card. The context ring shows usage and the optional border shows quota remaining.
+- Export completed replies as PDF, Markdown, PNG, HTML or TXT. Select replies, optionally include questions and preview the file before saving.
+- Keep active chats in view and handle long history headers and interrupted turns during export.
+- Turn off automatic free-reset checks from the TokenWink submenu.
+
 ## 0.5.0
 
 - TokenBar is now **TokenWink**. The bundle ID and launchd label stay unchanged to preserve preferences and avoid duplicate startup services.

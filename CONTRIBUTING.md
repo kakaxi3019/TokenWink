@@ -1,13 +1,16 @@
 # Contributing
 
-Use Swift 5.9+ on macOS. Keep token accounting local. Update checks must stay manual and use only the public GitHub releases API. The only account lookup is the saved-reset check (once per launch on the first eligible menu open unless disabled, then only by explicit request) through the bundled Codex CLI. Keep it read-only and match both the account and user. Never start a model turn, redeem a reset or change account settings on the user’s behalf. Keep the request list covered by the stdio test. Do not include raw logs, databases, conversation titles, private paths or credentials in issues, fixtures or screenshots.
+Use Swift 5.9+ on macOS. Keep token accounting local. Update checks must stay manual and use only the public GitHub releases API. The only account lookup is the saved-reset check (on the first eligible chat and on menu opens, unless disabled) through the bundled Codex CLI. Keep it read-only and match both the account and user. Never start a model turn, redeem a reset or change account settings on the user’s behalf. Keep the request list covered by the stdio test. Do not include raw logs, databases, conversation titles, private paths or credentials in issues, fixtures or screenshots.
 
 ## Checks
 
 ```bash
 scripts/check.sh
+scripts/check-exports.sh
 scripts/package.sh
 ```
+
+Run the export checks in a logged-in macOS desktop session. The default fixture is synthetic. For a local benchmark, pass an absolute path to a Codex rollout as the only argument. This also samples recent activity from the local catalog. The script tests all five formats on up to two replies, then benchmarks PDF generation and viewport changes on up to 277 replies. Timing excludes compilation. Memory is the test process footprint, excluding WebKit helpers. Viewport timing measures layout updates, not screen frame rates. Compare like-for-like inputs on the same hardware. Do not share private input or exported files.
 
 Run `swift format format -i -r Sources Tests` if your toolchain includes swift-format. To regenerate mock screenshots in a logged-in desktop session:
 
@@ -15,6 +18,8 @@ Run `swift format format -i -r Sources Tests` if your toolchain includes swift-f
 scripts/demo.sh zh
 scripts/demo.sh en
 ```
+
+Add `--movie` after the language for a silent 1080p MP4 under 30 seconds in `.build/demo/`. This requires FFmpeg with libx264. Set `FFMPEG` to its path if needed. The script uses the built app’s sample bar and hover card, a simulated chat and menus, and captured export windows with fictional data in `scripts/demo-assets/`.
 
 ## Design
 

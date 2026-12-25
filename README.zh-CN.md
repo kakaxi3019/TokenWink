@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/icon.png" width="40" align="absmiddle" alt=""> TokenWink</h1>
 <p align="center">
   <strong>跟随当前对话的 Token 用量悬浮条</strong><br>
-  适用于 macOS 13+ 的 Codex 桌面版 · 安装包小于 1 MiB · 无需 API Key
+  适用于 macOS 13+ 的 Codex 桌面版 · v0.5.0 DMG ≈ 1 MB · 无需 API Key
 </p>
 <p align="center">
   <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg"><strong>下载 Mac 版 ↓</strong></a> · <a href="GUIDE.zh-CN.md#homebrew">Homebrew</a> · <a href="GUIDE.zh-CN.md">使用指南</a> · <a href="README.md">English</a>
@@ -16,17 +16,19 @@
 
 应用未经 Apple 公证。[macOS 拦截说明](https://support.apple.com/zh-cn/102445) · [从 TokenBar 保留设置升级](GUIDE.zh-CN.md#从-tokenbar-升级)
 
-<p align="center"><a href="docs/demo.gif"><img src="docs/demo.gif" width="720" alt="TokenWink 跟随会话、切换统计、展开用量明细，并在窗口最大化时移到顶部"></a></p>
+<p align="center"><a href="docs/demo.gif"><img src="docs/demo.gif" width="720" alt="TokenWink 自动跟随对话，切换统计、布局和深浅主题，预览并导出 PDF"></a><br>
+<sub><a href="docs/TokenWink-zh.mp4">高清演示 · 30 s</a> · 开发版演示 · 示例数据 · v0.5.0 安装包暂不含主题切换和回复导出</sub></p>
 
 ## 使用浮条
 
-默认显示输入、输出和缓存命中。切换对话时浮条自动跟随，窗口下方空间不足时移到顶部。
+默认显示输入、输出和缓存命中。切换对话时自动跟随，窗口下方空间不足时移到顶部。
 
-- **单击**切换本轮用量和会话累计。
-- **悬停**查看调用次数、上下文余量、可用额度和 API 费用估算。估算仅供参考，实际扣费以账单为准。
-- **右键**固定对话、调整布局或开启「随 Codex 启动」。
+- **单击**切换本轮和会话累计。
+- **悬停**查看调用次数、上下文已用比例、剩余额度和 API 估价。
+- **右键**锁定会话、自选字段，或在「外观」中选择浅色、深色或跟随系统。
+- **[导出回复](GUIDE.zh-CN.md#导出回复)** 可选最新一条、多条或全部，支持预览 PDF、Markdown、长图、HTML 和 TXT。
 
-**隐私与联网**　用量从本机 Codex 日志统计，不上传对话，无遥测，不调用模型。启动后首次识别到符合条件的 OpenAI 会话时，以及每次打开菜单时，通过 Codex 联网查询免费重置次数，不会消耗次数。[关闭自动查询](PRIVACY.md#中文)
+**隐私与联网**　用量在本机统计，不上传对话，无遥测，不调用模型。仅在识别到符合条件的会话时，默认通过 Codex 联网查询免费重置次数，不执行重置。[关闭自动查询](PRIVACY.md#中文)
 
 [更新记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md) · [MIT 许可证](LICENSE)
 
