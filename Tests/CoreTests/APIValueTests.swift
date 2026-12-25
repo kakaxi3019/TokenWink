@@ -164,6 +164,17 @@ extension CoreTests {
       """.utf8)
   }
 
+  func testLargeForkHeaderKeepsChildBaseline() throws {
+    let url = segment()
+    var data = forkHeader()
+    data.insert(contentsOf: Data(repeating:32,count:300000), at:1)
+    try (data + pricedTurn("gpt-6.3-astra", index:10)).write(to:url)
+    let usage = try XCTUnwrap(UsageReader().read(url))
+    XCTAssertTrue(usage.isBranch)
+    XCTAssertEqual(usage.sessionTotal,usage.last)
+    XCTAssertEqual(ValueReader(root:dir).read(url,usage:usage)?.session,0.46)
+  }
+
   func testForkUsesOnlyChildCallsAcrossAppendsAndColdReads() throws {
     let url = segment()
     let first = forkHeader() + pricedTurn("gpt-6.3-astra", index: 10)

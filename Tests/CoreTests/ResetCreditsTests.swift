@@ -119,6 +119,19 @@ extension ResetCreditsTests {
         """
       try script.write(to: cli, atomically: true, encoding: .utf8)
       try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+      if expected {
+        try? FileManager.default.removeItem(at:calls)
+        XCTAssertNil(ResetReader.read(executable:cli,owner:owner,cancelled:{ true }))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:calls.path))
+        var checks = 0
+        XCTAssertNil(ResetReader.read(executable:cli,owner:owner,cancelled:{
+          checks += 1
+          return checks == 4
+        }))
+        let sent = try String(contentsOf:calls,encoding:.utf8)
+        XCTAssertTrue(sent.contains("account/read"))
+        XCTAssertFalse(sent.contains("account/rateLimits/read"))
+      }
       let value = ResetReader.read(executable: cli, owner: owner)
       XCTAssertEqual(value?.count, expected ? 1 : nil)
       let lines = try String(contentsOf: calls, encoding: .utf8).split(separator: "\n")

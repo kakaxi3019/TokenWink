@@ -27,14 +27,32 @@ struct History {
     }
   }
 
+  // The first JSON record can contain a long instruction block. Never treat a
+  // truncated header as proof that this segment has no parent.
+  private static let headerLimit = 16 * 1024 * 1024
+  private static func readHeader(_ file: FileHandle, cancelled: () -> Bool = { false }) throws
+    -> Data
+  {
+    var data = Data()
+    while data.count < headerLimit {
+      if cancelled() { throw CancellationError() }
+      try Task.checkCancellation()
+      guard let block = try file.read(upToCount: min(32768, headerLimit - data.count)),
+        !block.isEmpty
+      else { return data }
+      data.append(block)
+      if block.contains(10) { return data }
+    }
+    throw Failure.incomplete
+  }
+
   // Read only the beginning of a new fork. Never price or enumerate its parent's calls.
   static func scope(of url: URL, file: FileHandle, cancelled: () -> Bool) throws -> Scope {
     guard url.lastPathComponent.hasPrefix("rollout-") else { return .session }
     try file.seek(toOffset: 0)
-    var header = Data()
-    while header.count < 262144, let block = try file.read(upToCount: 32768), !block.isEmpty {
-      header.append(block)
-      if header.contains(10) { break }
+    let header: Data
+    do { header = try readHeader(file, cancelled: cancelled) } catch Failure.incomplete {
+      return .unresolved
     }
     guard let end = header.firstIndex(of: 10),
       let meta = metadata(header[..<end]),
@@ -105,8 +123,8 @@ struct History {
     guard name.hasPrefix("rollout-") else { return }
     let header = try FileHandle(forReadingFrom: file)
     defer { try? header.close() }
-    guard let data = try header.read(upToCount: 262144),
-      let end = data.firstIndex(of: 10), let meta = metadata(data[..<end]),
+    let data = try readHeader(header)
+    guard let end = data.firstIndex(of: 10), let meta = metadata(data[..<end]),
       let link = try Link(meta)
     else { return }
     guard let id = UUID(uuidString: String(name.dropFirst(28).prefix(36))),
@@ -143,7 +161,10 @@ struct History {
             guard let block = try stream.read(upToCount: Int(min(left, 262144))), !block.isEmpty
             else { throw Failure.incomplete }
             left -= UInt64(block.count)
-            try block.forEachRecord(fragment: &fragment, limit: recordLimit, skip: skip) { line in
+            try block.forEachRecord(
+              fragment: &fragment, limit: first ? max(recordLimit, headerLimit) : recordLimit,
+              skip: first ? nil : skip
+            ) { line in
               if first {
                 first = false
                 guard let p = metadata(line), matches(p, id) else { throw Failure.incomplete }

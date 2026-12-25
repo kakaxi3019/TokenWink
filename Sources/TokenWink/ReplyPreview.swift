@@ -18,6 +18,10 @@ final class ExportFile {
   }
   let key: Key
   let bytes: Data
+  func save(to url: URL) throws {
+    try bytes.write(to: url, options: .atomic)
+  }
+
   init(key: Key, bytes: Data) {
     self.key = key
     self.bytes = bytes

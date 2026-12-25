@@ -59,6 +59,14 @@ package struct Transcript {
     var final: String?
     var size = 0
     var completed = Set<String>()
+    // A rollback counts user turns, including interrupted turns with no exported reply.
+    var boundaries = [Int]()
+    var recorded = false
+    mutating func markTurn() {
+      guard !recorded else { return }
+      boundaries.append(replies.count)
+      recorded = true
+    }
 
     static func skip(_ data: Data) -> Bool {
       let prefix = String(decoding: data.prefix(512), as: UTF8.self)
@@ -107,14 +115,20 @@ package struct Transcript {
       guard type == "event_msg", let kind = p["type"] as? String else { return }
       let id = p["turn_id"] as? String
       if kind == "thread_rolled_back" {
-        guard let n = p["num_turns"] as? Int, n >= 0, n <= replies.count else {
+        guard let n = p["num_turns"] as? Int, n >= 0, n <= boundaries.count else {
           throw Failure.incomplete
         }
-        replies.removeLast(n)
+        if n > 0 {
+          let start = boundaries[boundaries.count - n]
+          for row in replies[start...] { size -= row.question.utf8.count + row.answer.utf8.count }
+          replies.removeSubrange(start...)
+          boundaries.removeLast(n)
+        }
         active = false
         return
       }
       if kind == "task_started" || kind == "turn_started" {
+        recorded = false
         turn = id
         active = true
         questions = []
@@ -145,6 +159,7 @@ package struct Transcript {
             as? String,
           !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return }
+        markTurn()
         let prompt = questions.joined(separator: "\n\n")
         size += answer.utf8.count + prompt.utf8.count
         guard size <= 32 * 1024 * 1024 else { throw Failure.tooLarge }
@@ -157,6 +172,7 @@ package struct Transcript {
     }
 
     mutating func question(_ text: String) {
+      markTurn()
       var value = text
       if let range = text.range(of: "## My request:"),
         text[..<range.lowerBound].contains("# Files mentioned by the user:")

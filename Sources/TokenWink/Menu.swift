@@ -179,7 +179,10 @@ extension Monitor: NSMenuDelegate {
         row(sessions, tr("选择要锁定的会话", "Pin a chat"))
       }
     }
-    for r in recent.prefix(6) {
+    // Keep every running chat accessible while limiting idle rows.
+    let priority = recent.filter { $0.id == current?.id || runningChats[$0.url] != nil }
+    let idle = recent.filter { $0.id != current?.id && runningChats[$0.url] == nil }
+    for r in priority + idle.prefix(max(0, 6 - priority.count)) {
       let title = titles[r.id] ?? String(r.id.suffix(10))
       row(sessions, title, r.id, pin == r.id)
       guard let item = sessions.items.last else { continue }
@@ -211,6 +214,10 @@ extension Monitor: NSMenuDelegate {
     settings.autoenablesItems = false
     row(settings, tr("随 Codex 启动", "Start with Codex"), "startup", Startup.configured)
     settings.items.last?.isEnabled = !changingStartup
+    row(settings, tr("自动查询免费额度重置次数", "Check for free quota resets automatically"),
+      "automaticResets", resetMenu.enabled)
+    settings.items.last?.toolTip = tr("通过 Codex 联网查询，不消耗模型额度，不会自动重置。",
+      "Checks online via Codex. No model usage or automatic reset.")
     row(settings, checkingRelease ? tr("正在检查…", "Checking…") : tr("检查更新…", "Check for Updates…"), "updates")
     settings.items.last?.isEnabled = !checkingRelease
     row(menu, tr("退出 TokenWink", "Quit TokenWink"), "quit")
@@ -230,6 +237,9 @@ extension Monitor: NSMenuDelegate {
       quotaBorderEnabled.toggle()
       defaults.set(!quotaBorderEnabled, forKey: "hideQuotaBorder")
       updateQuotaBorder(at: Date())
+      return
+    case "automaticResets":
+      resetMenu.setEnabled(i.state != .on)
       return
     case "startup": toggleStartup(enable: i.state != .on); return
     case "updates": checkRelease(); return

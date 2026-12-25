@@ -15,7 +15,8 @@ extension CoreTests {
     XCTAssertTrue(reader.active(at: Date()))
     XCTAssertFalse(reader.active(at: Date().addingTimeInterval(310)))
     XCTAssertEqual(
-      Activity.summary(log, now: Date())?.summary, tr("本轮 1 次调用 · 3 Token", "Turn · 1 call · 3 tokens"))
+      Activity.summary(log, now: Date())?.summary,
+      tr("本轮 1 次调用 · 3 Token", "Turn · 1 call · 3 tokens"))
     for kind in ["task_complete", "turn_aborted"] {
       try append(Data("{\"type\":\"event_msg\",\"payload\":{\"type\":\"\(kind)\"}}\n".utf8))
       XCTAssertEqual(reader.read(log)?.total, usage.total)
@@ -59,6 +60,26 @@ extension CoreTests {
     try append(Data("{\"payload\":{\"type\":\"task_complete\"}}\n".utf8))
     XCTAssertEqual(Set(check(nil, false, 3).keys), [other])
     XCTAssertTrue(check(nil, false, 310).isEmpty)
+  }
+
+  func testRunningChatsOutsideFirstSixAreCountedWithoutRereadingIdleFiles() throws {
+    let urls = (0..<13).map { dir.appendingPathComponent("activity-\($0)") }
+    let now = Date()
+    for (i, url) in urls.enumerated() {
+      try (startEvent + event()).write(to: url)
+      if (1...9).contains(i) {
+        try FileManager.default.setAttributes(
+          [.modificationDate: now.addingTimeInterval(-600)], ofItemAtPath: url.path)
+      }
+    }
+    let activity = Activity()
+    for offset in [0.0, 3.0] {
+      let running = activity.snapshot(
+        urls, selected: urls[0], active: true, usage: nil, now: now.addingTimeInterval(offset))
+      XCTAssertEqual(Set(running.keys), Set([urls[0]] + urls.suffix(3)))
+      XCTAssertEqual(activity.reader(for: urls[1]).bytesRead, 0)
+      XCTAssertEqual(activity.reader(for: urls[12]).bytesRead, startEvent.count + event().count)
+    }
   }
 
   func testNoCredentialsOrConfiguration() throws {

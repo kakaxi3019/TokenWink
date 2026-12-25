@@ -44,12 +44,7 @@ cmp LICENSE "$verified/Contents/Resources/LICENSE"
 for tool in TokenWink Watcher; do
   file="$verified/Contents/MacOS/$tool"
   test -x "$file"
-  # Automatic checks verify the native app. Build installers only on demand or for tags.
-if [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} != workflow_dispatch && ${GITHUB_REF:-} != refs/tags/* ]]; then
-  echo "Native signature verified. Skipping installer generation."
-  exit 0
-fi
-case "$(lipo -archs "$file")" in
+  case "$(lipo -archs "$file")" in
     "x86_64 arm64"|"arm64 x86_64") ;;
     *) echo "Missing architecture in $tool" >&2; exit 1 ;;
   esac

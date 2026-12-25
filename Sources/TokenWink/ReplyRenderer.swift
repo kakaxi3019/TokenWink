@@ -32,6 +32,7 @@ enum ReplyRenderer {
 
   static func render(
     _ replies: [Reply], questions: Bool, format: ExportFormat,
+    temporaryDirectory: URL = FileManager.default.temporaryDirectory,
     preparing: ((Int, Int) -> Void)? = nil,
     progress: (Int, Int) -> Void = { _, _ in }
   ) async throws -> Data {
@@ -95,7 +96,7 @@ enum ReplyRenderer {
     }
     if isText { return output }
     if format == .pdf {
-      let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      let file = temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: file) }
       let writer = try PageWriter(file)
 

@@ -80,13 +80,13 @@ package struct ResetCredits: Equatable {
 // Confined to a utility queue. Use the desktop client's own authentication and
 // provider handling. Do not read credentials or pass conversation content.
 package enum ResetReader {
-  package static func read(bundle: URL, owner: Owner) -> ResetCredits? {
+  package static func read(bundle: URL, owner: Owner, cancelled: () -> Bool = { false }) -> ResetCredits? {
     let paths = ["codex-cli/CodexCLI.app/Contents/MacOS/codex", "codex"]
     guard
       let executable = paths.map({ bundle.appendingPathComponent("Contents/Resources/" + $0) })
         .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) })
     else { return nil }
-    return read(executable: executable, owner: owner)
+    return read(executable: executable, owner: owner, cancelled: cancelled)
   }
 
   private struct Account: Decodable {
@@ -100,7 +100,7 @@ package enum ResetReader {
   }
   private struct Ready: Decodable {}
 
-  static func read(executable: URL, owner: Owner) -> ResetCredits? {
+  static func read(executable: URL, owner: Owner, cancelled: () -> Bool = { false }) -> ResetCredits? {
     let task = Process()
     let input = Pipe()
     let output = Pipe()
@@ -114,6 +114,7 @@ package enum ResetReader {
     let reader = output.fileHandleForReading
     _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
     do {
+      guard !cancelled() else { return nil }
       try task.run()
       let deadline = ProcessInfo.processInfo.systemUptime + 12
       var bytes = [UInt8](repeating: 0, count: 16384)
@@ -125,6 +126,7 @@ package enum ResetReader {
       var buffer = Data()
       var remaining = 512 * 1024
       func request<T: Decodable>(_ lines: String, id: Int, as: T.Type) throws -> T? {
+        guard !cancelled() else { return nil }
         try writer.write(contentsOf: Data((lines + "\n").utf8))
         while true {
           if let i = buffer.firstIndex(of: 10) {

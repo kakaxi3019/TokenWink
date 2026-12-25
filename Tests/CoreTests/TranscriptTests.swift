@@ -125,4 +125,36 @@ extension CoreTests {
     XCTAssertEqual(result.replies.map(\.answer), [answer, "new"])
     XCTAssertEqual(result.replies.map(\.id), [0, 1])
   }
+
+  func testLongPaginationHeaderLoadsPreviousPageAndFailsClosedIfMissing() throws {
+    let first = dir.appendingPathComponent("rollout-2026-01-01T00-00-00-" + id + ".jsonl")
+    let page = dir.appendingPathComponent(
+      "rollout-2026-01-01T01-00-00-" + id + "_" + UUID().uuidString + ".jsonl")
+    let large = String(repeating: "i", count: 280000)
+    let base = try entry("session_meta", ["id": id, "instructions": large]) + exchange("1", "A")
+    try base.write(to: first)
+    let meta = try entry(
+      "session_meta",
+      [
+        "session_id": id, "instructions": large,
+        "history_base": ["thread_id": id, "end_byte_offset": base.count] as [String: Any],
+      ])
+    try (meta + exchange("2", "B")).write(to: page)
+    XCTAssertEqual(try Transcript.read(page, root: dir).replies.map(\.answer), ["A", "B"])
+    try FileManager.default.removeItem(at: first)
+    XCTAssertThrowsError(try Transcript.read(page, root: dir))
+  }
+
+  func testInterruptedTurnConsumesRollbackWithoutDroppingPreviousReply() throws {
+    var data = try entry("session_meta", ["id": id]) + exchange("a", "keep")
+    data += try entry("event_msg", ["type": "task_started", "turn_id": "b"])
+    data += try entry("event_msg", ["type": "user_message", "message": "interrupted"])
+    data += try entry("event_msg", ["type": "turn_aborted", "turn_id": "b"])
+    data += try entry("event_msg", ["type": "thread_rolled_back", "num_turns": 1])
+    data += try exchange("c", "after")
+    try data.write(to: log)
+    let result = try Transcript.read(log, root: dir)
+    XCTAssertEqual(result.replies.map(\.answer), ["keep", "after"])
+    XCTAssertEqual(result.replies.map(\.question), ["Qa", "Qc"])
+  }
 }

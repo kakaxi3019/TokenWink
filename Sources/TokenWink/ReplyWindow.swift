@@ -134,7 +134,7 @@ final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
     chooseDestination(format) { [weak self] url in
       guard let self else { return }
       if let cached = self.cached, cached.key == key {
-        self.write(cached.bytes, to: url)
+        self.write(cached, to: url)
       } else {
         self.generate(rows, key: key, destination: url)
       }
@@ -143,7 +143,7 @@ final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
 
   func savePreview(_ file: ExportFile) {
     guard preview === file else { return }
-    chooseDestination(file.key.format) { [weak self] url in self?.write(file.bytes, to: url) }
+    chooseDestination(file.key.format) { [weak self] url in self?.write(file, to: url) }
   }
 
   private func chooseDestination(_ format: ExportFormat, save: @escaping (URL) -> Void) {
@@ -187,10 +187,10 @@ final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
               : tr("正在生成长图 · \(100 * done / total)%", "Creating image · \(100 * done / total)%")
           })
         try Task.checkCancellation()
+        let file = ExportFile(key: key, bytes: bytes)
         if let destination {
-          self.write(bytes, to: destination)
+          self.write(file, to: destination)
         } else {
-          let file = ExportFile(key: key, bytes: bytes)
           self.cached = file
           self.preview = file
           self.saving = false
@@ -203,7 +203,7 @@ final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
     }
   }
 
-  private func write(_ bytes: Data, to url: URL) {
+  private func write(_ file: ExportFile, to url: URL) {
     writing = true
     preparingPreview = false
     fraction = nil
@@ -213,7 +213,7 @@ final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
       guard let self else { return }
       do {
         try await Task.detached(priority: .userInitiated) {
-          try bytes.write(to: url, options: .atomic)
+          try file.save(to: url)
         }.value
         self.invalidatePreview()
         self.saved = url
