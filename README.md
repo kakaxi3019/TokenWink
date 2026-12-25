@@ -20,7 +20,7 @@ The bar follows your active chat and moves above the window when space below run
 
 - **Click** to switch between the latest turn and session totals.
 - **Hover** to see model calls, context usage, remaining quota and estimated API cost.
-- **Right-click** to choose fields, pin a chat or [export replies](README.en.md#export-replies) as PDF, Markdown, PNG and more.
+- **Right-click** to choose fields, pin a chat or [export conversations](README.en.md#export-replies) as PDF, Markdown, PNG and more.
 
 <details>
 <summary>Preview the hover card and quota border</summary>
