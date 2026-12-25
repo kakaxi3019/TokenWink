@@ -6,7 +6,7 @@ final class UsageMenu: NSView {
   override var isFlipped: Bool { true }
 
   init(title: String, usage: Usage, quota: Quota?, now: Date = Date()) {
-    let samples = [usage.turn, usage.total, usage.last]
+    let samples = [usage.turn, usage.sessionTotal, usage.last]
     let numberFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
     let longest =
       samples.compactMap { $0 }.map { value in
@@ -66,7 +66,7 @@ final class UsageMenu: NSView {
       y += 23
     }
     line(
-      tr("Token", "Tokens"), [tr("本轮", "Turn"), tr("会话累计", "Session"), tr("单次调用", "Last call")],
+      tr("Token", "Tokens"), [tr("本轮", "Turn"), usage.sessionTitle, tr("单次调用", "Last call")],
       bold: true)
     func numbers(_ key: KeyPath<Counts, Int>) -> [String] {
       samples.map { sample in sample.map { exact($0[keyPath: key]) } ?? "—" }

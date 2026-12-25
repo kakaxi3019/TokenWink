@@ -31,25 +31,40 @@ package struct Counts: Equatable {
 package struct ContextUsage: Equatable {
   package let used, limit: Int
   package var remaining: Int { max(0, limit - used) }
-  package var percent: Double { 100 * Double(remaining) / Double(limit) }
-  package var display: String { String(format: "%.1f%%", percent) }
+  package var remainingPercent: Double { 100 * Double(remaining) / Double(limit) }
+  package var usedPercent: Double { 100 * Double(min(used, limit)) / Double(limit) }
+  package var usedDisplay: String { String(format: "%.1f%%", usedPercent) }
 }
 
 package struct Usage: Equatable {
+  // Keep raw cumulative counters for turn deltas and ledger reconciliation.
   package let total: Counts
+  var scope = History.Scope.session
+  package var isBranch: Bool { scope != .session }
+  package var sessionTotal: Counts? {
+    switch scope {
+    case .session: return total
+    case .branch(let base): return total.minus(base)
+    case .unresolved: return nil
+    }
+  }
+  package var sessionTitle: String {
+    isBranch ? tr("分支累计", "Branch") : tr("会话累计", "Session")
+  }
   package var last: Counts?
   package var turnID: String?
   package let context: ContextUsage?
   package var turn: Counts?
   package var turnCalls: Int?
   package var turnDurationMS: Int?
+  package var firstTokenMS: Int?
+  package var firstTokenLabel: String? {
+    guard let ms = firstTokenMS else { return nil }
+    return ms < 1000 ? "\(ms) ms" : String(format: "%.3f s", Double(ms) / 1000)
+  }
   package var turnDurationLabel: String? {
     guard let ms = turnDurationMS, ms > 0 else { return nil }
-    let seconds = ms / 1000
-    if seconds == 0 { return "<1s" }
-    if seconds < 60 { return "\(seconds)s" }
-    if seconds < 3600 { return "\(seconds / 60)m \(seconds % 60)s" }
-    return "\(seconds / 3600)h \(seconds / 60 % 60)m"
+    return ms < 1000 ? "<1s" : TurnClock.format(seconds: ms / 1000)
   }
   package var api: APIValue?
   package var source: Source?
@@ -109,6 +124,11 @@ package final class UsageReader {
   private var hasStart = false
   private var turnID: String?
   private var startedID: String?
+  private var startedAt: Int?
+  func clock(at now: Date) -> TurnClock? {
+    guard active(at: now), let modified, let startedAt else { return nil }
+    return TurnClock(startedAt: startedAt, modified: modified)
+  }
   package private(set) var bytesRead = 0
   package private(set) var revision = 0
   private let chunk: Int
@@ -154,7 +174,8 @@ package final class UsageReader {
       var activity: Bool?
       var latestTurnID: String?
       var latestStartedID: String?
-      var completion: (id: String, ms: Int)?
+      var latestStart: Int?
+      var completion: LogEvent.Payload?
       var before: Counts?
       // In reverse order, count transitions between cumulative usage samples.
       // One final comparison joins the oldest sample to the previous read or turn.
@@ -216,7 +237,7 @@ package final class UsageReader {
               if event.type == "event_msg", let id = p.turn_id, !id.isEmpty,
                 let ms = p.duration_ms, ms > 0
               {
-                completion = (id, ms)
+                completion = p
               }
             }
             continue
@@ -225,6 +246,7 @@ package final class UsageReader {
             if !start {
               latestTurnID = p.turn_id ?? event.timestamp
               latestStartedID = event.type == "event_msg" ? p.turn_id : nil
+              if latestStartedID?.isEmpty == false { latestStart = p.started_at }
             }
             start = true
             continue
@@ -248,17 +270,25 @@ package final class UsageReader {
           earliest = u
         }
       }
+      if found != nil {
+        let scope: History.Scope
+        if append, let value { scope = value.scope }
+        else { scope = try History.scope(of: url, file: file, cancelled: cancelled) }
+        found?.scope = scope
+      }
       if !append {
         revision += 1
         baseline = nil
         hasStart = false
         turnID = nil
         startedID = nil
+        startedAt = nil
       }
       if start {
         hasStart = true
         turnID = latestTurnID
         startedID = latestStartedID
+        startedAt = latestStart
         baseline = before ?? (append ? value?.total : nil)
       }
       if hasStart && baseline == nil && end == floor && (!append || value == nil),
@@ -270,10 +300,17 @@ package final class UsageReader {
       if append, result?.last == nil, result?.total == value?.total { result?.last = value?.last }
       result?.turnID = turnID
       // Keep the timestamp fallback for identity only. Timing requires an explicit ID pair.
-      if let completion, completion.id == startedID {
-        result?.turnDurationMS = completion.ms
+      if let completion, completion.turn_id == startedID, let duration = completion.duration_ms,
+        completion.started_at == nil || startedAt == nil || completion.started_at == startedAt
+      {
+        result?.turnDurationMS = duration
+        result?.firstTokenMS = completion.time_to_first_token_ms.flatMap {
+          $0 > 0 && $0 <= duration ? $0 : nil
+        }
       } else {
-        result?.turnDurationMS = append && activity == nil ? value?.turnDurationMS : nil
+        let keep = append && activity == nil
+        result?.turnDurationMS = keep ? value?.turnDurationMS : nil
+        result?.firstTokenMS = keep ? value?.firstTokenMS : nil
       }
       let report = quota ?? (append ? value?.quota : nil)
       let continuing = append && !start && value != nil

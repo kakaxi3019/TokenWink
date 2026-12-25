@@ -31,7 +31,7 @@ extension CoreTests {
     let line =
       #"{"payload":{"type":"token_count","info":{"total_token_usage":\#(counts),"last_token_usage":\#(counts)}}}"#
     try (startEvent + Data((line + "\n").utf8)).write(to: log)
-    let summary = try XCTUnwrap(Activity.summary(log, now: Date()))
+    let summary = try XCTUnwrap(Activity.summary(log, now: Date())?.summary)
     XCTAssertTrue(summary.contains("1.78M"))
     let usage = try XCTUnwrap(UsageReader().read(log))
     XCTAssertEqual(usage.turn?.sum, 1_778_213)

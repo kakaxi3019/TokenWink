@@ -10,7 +10,7 @@ private enum FieldGroup {
     case .input, .output: self = .tokens
     case .miss, .hit, .rate: self = .cache
     case .turn, .turnCalls, .turnDuration, .apiValue: self = .turn
-    case .context, .remaining, .quota, .reset: self = .limits
+    case .context, .contextPercent, .quota, .reset: self = .limits
     }
   }
 }
@@ -45,7 +45,7 @@ extension Monitor {
       return Metric.resolved(Metric.allCases)
     }
     if preview && CommandLine.arguments.contains("--timing") {
-      return Metric.compactSet + [.turnDuration, .remaining]
+      return Metric.compactSet + [.turnDuration, .contextPercent]
     }
     if preview && CommandLine.arguments.contains("--compact") { return Metric.compactSet }
     if preview && CommandLine.arguments.contains("--standard") { return Metric.standard }
@@ -59,7 +59,8 @@ extension Monitor {
       : defaults.string(forKey: "mode") ?? (defaults.bool(forKey: "last") ? "last" : "total")
   }
   var modeName: String {
-    mode == "turn" ? tr("本轮", "Turn") : mode == "last" ? tr("单次", "Last") : tr("累计", "Total")
+    mode == "turn" ? tr("本轮", "Turn") : mode == "last" ? tr("单次", "Last")
+      : data?.isBranch == true ? tr("分支", "Branch") : tr("累计", "Total")
   }
   func summary(now: Date) -> NSAttributedString {
     let text = NSMutableAttributedString()
@@ -69,8 +70,12 @@ extension Monitor {
       NSAttributedString(string: str, attributes: [.font: font, .foregroundColor: color])
     }
     let activity = runningChats.isEmpty ? nil : "● " + Activity.label(runningChats.count)
+    let selectedFields = fields
+    stripShowsTime = selectedFields.contains(.turnDuration)
+    let elapsed = stripShowsTime ? currentClock?.seconds(at: now).map(TurnClock.format) : nil
     if data == nil {
       if let activity { text.append(part(activity + "   ", palette.blue)) }
+      if let elapsed { text.append(part(Metric.turnDuration.name + " " + elapsed + "   ", palette.ink)) }
       text.append(
         part(waiting.message, waiting == .lostPin || waiting == .unavailable ? palette.gold : palette.blue))
       return text
@@ -78,8 +83,8 @@ extension Monitor {
     var parts = [(text: NSAttributedString, group: FieldGroup)]()
     func add(_ str: String, _ color: NSColor) { parts.append((part(str, color), .status)) }
     let mode = self.mode
-    let counts = mode == "turn" ? data?.turn : mode == "last" ? data?.last : data?.total
-    var metrics = fields
+    let counts = mode == "turn" ? data?.turn : mode == "last" ? data?.last : data?.sessionTotal
+    var metrics = selectedFields
     // Keep input/output together in canonical field lists without rewriting preferences.
     if let index = metrics.firstIndex(of: .input), let output = metrics.firstIndex(of: .output),
       output > index + 1, metrics[(index + 1)..<output].allSatisfy({ $0 == .hit || $0 == .miss })
@@ -108,7 +113,7 @@ extension Monitor {
     let valid = source == .openAI && quota?.isStale(at: now) == false
     let q = advice.quota ?? quota?.primary.flatMap { $0.reset > now ? $0 : nil } ?? quota?.secondary
     let ctx = data?.context
-    let contextColor = ctx.map { palette.contextTint($0.percent) } ?? palette.muted
+    let contextColor = ctx.map { palette.contextTint($0.remainingPercent) } ?? palette.muted
     let firstMetric = parts.count
     var priority = [Int]()
     for field in metrics {
@@ -141,7 +146,7 @@ extension Monitor {
         value = data?.turn.map { compact($0.sum) }
       case .turnCalls:
         value = data?.turnCalls.map { exact($0) + tr(" 次", "") }
-      case .turnDuration: value = data?.turnDurationLabel
+      case .turnDuration: value = elapsed ?? data?.turnDurationLabel
       case .apiValue:
         let api = data?.api
         let amount = mode == "turn" ? api?.turn : mode == "last" ? api?.last : api?.session
@@ -149,8 +154,8 @@ extension Monitor {
       case .context:
         value = ctx.map { compact($0.used) }
         if advice.context != nil { color = contextColor }
-      case .remaining:
-        value = ctx?.display
+      case .contextPercent:
+        value = ctx?.usedDisplay
         color = contextColor
       case .quota:
         if let low = advice.quota {
@@ -163,19 +168,19 @@ extension Monitor {
         value = valid ? q?.countdown(at: now) : nil
         color = palette.muted
       }
-      if (advice.context != nil && (field == .context || field == .remaining))
+      if (advice.context != nil && (field == .context || field == .contextPercent))
         || (advice.quota != nil && field == .quota)
       {
         priority.append(parts.count)
       }
       let name = minimal && field == .hit ? tr("缓存命中", "Cached") : field.name
       let item = NSMutableAttributedString()
-      let title = field == .remaining && !metrics.contains(.context)
-        ? tr("上下文", "Context left") : name
+      let title = field == .contextPercent && !metrics.contains(.context)
+        ? tr("上下文已用", "Context used") : name
       item.append(NSAttributedString(string: title + " ",
         attributes: [.font: StripTypography.caption, .foregroundColor: palette.secondary]))
-      if field == .remaining, let ctx {
-        item.append(palette.ring(ctx.percent))
+      if field == .contextPercent, let ctx {
+        item.append(palette.ring(ctx))
         item.append(part(" ", palette.muted))
       }
       item.append(part(value ?? "—", value == nil ? palette.muted : color))
@@ -243,7 +248,7 @@ extension Monitor {
       switch field {
       case .model: name = tr("模型与推理强度", "Model and effort")
       case .effort: name = tr("仅显示推理强度", "Effort only")
-      case .remaining: name = tr("上下文剩余比例", "Context remaining")
+      case .contextPercent: name = tr("上下文已用比例", "Context used (%)")
       case .context: name = tr("上下文已用量", "Context used")
       case .turn: name = tr("本轮总用量", "Turn total")
       case .hit: name = tr("缓存命中量", "Cached input")
@@ -287,6 +292,7 @@ extension Monitor {
       reactionSession = current?.id
       card.visit = Reaction.seed(session: current?.id, turn: data?.turnID)
     }
+    card.elapsed = currentClock?.seconds(at: now).map(TurnClock.format)
     card.now = now
     card.sample = data
     card.milestones = milestones
@@ -295,7 +301,7 @@ extension Monitor {
     card.quota = quota
     card.chooseReaction(newTurn: changed, entering: !details.isVisible && !preview)
     let two = quota?.secondary != nil && quota?.primary != nil && quota?.isStale(at: now) == false
-    let size = NSSize(width: 382, height: (two ? 393 : 347) + card.extraHeight + card.modelHeight)
+    let size = NSSize(width: 382, height: (two ? 393 : 347) + card.extraHeight + card.modelHeight + card.timingHeight)
     details.setContentSize(size)
     guard let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
     let r = panel.frame

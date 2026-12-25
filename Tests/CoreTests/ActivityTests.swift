@@ -15,7 +15,7 @@ extension CoreTests {
     XCTAssertTrue(reader.active(at: Date()))
     XCTAssertFalse(reader.active(at: Date().addingTimeInterval(310)))
     XCTAssertEqual(
-      Activity.summary(log, now: Date()), tr("本轮 1 次调用 · 3 Token", "Turn · 1 call · 3 tokens"))
+      Activity.summary(log, now: Date())?.summary, tr("本轮 1 次调用 · 3 Token", "Turn · 1 call · 3 tokens"))
     for kind in ["task_complete", "turn_aborted"] {
       try append(Data("{\"type\":\"event_msg\",\"payload\":{\"type\":\"\(kind)\"}}\n".utf8))
       XCTAssertEqual(reader.read(log)?.total, usage.total)
@@ -47,7 +47,7 @@ extension CoreTests {
     try (startEvent + event()).write(to: other)
     let activity = Activity()
     let now = Date()
-    func check(_ selected: URL?, _ active: Bool, _ seconds: Double = 0) -> [URL: String] {
+    func check(_ selected: URL?, _ active: Bool, _ seconds: Double = 0) -> [URL: RunningChat] {
       activity.snapshot(
         [log, other], selected: selected, active: active, usage: nil,
         now: now.addingTimeInterval(seconds))

@@ -106,7 +106,7 @@ extension Monitor {
     }
     if let advice, let window = advice.quota {
       if let context = advice.context {
-        item(tr("上下文剩余 ", "Context left ") + context.display, nil, in: menu)
+        item(tr("上下文已用 ", "Context used ") + context.usedDisplay, nil, in: menu)
       }
       item(
         window.period + tr(" 额度剩余 ", " quota left ") + window.percent(at: advice.now) + " · "

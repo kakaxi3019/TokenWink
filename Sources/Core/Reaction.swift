@@ -104,14 +104,14 @@ package enum Reaction {
           ]
         ))
     }
-    if usage.total.sum >= 10_000_000 {
+    if let total = usage.sessionTotal, total.sum >= 10_000_000 {
       choices.append(
         (
           .session,
           [
             tr(
-              "本会话已达 \(tokenAmount(usage.total.sum)) Token！",
-              "\(tokenAmount(usage.total.sum)) tokens this session!"),
+              "本会话已达 \(tokenAmount(total.sum)) Token！",
+              "\(tokenAmount(total.sum)) tokens this session!"),
             tr("这段对话，越聊越精彩！", "What a conversation!"),
           ]
         ))
@@ -177,7 +177,7 @@ package enum Reaction {
         choices.insert((.easterEgg, [egg]), at: min(2, choices.count))
       }
     }
-    var personal = milestones?.messages(total: usage.total.sum) ?? []
+    var personal = usage.sessionTotal.flatMap { milestones?.messages(total: $0.sum) } ?? []
     if let calls = usage.api?.sessionCalls, calls >= 100 {
       personal.append(tr("会话累计 \(calls) 次调用，精彩！", "\(calls) calls this session. Bravo!"))
     }

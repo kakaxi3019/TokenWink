@@ -23,6 +23,8 @@ final class DetailCard: NSView {
       }
     }
   }
+  var elapsed: String?
+  var timingHeight: CGFloat { elapsed != nil || sample?.turnDurationMS != nil ? 23 : 0 }
   var sample: Usage?
   var milestones: Milestones?
   var visit = 0
@@ -48,7 +50,7 @@ final class DetailCard: NSView {
     {
       return
     }
-    let advance = cadence.update(now: now, total: sample.total.sum, entering: entering)
+    let advance = cadence.update(now: now, total: sample.sessionTotal?.sum ?? 0, entering: entering)
     reaction = Reaction.pick(
       usage: sample, source: source, quota: quota, now: now, visit: visit, keeping: reaction?.kind,
       milestones: milestones, rotation: cadence.rotation, advance: advance)
@@ -229,7 +231,7 @@ final class DetailCard: NSView {
       }
     }
     usageRow(tr("本轮用量", "This turn"), turn?.sum, api?.turn, 50)
-    usageRow(tr("会话累计", "Session"), sample?.total.sum, api?.session, 79)
+    usageRow(sample?.sessionTitle ?? tr("会话累计", "Session"), sample?.sessionTotal?.sum, api?.session, 79)
     let band = CGRect(x: 14, y: 106, width: bounds.width - 28, height: 36)
     palette.mint.withAlphaComponent(0.075).setFill()
     NSBezierPath(roundedRect: band, xRadius: 9, yRadius: 9).fill()
@@ -246,21 +248,31 @@ final class DetailCard: NSView {
       let text = value.map(count ? exact : compact) ?? "—"
       label(text + (count && value != nil ? tr(" 次", "") : ""), x, 170, 18, color)
     }
+    if let duration = elapsed ?? sample?.turnDurationLabel {
+      let title = elapsed == nil ? tr("本轮耗时", "Turn time") : tr("已运行", "Running")
+      label(title, 20, 202)
+      label(duration, 90, 201, 13, palette.ink)
+      if let first = sample?.firstTokenLabel {
+        label(tr("首 Token 耗时", "First token"), 186, 202)
+        label(first, edge, 201, 13, palette.ink, true)
+      }
+      NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: timingHeight)
+    }
     palette.line.withAlphaComponent(0.12).setFill()
     CGRect(x: 20, y: 207, width: edge - 20, height: 1).fill()
     let ctx = sample?.context
-    let contextColor = ctx.map { palette.contextTint($0.percent) } ?? palette.muted
-    label(tr("上下文剩余", "Context left"), 20, 223, 13, palette.ink)
+    let contextColor = ctx.map { palette.contextTint($0.remainingPercent) } ?? palette.muted
+    label(tr("上下文已用", "Context used"), 20, 223, 13, palette.ink)
     label(
-      ctx.map { compact($0.remaining) + " / " + compact($0.limit) + "   " + $0.display } ?? "—",
+      ctx.map { compact($0.used) + " / " + compact($0.limit) + "   " + $0.usedDisplay } ?? "—",
       edge, 223, 12, contextColor, true)
     let fade = ctx.map { context -> NSColor in
-      let color = palette.contextTint(context.percent + 12)
+      let color = palette.contextTint(context.remainingPercent + 12)
       return NSColor(
         srgbRed: color.redComponent * 0.82, green: color.greenComponent * 0.92,
         blue: min(1, color.blueComponent * 1.13), alpha: 1)
     }
-    track(248, ctx?.percent, contextColor, fade: fade)
+    track(248, ctx?.usedPercent, contextColor, fade: fade)
     if source != .openAI {
       label(tr("接入方式", "Provider"), 20, 272, 13, palette.ink)
       label(

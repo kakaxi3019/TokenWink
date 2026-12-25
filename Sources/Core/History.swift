@@ -4,6 +4,79 @@ import Foundation
 // Only follow links within the same conversation and stop at the declared byte boundary.
 struct History {
   enum Failure: Error { case incomplete }
+  // A fork starts a new ledger. Its parent can itself be a paginated thread.
+  private static func forkBoundary(_ meta: [String: Any]) -> Bool {
+    guard let parent = meta["forked_from_id"] as? String,
+      let base = meta["history_base"] as? [String: Any]
+    else { return false }
+    if let ordinal = meta["forked_from_ordinal_exclusive"] as? Int,
+      let end = base["end_ordinal_exclusive"] as? Int { return ordinal == end }
+    return base["thread_id"] as? String == parent
+  }
+
+  enum Scope: Equatable {
+    case session, branch(Counts), unresolved
+    var offset: Counts? {
+      if case let .branch(counts) = self { return counts }
+      return nil
+    }
+  }
+
+  // Read only the beginning of a new fork. Never price or enumerate its parent's calls.
+  static func scope(of url: URL, file: FileHandle, cancelled: () -> Bool) throws -> Scope {
+    guard url.lastPathComponent.hasPrefix("rollout-") else { return .session }
+    try file.seek(toOffset: 0)
+    var header = Data()
+    while header.count < 262144, let block = try file.read(upToCount: 32768), !block.isEmpty {
+      header.append(block)
+      if header.contains(10) { break }
+    }
+    guard let end = header.firstIndex(of: 10),
+      let meta = metadata(header[..<end]),
+      meta["forked_from_id"] is String else { return .session }
+    enum Stop: Error { case result(Scope) }
+    var started = false
+    var scanned = 0
+    func inspect(_ line: Data) throws {
+      scanned += line.count
+      if cancelled() { throw CancellationError() }
+      guard scanned <= 16 * 1024 * 1024 else { throw Stop.result(.unresolved) }
+      guard let event = LogEvent.read(line), event.type == "event_msg" else { return }
+      if event.payload.type == "task_started" { started = true }
+      guard event.payload.type == "token_count", event.payload.info != nil else { return }
+      guard let usage = Usage(event) else { throw Stop.result(.unresolved) }
+      // A snapshot before the first task or a compaction contains no new call.
+      if !started || usage.last == nil { throw Stop.result(.branch(usage.total)) }
+      guard let last = usage.last, let base = usage.total.minus(last) else {
+        throw Stop.result(.unresolved)
+      }
+      throw Stop.result(.branch(base))
+    }
+    do {
+      if !forkBoundary(meta) {
+        // Later pages must start at the fork's first page, not their own first call.
+        guard meta["history_base"] is [String: Any] else { return .unresolved }
+        var root = url.deletingLastPathComponent()
+        let sessions = root.deletingLastPathComponent().deletingLastPathComponent()
+          .deletingLastPathComponent()
+        if sessions.lastPathComponent == "sessions" { root = sessions }
+        try load(before: url, root: root, consume: inspect)
+      }
+      var fragment = Data()
+      try header.forEachRecord(fragment: &fragment, inspect)
+      var budget = 16 * 1024 * 1024 - header.count
+      while budget > 0, let block = try file.read(upToCount: min(budget, 32768)), !block.isEmpty {
+        budget -= block.count
+        if cancelled() { throw CancellationError() }
+        try block.forEachRecord(fragment: &fragment, inspect)
+      }
+      if budget > 0, !fragment.isEmpty { try inspect(fragment) }
+    } catch Stop.result(let scope) { return scope }
+    catch is CancellationError { throw CancellationError() }
+    catch { return .unresolved }
+    return .unresolved
+  }
+
   private struct Link {
     let thread: UUID
     let limit: UInt64
@@ -12,7 +85,7 @@ struct History {
       guard let base = raw as? [String: Any], let id = base["thread_id"] as? String,
         let key = UUID(uuidString: id), let limit = base["end_byte_offset"] as? UInt64
       else { throw Failure.incomplete }
-      if limit == 0 { return nil }
+      if History.forkBoundary(payload) || limit == 0 { return nil }
       self.thread = key
       self.limit = limit
     }

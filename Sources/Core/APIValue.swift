@@ -44,6 +44,7 @@ package final class ValueReader {
     var modified: Date?
     var pending = Data()
     var state = Ledger()
+    var scope = History.Scope.session
     var retry: Date?
   }
   private var recent = [(URL, Cursor)]()
@@ -59,13 +60,16 @@ package final class ValueReader {
       else { return nil }
       let cached = recent.firstIndex { $0.0 == file }.map { recent.remove(at: $0).1 }
       let c: Cursor
-      if let cached, cached.inode == id, n >= cached.size,
+      if let cached, cached.inode == id, cached.scope == usage.scope, n >= cached.size,
         n != cached.size || date == cached.modified,
         cached.retry.map({ $0 > Date() }) ?? true
       {
         c = cached
       } else {
         c = Cursor()
+        c.scope = usage.scope
+        c.state.previous = usage.scope.offset
+        if usage.scope == .unresolved { c.state.value = APIValue() }
         if let root {
           do {
             try History.load(before: file, root: root) { line in
@@ -104,6 +108,10 @@ package final class ValueReader {
       var snapshot = c.state
       if !c.pending.isEmpty { snapshot.consume(c.pending) }
       guard snapshot.previous == usage.total else { return nil }
+      if usage.sessionTotal == nil {
+        snapshot.value.session = nil
+        snapshot.value.sessionCalls = nil
+      }
       if usage.turn == nil || usage.turn != snapshot.turnCounts { snapshot.value.turn = nil }
       if usage.last == nil { snapshot.value.last = nil }
       return snapshot.value

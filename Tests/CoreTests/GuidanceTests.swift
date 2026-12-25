@@ -4,13 +4,24 @@ import XCTest
 @testable import Core
 
 extension CoreTests {
+  func testContextUsedAndLegacySelection() {
+    XCTAssertEqual(Metric(rawValue: "remaining"), .contextPercent)
+    for (used, expected) in [(0, 0), (25, 25), (95, 95), (100, 100), (105, 100)] {
+      let context = ContextUsage(used: used, limit: 100)
+      XCTAssertEqual(context.usedPercent, Double(expected))
+      XCTAssertEqual(context.usedDisplay, "\(expected).0%")
+      XCTAssertEqual(context.remainingPercent, Double(100 - expected))
+    }
+    XCTAssertEqual(ContextUsage(used: 235788, limit: 258400).usedDisplay, "91.2%")
+  }
+
   func testContextLevelsAndRecovery() {
     for (left, level) in [
       (31, Guidance.Level.normal), (30, .watch), (15, .warning), (5, .critical), (0, .critical),
     ] {
       let context = ContextUsage(used: 100 - left, limit: 100)
       let advice = Guidance(context: context, quota: nil, source: .unknown, now: Date())
-      XCTAssertEqual(Guidance.contextLevel(context.percent), level)
+      XCTAssertEqual(Guidance.contextLevel(context.remainingPercent), level)
       XCTAssertEqual(advice.message != nil, left <= 15)
       XCTAssertEqual(advice.title != nil, left <= 15)
       XCTAssertEqual(advice.critical, left <= 5)

@@ -4,7 +4,7 @@ import Core
 extension Monitor {
   func loadPreview() {
     if CommandLine.arguments.contains("--demo-running") {
-      runningChats = [URL(fileURLWithPath: "/demo"): Activity.label(1)]
+      runningChats = [URL(fileURLWithPath: "/demo"): RunningChat(summary: Activity.label(1), clock: nil)]
     }
     let fixture = Data(
       #"{"payload":{"type":"token_count","info":{"model_context_window":200000,"last_token_usage":{"input_tokens":49000,"output_tokens":1000,"cached_input_tokens":48000,"total_tokens":50000},"total_token_usage":{"input_tokens":2500000,"output_tokens":32500,"cached_input_tokens":2400000}}}}"#
@@ -31,6 +31,7 @@ extension Monitor {
             .utf8))?.total
     data?.turnCalls = 8
     data?.turnDurationMS = 83120
+    data?.firstTokenMS = 3210
     if source == .openAI {
       data?.api =
         CommandLine.arguments.contains("--unpriced")

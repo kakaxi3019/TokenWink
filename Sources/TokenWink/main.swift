@@ -26,7 +26,20 @@ final class Monitor: NSObject, NSApplicationDelegate {
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
   let bar = Strip(), label = NSTextField(labelWithString: "")
   let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-  var runningChats = [URL: String]()
+  weak var openChats: ChatMenu?
+  var runningChats = [URL: RunningChat]()
+  var currentClock: TurnClock? { current.flatMap { runningChats[$0.url]?.clock } }
+  var stripShowsTime = false
+  private var lastClockSecond: Int?
+
+  // Piggyback on window tracking, without polling the log or pricing again.
+  private func refreshClock() {
+    guard panel.isVisible, stripShowsTime || details.isVisible, let clock = currentClock else { return }
+    let seconds = clock.seconds(at: Date())
+    guard lastClockSecond != seconds else { return }
+    lastClockSecond = seconds
+    if stripShowsTime { update() } else { drawDetails() }
+  }
   var recent = [Record](), current: Record?, data: Usage?, titles = [String: String]()
   var narrow = CommandLine.arguments.contains("--narrow")
   let store = Store()
@@ -148,6 +161,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       [weak self] timer in
       guard let self else { return }
       self.position()
+      self.refreshClock()
       self.refresh()
       // While idle, coalesce window probes. Activation and hover still use AppKit events.
       if self.idleCount >= 10 && !self.details.isVisible && NSEvent.pressedMouseButtons == 0 {
@@ -269,11 +283,13 @@ final class Monitor: NSObject, NSApplicationDelegate {
         }
         self.recent = list
         let countChanged = self.runningChats.count != running.count
+        let oldClock = self.currentClock
         self.runningChats = running
+        if let menu = self.openChats { self.syncChats(menu) }
         let values = self.price(raw, for: chosen, revision: revision)
         let unchanged =
           self.current == chosen && self.data == values && self.quota == report
-          && self.waiting == status && !countChanged
+          && self.waiting == status && !countChanged && oldClock?.start == self.currentClock?.start
         self.idleCount = unchanged ? min(10, self.idleCount + 1) : 0
         self.nextRefresh = Date().addingTimeInterval(self.idleCount >= 10 ? 1.5 : 0.65)
         let minute = Int(Date().timeIntervalSince1970 / 60)
@@ -350,7 +366,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
   }
 
   func update() {
-    let s = summary(now: Date())
+    let now = Date()
+    lastClockSecond = currentClock?.seconds(at: now)
+    let s = summary(now: now)
     let measured = s.size()
     let width = ceil(measured.width) + 32
     let h = ceil(measured.height) + 2
@@ -362,8 +380,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     label.frame = NSRect(x: 4, y: floor((size.height - h) / 2), width: width - 8, height: h)
     label.attributedStringValue = s
     let spoken = (showsPin && data != nil ? tr("已锁定会话，", "Pinned chat, ") : "")
-      + s.string.replacingOccurrences(of: "上下文 \u{FFFC}", with: "上下文剩余")
-        .replacingOccurrences(of: "\u{FFFC}", with: "")
+      + s.string.replacingOccurrences(of: "\u{FFFC}", with: "")
     label.setAccessibilityLabel(([spoken] + overflow).joined(separator: ", "))
     if details.isVisible { drawDetails() }
     if preview {

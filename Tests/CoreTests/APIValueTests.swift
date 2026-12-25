@@ -155,3 +155,61 @@ extension CoreTests {
     XCTAssertEqual(v.turn, 0.115)
   }
 }
+
+extension CoreTests {
+  private func forkHeader(parent: String = UUID().uuidString, end: Int = 10, bytes: Int = 123) -> Data {
+    Data("""
+      {"type":"session_meta","payload":{"id":"\(id)","model_provider":"openai","forked_from_id":"\(UUID().uuidString)","forked_from_ordinal_exclusive":10,"history_base":{"thread_id":"\(parent)","end_ordinal_exclusive":\(end),"end_byte_offset":\(bytes)}}}
+
+      """.utf8)
+  }
+
+  func testForkUsesOnlyChildCallsAcrossAppendsAndColdReads() throws {
+    let url = segment()
+    let first = forkHeader() + pricedTurn("gpt-6.3-astra", index: 10)
+    try first.write(to: url)
+    let reader = UsageReader(), prices = ValueReader(root: dir)
+    let one = try XCTUnwrap(reader.read(url))
+    XCTAssertTrue(one.isBranch)
+    XCTAssertEqual(one.sessionTotal, one.last)
+    XCTAssertEqual(one.turn, one.last)
+    XCTAssertEqual(prices.read(url, usage: one)?.session, 0.46)
+    let handle = try FileHandle(forWritingTo: url)
+    try handle.seekToEnd()
+    try handle.write(contentsOf: pricedTurn("gpt-6.2-sol", index: 11))
+    try handle.close()
+    let two = try XCTUnwrap(reader.read(url))
+    XCTAssertEqual(two.sessionTotal, Counts(200000, 2000, 100000))
+    XCTAssertEqual(two.turn, one.last)
+    XCTAssertEqual(two.sessionTotal, UsageReader().read(url)?.sessionTotal)
+    let value = try XCTUnwrap(prices.read(url, usage: two))
+    XCTAssertEqual(value.sessionCalls, 2)
+    XCTAssertEqual(try XCTUnwrap(value.session), 0.575, accuracy: 1e-9)
+    XCTAssertEqual(value.turn, 0.115)
+  }
+
+  func testPaginatedForkStopsAtBranchBoundary() throws {
+    let first = forkHeader() + pricedTurn("gpt-6.3-astra", index: 10)
+    try (first + pricedTurn("unknown", index: 11)).write(to: segment())
+    let page = segment("_" + UUID().uuidString)
+    try (forkHeader(parent: id, end: 20, bytes: first.count)
+      + pricedTurn("gpt-6.2-sol", index: 11)).write(to: page)
+    let u = try XCTUnwrap(UsageReader().read(page))
+    XCTAssertEqual(u.sessionTotal?.sum, 202000)
+    let v = try XCTUnwrap(ValueReader(root: dir).read(page, usage: u))
+    XCTAssertEqual(v.sessionCalls, 2)
+    XCTAssertEqual(try XCTUnwrap(v.session), 0.575, accuracy: 1e-9)
+  }
+
+  func testForkWithMissingPageDoesNotDisplayParentTotal() throws {
+    let page = segment("_" + UUID().uuidString)
+    try (forkHeader(end: 20) + pricedTurn("gpt-6.3-astra", index: 10)
+      + pricedTurn("gpt-6.2-sol", index: 11)).write(to: page)
+    let u = try XCTUnwrap(UsageReader().read(page))
+    XCTAssertTrue(u.isBranch)
+    XCTAssertNil(u.sessionTotal)
+    let v = try XCTUnwrap(ValueReader(root: dir).read(page, usage: u))
+    XCTAssertNil(v.session)
+    XCTAssertEqual(v.turn, 0.115)
+  }
+}

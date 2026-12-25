@@ -241,7 +241,7 @@ func layouts(_ highlight: Bool) {
       tr("输出", "Output"), tr("命中率", "Hit rate"), tr("本轮总用量", "Turn total"), tr("本轮调用", "Calls"),
       tr("本轮耗时", "Turn time"), tr("API 折合", "API est."),
     ],
-    [tr("上下文已用量", "Context used"), tr("上下文剩余比例", "Context remaining")],
+    [tr("上下文已用量", "Context used"), tr("上下文已用比例", "Context used (%)")],
     [tr("额度余量", "Quota"), tr("额度重置", "Reset")],
   ]
   let checked = [
@@ -417,7 +417,10 @@ for (index, frame) in frames.enumerated() {
     shadow(11, 0.25) {
       bar.draw(in: rect(frame.window.x + (frame.window.width - w) / 2, frame.window.barY, w, 60))
     }
-    if frame.mode == .card { shadow(27, 0.26) { detail.draw(in: rect(962, 636, 764, 840)) } }
+    if frame.mode == .card {
+      let height = 764 * detail.size.height / detail.size.width
+      shadow(27, 0.26) { detail.draw(in: rect(962, 1476 - height, 764, height)) }
+    }
     if frame.mode != .none && frame.mode != .card { menu(frame.mode) }
     let x = frame.x
     let y = 1556 - frame.y

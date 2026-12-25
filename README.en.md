@@ -4,9 +4,9 @@ TokenWink is an independent personal project, not an official Codex app. It is n
 
 [Quick start](README.md) · [简体中文](GUIDE.zh-CN.md) · [Contributing](CONTRIBUTING.md) · [Contact](mailto:jupiter3019@163.com)
 
-Choose **TokenWink → Appearance** to match macOS or select Light or Dark for the strip and hover card. New installs follow the system. Upgrades keep the dark theme. Standard shows the context remaining as a ring and percentage. Hover for counts or enable **Context used** on the strip.
+Choose **TokenWink → Appearance** to match macOS or select Light or Dark for the strip and hover card. New installs follow the system. Upgrades keep the dark theme. Standard shows context usage as a ring and percentage. Hover for counts or enable **Context used** on the strip.
 
-The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 16 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. The Calls field always counts model calls in the latest turn. The optional Turn time field shows the duration Codex logged for the latest completed turn, including tool calls. It shows — while running, after an interruption or without matching timing records. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
+The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 16 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. The Calls field always counts model calls in the latest turn. Turn time shows elapsed wall time, including tools and waits. It follows the selected chat and stops showing live time after five minutes without log activity. Open Chat for a snapshot of active timers. On completion the card shows the duration and time to first token reported by Codex when available. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
 
 ![TokenWink with the English interface and sample data](docs/english.png)
 
@@ -26,13 +26,15 @@ The hover card estimates API-equivalent USD for the turn and conversation. Enabl
 
 The [bundled rates](Sources/Core/APIValue.swift) use [OpenAI Standard text prices](https://developers.openai.com/api/docs/pricing) as of 2026-12-24. Each call is priced separately for uncached input, cached input and output. Applicable long rates start above 272,000 input tokens including cache. Estimates exclude separate cache writes, tools, multimodal adjustments, speed premiums and discounts. The first two rows show turn and session totals. Pricing runs in the background. Estimating… means calculation is in progress and API price unavailable means the estimate is unavailable. The card omits OpenAI estimates for third-party providers.
 
+In a fork, **Branch** counts only calls after the fork, including their input, output, cache hits and estimated API cost. Context usage includes inherited content. Missing branch boundaries leave totals blank. Compaction records outside Codex’s `token_count` totals are excluded.
+
 For split sessions TokenWink follows the selected conversation’s `history_base` links and byte boundaries. It reads plain JSONL directly. Optional `zstd` in standard Homebrew or MacPorts locations enables streaming compressed history without writing decompressed files. Install it with `brew install zstd` if needed. Missing history can prevent a session estimate while leaving a complete turn available. In-memory pricing cursors for the six most recent conversations avoid rescanning unchanged history on tab switches and consume only new bytes on append.
 
 The hover card counts increases in cumulative usage during the current task as model calls. Repeated snapshots and quota-only updates do not count. Missing boundaries or counter resets can leave the count unavailable. Calls with no recorded usage are invisible. Total processed tokens include uncached input, cached input and output, including history read across calls.
 
 ## Context, quota and shortcuts
 
-Context and remaining capacity share a smooth color scale from cyan (60% or more, distinct from the mint cache hit rate) through yellow (30%) and orange (15%) to coral (5% or less). At 15% or less, right-click the warning to copy `/compact`. At 5%, consider a handoff. Paste the handoff prompt into the original conversation, send it and copy the resulting summary into a new conversation in the same working directory. TokenWink never sends a prompt for you.
+The ring and percentage both show context usage. Cyan (40% or less) fades through yellow (70%) to amber (85%). Coral appears at 95% usage. At 85% or more, right-click the warning to copy `/compact`. At 95%, consider a handoff. Paste the handoff prompt into the original conversation, send it and copy the resulting summary into a new conversation in the same working directory. TokenWink never sends a prompt for you.
 
 The menu and hover card warn at 10% quota left, with a stronger warning at 5% and reset information at zero. The strip only shows quota when selected. Expired windows and third-party providers do not trigger quota warnings. Warnings take priority over greetings without system notifications.
 

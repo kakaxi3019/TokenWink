@@ -101,7 +101,7 @@ extension CoreTests {
     XCTAssertEqual(Metric.toggling(.quota, in: [.quota]), [.quota])
     XCTAssertEqual(Metric.toggling(.input, in: [.quota]), [.input, .quota])
     XCTAssertEqual(
-      Metric.toggling(.remaining, in: Metric.compactSet), [.input, .hit, .output, .remaining])
+      Metric.toggling(.contextPercent, in: Metric.compactSet), [.input, .hit, .output, .contextPercent])
     XCTAssertEqual(Set(Metric.allCases.map(\.rawValue)).count, 16)
   }
 

@@ -1,7 +1,68 @@
 import Cocoa
 import Core
 
+final class ChatMenu: NSMenu {
+  var rows = [(item: NSMenuItem, url: URL, title: String)]()
+  var ticker: Timer?
+
+  func render(_ chats: [URL: RunningChat], at now: Date) {
+    for (item, url, title) in rows {
+      let running = chats[url]
+      let elapsed = running?.clock?.seconds(at: now).map(TurnClock.format)
+      let text = running.map {
+        "● " + (elapsed.map { $0 + "  " } ?? "") + title + "  ·  " + $0.summary
+      } ?? title
+      guard item.title != text else { continue }
+      item.title = text
+      guard let elapsed else {
+        item.attributedTitle = nil
+        continue
+      }
+      let label = NSMutableAttributedString(string: text)
+      let font = NSFont.monospacedDigitSystemFont(
+        ofSize: NSFont.menuFont(ofSize: 0).pointSize, weight: .medium)
+      label.addAttribute(.font, value: font, range: (text as NSString).range(of: elapsed))
+      item.attributedTitle = label
+    }
+  }
+}
+
 extension Monitor: NSMenuDelegate {
+  func menuWillOpen(_ menu: NSMenu) {
+    guard let menu = menu as? ChatMenu else { return }
+    openChats = menu
+    syncChats(menu)
+  }
+
+  func menuDidClose(_ menu: NSMenu) {
+    guard let menu = menu as? ChatMenu else { return }
+    menu.ticker?.invalidate()
+    menu.ticker = nil
+    openChats = nil
+  }
+
+  func syncChats(_ menu: ChatMenu) {
+    menu.render(runningChats, at: Date())
+    guard menu.rows.contains(where: { runningChats[$0.url] != nil }) else {
+      menu.ticker?.invalidate()
+      menu.ticker = nil
+      return
+    }
+    guard menu.ticker == nil else { return }
+    // Menu tracking suspends the normal window timer. Reuse the throttled reader for completions.
+    let ticker = Timer(timeInterval: 1, repeats: true) { [weak self, weak menu] timer in
+      guard let self, let menu else {
+        timer.invalidate()
+        return
+      }
+      menu.render(self.runningChats, at: Date())
+      if !preview { self.refresh(force: !self.panel.isVisible) }
+    }
+    ticker.fireDate = Date().addingTimeInterval(1)
+    menu.ticker = ticker
+    RunLoop.main.add(ticker, forMode: .common)
+  }
+
   // AppKit asks for a submenu's contents only when the user navigates into it.
   func menuNeedsUpdate(_ menu: NSMenu) {
     guard let key = menu.identifier?.rawValue else { return }
@@ -79,14 +140,16 @@ extension Monitor: NSMenuDelegate {
       resetMenu.add(to: menu, for: current)
     }
     let scope = group(tr("统计范围 · ", "Scope · ") + modeName)
-    row(scope, tr("会话累计", "Session"), "total", mode == "total")
+    row(scope, data?.sessionTitle ?? tr("会话累计", "Session"), "total", mode == "total")
     row(scope, tr("本轮对话", "Latest turn"), "turn", mode == "turn")
     row(scope, tr("最近一次调用", "Last call"), "last", mode == "last")
     _ = group(tr("布局与字段 · ", "Layout & fields · ") + Metric.Layout(fields).name, fieldMenu())
     let following =
       pin == nil ? tr("会话 · 自动跟随", "Chat · Following") : tr("会话 · 已锁定", "Chat · Pinned")
-    let sessions = group(
-      following + (runningChats.isEmpty ? "" : " · " + Activity.label(runningChats.count)))
+    let sessions = ChatMenu()
+    sessions.delegate = self
+    _ = group(
+      following + (runningChats.isEmpty ? "" : " · " + Activity.label(runningChats.count)), sessions)
     let follow =
       pin == nil
       ? tr("自动跟随", "Follow active chat") : tr("取消锁定，自动跟随", "Unpin and follow active chat")
@@ -105,15 +168,15 @@ extension Monitor: NSMenuDelegate {
     }
     for r in recent.prefix(6) {
       let title = titles[r.id] ?? String(r.id.suffix(10))
-      let detail = runningChats[r.url].map { "● " + title + "  ·  " + $0 }
-      let selected = current?.id == r.id
-      row(sessions, detail ?? title, r.id, pin == r.id)
-      if selected {
+      row(sessions, title, r.id, pin == r.id)
+      guard let item = sessions.items.last else { continue }
+      sessions.rows.append((item, r.url, title))
+      if current?.id == r.id {
         let icon = pin == r.id ? "lock.fill" : "location.fill"
-        sessions.items.last?.image = NSImage(
+        item.image = NSImage(
           systemSymbolName: icon, accessibilityDescription: tr("当前统计会话", "Tracked chat"))
       }
-      sessions.items.last?.toolTip =
+      item.toolTip =
         pin == r.id
         ? tr("已锁定此会话", "Pinned chat") : tr("点击锁定此会话的用量", "Click to pin usage for this chat")
     }

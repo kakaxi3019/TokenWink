@@ -34,7 +34,7 @@ extension CoreTests {
     XCTAssertEqual(updated.turn, before.turn)
     XCTAssertEqual(updated.total, before.total)
     XCTAssertEqual(updated.turnCalls, 1)
-    XCTAssertEqual(updated.context?.percent, 91)
+    XCTAssertEqual(updated.context?.remainingPercent, 91)
     XCTAssertEqual(updated.turnID, "first")
     XCTAssertEqual(ValueReader().read(log, usage: updated)?.last, 0.46)
     XCTAssertEqual(UsageReader(chunk: 19).read(log), updated)
@@ -76,7 +76,7 @@ extension CoreTests {
 
   func testPresetRecognitionAndMigration() {
     XCTAssertEqual(Metric.resolved([]), Metric.standard)
-    XCTAssertEqual(Metric.resolved([.turn, .rate, .remaining, .quota]), [.input, .output, .hit])
+    XCTAssertEqual(Metric.resolved([.turn, .rate, .contextPercent, .quota]), [.input, .output, .hit])
     XCTAssertEqual(Metric.Layout([.hit, .output, .input]), .compact)
     XCTAssertEqual(Metric.Layout(Metric.standard), .standard)
     XCTAssertEqual(Metric.Layout(Metric.pro), .pro)

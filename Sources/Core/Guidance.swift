@@ -54,7 +54,7 @@ package struct Guidance {
   package let now: Date
   package init(context: ContextUsage?, quota: Quota?, source: Source, now: Date) {
     self.now = now
-    self.context = context.flatMap { Self.contextLevel($0.percent).needsAttention ? $0 : nil }
+    self.context = context.flatMap { Self.contextLevel($0.remainingPercent).needsAttention ? $0 : nil }
     if source == .openAI, let quota, !quota.isStale(at: now) {
       self.quota = [quota.primary, quota.secondary].compactMap { $0 }
         .filter { $0.reset > now && Self.quotaLevel($0.left).needsAttention }
@@ -64,12 +64,12 @@ package struct Guidance {
     }
   }
   package var critical: Bool {
-    Self.contextLevel(context?.percent ?? 100) == .critical
+    Self.contextLevel(context?.remainingPercent ?? 100) == .critical
       || Self.quotaLevel(quota?.left ?? 100) == .critical
   }
   package var message: String? {
     if quota?.left == 0 { return tr("额度用完了，右键查看重置时间", "Quota used up · Check reset") }
-    if context != nil && quota != nil { return tr("上下文和额度都偏低，先做小结", "Low context & quota · Recap") }
+    if context != nil && quota != nil { return tr("上下文快满且额度偏低，先做小结", "Low context & quota · Recap") }
     if context != nil {
       return critical
         ? tr("上下文快满了，先做个小结", "Almost full · Save a recap")
@@ -85,7 +85,7 @@ package struct Guidance {
   }
   package var title: String? {
     if context != nil && quota != nil { return tr("上下文与额度提醒", "Context and quota") }
-    if let context { return tr("上下文剩余 ", "Context left ") + context.display }
+    if let context { return tr("上下文已用 ", "Context used ") + context.usedDisplay }
     if let quota { return quota.period + tr(" 额度剩余 ", " quota left ") + quota.percent(at: now) }
     return nil
   }

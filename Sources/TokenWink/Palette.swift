@@ -59,7 +59,7 @@ final class Palette {
     }
   }
 
-  // Context is continuous. Keep alerts discrete and readable without relying on hue.
+  // Reserve coral for the same critical threshold as the menu and card.
   func contextTint(_ left: Double) -> NSColor {
     let from: NSColor
     let to: NSColor
@@ -68,8 +68,7 @@ final class Palette {
     case 60...: return cyanContext
     case 30...: (from, to, amount) = (yellow, cyanContext, (left - 30) / 30)
     case 15...: (from, to, amount) = (gold, yellow, (left - 15) / 15)
-    case 5...: (from, to, amount) = (coral, gold, (left - 5) / 10)
-    default: return coral
+    default: return Guidance.contextLevel(left) == .critical ? coral : gold
     }
     return NSColor(
       srgbRed: from.redComponent + (to.redComponent - from.redComponent) * amount,
@@ -99,18 +98,26 @@ final class Palette {
     ])
 
   // One cached decorative ring. The adjacent text carries the precise percentage.
-  private var lastRing: (percent: Int, icon: NSAttributedString)?
-  func ring(_ remaining: Double) -> NSAttributedString {
-    let percent = Int(remaining.rounded())
-    if let lastRing, lastRing.percent == percent { return lastRing.icon }
+  private var lastRing: (percent: Int, critical: Bool, icon: NSAttributedString)?
+  func ring(_ context: ContextUsage) -> NSAttributedString {
+    let remaining = context.remainingPercent
+    let percent = Int(context.usedPercent.rounded())
+    // The arc is pixel-limited, but rounding 5.4% to 5 must never trigger a red ring.
+    let critical = Guidance.contextLevel(remaining) == .critical
+    if let lastRing, lastRing.percent == percent, lastRing.critical == critical {
+      return lastRing.icon
+    }
     let trackColor = line.withAlphaComponent(light ? 0.11 : 0.2)
-    let fill = contextTint(Double(percent))
+    let fill = contextTint(remaining)
     let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { _ in
       let track = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 9, height: 9))
       track.lineWidth = 2
       trackColor.setStroke()
       track.stroke()
-      if percent > 0 {
+      if percent == 100 {
+        fill.setStroke()
+        track.stroke()
+      } else if percent > 0 {
         let arc = NSBezierPath()
         arc.appendArc(
           withCenter: NSPoint(x: 6, y: 6), radius: 4.5, startAngle: 90,
@@ -125,7 +132,7 @@ final class Palette {
     attachment.image = image
     attachment.bounds = NSRect(x: 0, y: -1.5, width: 12, height: 12)
     let icon = NSAttributedString(attachment: attachment)
-    lastRing = (percent, icon)
+    lastRing = (percent, critical, icon)
     return icon
   }
 }

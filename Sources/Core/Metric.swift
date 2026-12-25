@@ -1,18 +1,18 @@
 package enum Metric: String, CaseIterable {
   case membership, model, effort, input, miss, hit, output, rate, turn, turnCalls, turnDuration, apiValue,
-    context, remaining,
+    context, contextPercent = "remaining",  // Preserve saved field selections.
     quota, reset
   package static let standard: [Metric] = [
-    .input, .miss, .hit, .output, .rate, .remaining,
+    .input, .miss, .hit, .output, .rate, .contextPercent,
   ]
   package static let pro: [Metric] = [
-    .model, .input, .hit, .output, .rate, .turnCalls, .apiValue, .remaining, .quota,
+    .model, .input, .hit, .output, .rate, .turnCalls, .apiValue, .contextPercent, .quota,
   ]
   package static let compactSet: [Metric] = [.input, .output, .hit]
   package static func resolved(_ stored: [Metric]) -> [Metric] {
     if stored.isEmpty { return standard }
     // Only the original preset used this exact non-canonical order.
-    if stored == [.turn, .rate, .remaining, .quota] || Set(stored) == Set(compactSet) {
+    if stored == [.turn, .rate, .contextPercent, .quota] || Set(stored) == Set(compactSet) {
       return compactSet
     }
     return stored.contains(.model) ? stored.filter { $0 != .effort } : stored
@@ -55,7 +55,7 @@ package enum Metric: String, CaseIterable {
     case .turnDuration: return tr("本轮耗时", "Turn time")
     case .apiValue: return tr("API 折合", "API est.")
     case .context: return tr("上下文", "Context")
-    case .remaining: return tr("剩余", "Left")
+    case .contextPercent: return tr("已用比例", "Used %")
     case .quota: return tr("额度余量", "Quota")
     case .reset: return tr("额度重置", "Reset")
     }
