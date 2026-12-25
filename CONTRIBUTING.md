@@ -16,7 +16,7 @@ scripts/package.sh
 
 Run the export checks in a logged-in macOS desktop session. The default fixture is synthetic. For a local benchmark, pass an absolute path to a Codex rollout as the only argument. This also samples recent activity from the local catalog. The script tests all five formats on up to two replies, then benchmarks PDF generation and viewport changes on up to 277 replies. Timing excludes compilation. Memory is the test process footprint, excluding WebKit helpers. Viewport timing measures layout updates, not screen frame rates. Compare like-for-like inputs on the same hardware. Do not share private input or exported files.
 
-Run `swift format format -i -r Sources Tests` if your toolchain includes swift-format. To regenerate mock screenshots in a logged-in desktop session:
+Run `swift format format -i -r Sources Tests` if your toolchain includes swift-format. To regenerate the README animations in a logged-in desktop session, build the app first and run:
 
 ```bash
 scripts/demo.sh zh
@@ -24,6 +24,14 @@ scripts/demo.sh en
 ```
 
 Add `--movie` after the language for a silent 1080p MP4 under 30 seconds in `.build/demo/`. This requires FFmpeg with libx264. Set `FFMPEG` to its path if needed. The script uses the built app’s sample bar and hover card, a simulated chat and menus, and captured export windows with fictional data in `scripts/demo-assets/`.
+
+### Keep demo media out of Git
+
+Use `.build/` or a temporary directory for tests, previews and benchmarks. Keep `.git/` for Git. Commit the generator and small source fixtures only. GIFs and MP4s go in `.build/demo/`.
+
+1. Check both languages with sample data. Upload all four files to a dedicated media prerelease such as [demos-1](https://github.com/kakaxi3019/TokenWink/releases/tag/demos-1). Use a fresh tag like `demos-2` with `gh release create --prerelease --latest=false`. Keep earlier assets available for older READMEs.
+2. Update the English and Chinese README image sources and video links to the new release downloads. Keep the 720 px preview. The current full-size GIF links use the last source snapshot containing the demos. For new media, link the full-size GIF to its release asset.
+3. Verify public downloads against local SHA-256 hashes, check animation in the rendered READMEs, play both videos and confirm that `releases/latest` still points to the app.
 
 ## Design
 

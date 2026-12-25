@@ -17,8 +17,8 @@
 
 This build is not notarized. [Apple’s guidance](https://support.apple.com/en-us/102445) · [Upgrade from TokenBar and keep your settings](README.en.md#upgrading-from-tokenbar)
 
-<p align="center"><a href="docs/demo.en.gif"><img src="docs/demo.en.gif" width="720" alt="TokenWink follows the chat, switches totals, layouts and themes, then previews and exports replies as a PDF"></a><br>
-<sub><a href="docs/TokenWink-en.mp4">1080p video · 30 s</a> · Sample data</sub></p>
+<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/blob/demos-1/docs/demo.en.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-1/demo.en.gif" width="720" alt="TokenWink follows the chat, switches totals, layouts and themes, then previews and exports replies as a PDF"></a><br>
+<sub><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-1/TokenWink-en.mp4">Download 1080p MP4 · 30 s</a> · Sample data</sub></p>
 
 ## Using the bar
 

@@ -17,8 +17,8 @@
 
 应用未经 Apple 公证。[macOS 拦截说明](https://support.apple.com/zh-cn/102445) · [从 TokenBar 保留设置升级](GUIDE.zh-CN.md#从-tokenbar-升级)
 
-<p align="center"><a href="docs/demo.gif"><img src="docs/demo.gif" width="720" alt="TokenWink 自动跟随对话，切换统计、布局和深浅主题，预览并导出 PDF"></a><br>
-<sub><a href="docs/TokenWink-zh.mp4">高清演示 · 30 s</a> · 示例数据</sub></p>
+<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/blob/demos-1/docs/demo.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-1/demo.gif" width="720" alt="TokenWink 自动跟随对话，切换统计、布局和深浅主题，预览并导出 PDF"></a><br>
+<sub><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-1/TokenWink-zh.mp4">下载高清 MP4 · 30 秒</a> · 示例数据</sub></p>
 
 ## 使用浮条
 

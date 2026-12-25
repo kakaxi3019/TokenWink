@@ -9,7 +9,7 @@ func tr(_ zh: String, _ en: String) -> String { english ? en : zh }
 let movie = CommandLine.arguments.contains("--movie")
 let width = movie ? 1920 : 1344
 let height = movie ? 1112 : 778
-let output = URL(fileURLWithPath: tr("docs/demo.gif", "docs/demo.en.gif"))
+let output = URL(fileURLWithPath: tr(".build/demo/demo.gif", ".build/demo/demo.en.gif"))
 let chrome = NSImage(contentsOfFile: "scripts/demo-assets/chrome.png")!
 chrome.size = NSSize(width: 1480, height: 460)
 let bars = ["other", "total", "turn", "standard", "light"].map {
