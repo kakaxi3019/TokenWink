@@ -1,56 +1,6 @@
 import Cocoa
 import Core
 
-let mint = NSColor(srgbRed: 0.42, green: 0.94, blue: 0.75, alpha: 1)
-let gold = NSColor(srgbRed: 1, green: 0.74, blue: 0.44, alpha: 1)
-let blue = NSColor(srgbRed: 0.55, green: 0.80, blue: 1, alpha: 1)
-let lilac = NSColor(srgbRed: 0.79, green: 0.73, blue: 1, alpha: 1)
-let muted = NSColor(srgbRed: 0.65, green: 0.71, blue: 0.78, alpha: 1)
-
-let cyanContext = NSColor(srgbRed: 0.36, green: 0.87, blue: 1, alpha: 1)
-let coral = NSColor(srgbRed: 1, green: 0.55, blue: 0.51, alpha: 1)
-func quotaTint(_ left: Double) -> NSColor {
-  switch Guidance.quotaLevel(left) {
-  case .normal, .watch: return mint
-  case .warning: return gold
-  case .critical: return coral
-  }
-}
-
-// Context is continuous. Keep alerts discrete and readable without relying on hue.
-func contextTint(_ left: Double) -> NSColor {
-  let yellow = NSColor(srgbRed: 1, green: 0.87, blue: 0.48, alpha: 1)
-  let from: NSColor
-  let to: NSColor
-  let amount: Double
-  switch left {
-  case 60...: return cyanContext
-  case 30...: (from, to, amount) = (yellow, cyanContext, (left - 30) / 30)
-  case 15...: (from, to, amount) = (gold, yellow, (left - 15) / 15)
-  case 5...: (from, to, amount) = (coral, gold, (left - 5) / 10)
-  default: return coral
-  }
-  return NSColor(
-    srgbRed: from.redComponent + (to.redComponent - from.redComponent) * amount,
-    green: from.greenComponent + (to.greenComponent - from.greenComponent) * amount,
-    blue: from.blueComponent + (to.blueComponent - from.blueComponent) * amount, alpha: 1)
-}
-
-// Keep the symbol at text size and render it once for the dark strip.
-private let pinIcon: NSAttributedString? = {
-  let label = tr("已锁定会话", "Pinned chat")
-  let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-    .applying(.init(paletteColors: [gold]))
-  guard
-    let symbol = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: label)?
-      .withSymbolConfiguration(config)
-  else { return nil }
-  let attachment = NSTextAttachment()
-  attachment.image = symbol
-  attachment.bounds = NSRect(x: 0, y: -2, width: symbol.size.width, height: symbol.size.height)
-  return NSAttributedString(attachment: attachment)
-}()
-
 private enum FieldGroup {
   case status, model, tokens, cache, turn, limits
   init(_ metric: Metric) {
@@ -67,42 +17,10 @@ private enum FieldGroup {
 
 private enum StripTypography {
   static let caption = NSFont.systemFont(ofSize: 12)
-  static let secondary = NSColor(srgbRed: 0.73, green: 0.78, blue: 0.84, alpha: 1)
-  static let divider = NSAttributedString(
-    string: "  │  ", attributes: [.font: NSFont.systemFont(ofSize: 10),
-      .foregroundColor: NSColor.white.withAlphaComponent(0.28)])
-
-  // One cached decorative ring. The adjacent text carries the precise percentage.
-  private static var lastRing: (percent: Int, icon: NSAttributedString)?
-  static func ring(_ remaining: Double) -> NSAttributedString {
-    let percent = Int(remaining.rounded())
-    if let lastRing, lastRing.percent == percent { return lastRing.icon }
-    let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { _ in
-      let track = NSBezierPath(ovalIn: NSRect(x: 1.5, y: 1.5, width: 9, height: 9))
-      track.lineWidth = 2
-      NSColor.white.withAlphaComponent(0.2).setStroke()
-      track.stroke()
-      if percent > 0 {
-        let arc = NSBezierPath()
-        arc.appendArc(withCenter: NSPoint(x: 6, y: 6), radius: 4.5, startAngle: 90,
-          endAngle: 90 - CGFloat(percent) * 3.6, clockwise: true)
-        arc.lineWidth = 2
-        contextTint(Double(percent)).setStroke()
-        arc.stroke()
-      }
-      return true
-    }
-    let attachment = NSTextAttachment()
-    attachment.image = image
-    attachment.bounds = NSRect(x: 0, y: -1.5, width: 12, height: 12)
-    let icon = NSAttributedString(attachment: attachment)
-    lastRing = (percent, icon)
-    return icon
-  }
   static let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
   static let gap = NSAttributedString(
-    string: "   ", attributes: [.font: font, .foregroundColor: muted])
-  static let spacing = ceil(max(gap.size().width, divider.size().width))
+    string: "   ", attributes: [.font: font])
+  static let spacing = ceil(max(gap.size().width, Palette.night.divider.size().width))
   static let more = ceil(("+99" as NSString).size(withAttributes: [.font: font]).width)
   static let paragraph: NSParagraphStyle = {
     let style = NSMutableParagraphStyle()
@@ -152,9 +70,9 @@ extension Monitor {
     }
     let activity = runningChats.isEmpty ? nil : "● " + Activity.label(runningChats.count)
     if data == nil {
-      if let activity { text.append(part(activity + "   ", blue)) }
+      if let activity { text.append(part(activity + "   ", palette.blue)) }
       text.append(
-        part(waiting.message, waiting == .lostPin || waiting == .unavailable ? gold : blue))
+        part(waiting.message, waiting == .lostPin || waiting == .unavailable ? palette.gold : palette.blue))
       return text
     }
     var parts = [(text: NSAttributedString, group: FieldGroup)]()
@@ -174,39 +92,36 @@ extension Monitor {
       [Metric.input, .miss, .hit, .output, .rate, .apiValue].contains($0)
     }
     let prefix = scoped ? modeName : ""
-    if let activity { add(activity, blue) }
+    if let activity { add(activity, palette.blue) }
     if metrics.contains(.membership) {
-      add(source.badge(quota, at: now), source == .openAI ? gold : lilac)
+      add(source.badge(quota, at: now), source == .openAI ? palette.gold : palette.lilac)
     }
     if showsPin {
       let badge = NSMutableAttributedString(
-        attributedString: pinIcon ?? part(tr("锁定", "Pinned"), gold))
-      if !prefix.isEmpty { badge.append(part(" " + prefix, muted)) }
+        attributedString: palette.pinIcon ?? part(tr("锁定", "Pinned"), palette.gold))
+      if !prefix.isEmpty { badge.append(part(" " + prefix, palette.muted)) }
       parts.append((badge, .status))
     } else if !prefix.isEmpty {
-      add(prefix, muted)
+      add(prefix, palette.muted)
     }
     let advice = Guidance(context: data?.context, quota: quota, source: source, now: now)
     let valid = source == .openAI && quota?.isStale(at: now) == false
     let q = advice.quota ?? quota?.primary.flatMap { $0.reset > now ? $0 : nil } ?? quota?.secondary
-    if !minimal, let low = advice.quota, !metrics.contains(.quota) {
-      add(low.period + tr("额度 ", " quota ") + low.percent(at: now), quotaTint(low.left))
-    }
     let ctx = data?.context
-    let contextColor = ctx.map { contextTint($0.percent) } ?? muted
+    let contextColor = ctx.map { palette.contextTint($0.percent) } ?? palette.muted
     let firstMetric = parts.count
     var priority = [Int]()
     for field in metrics {
       var value: String?
-      var color = NSColor.white
+      var color = palette.ink
       switch field {
       case .membership: continue
       case .model:
         let info = modelInfo
         let title = info.model ?? tr("模型 —", "Model —")
         let combined = NSMutableAttributedString(
-          attributedString: part(title, info.model == nil ? muted : .white))
-        if let effort = info.effort { combined.append(part(" · " + effort, StripTypography.secondary)) }
+          attributedString: part(title, info.model == nil ? palette.muted : palette.ink))
+        if let effort = info.effort { combined.append(part(" · " + effort, palette.secondary)) }
         parts.append((combined, .model))
         continue
       case .effort:
@@ -214,12 +129,12 @@ extension Monitor {
       case .input: value = counts.map { compact($0.input) }
       case .hit:
         value = counts.map { compact($0.cache) }
-        if !metrics.contains(.rate) { color = mint }
+        if !metrics.contains(.rate) { color = palette.mint }
       case .miss:
         value = counts.map { compact($0.missed) }
       case .rate:
         value = counts?.rate
-        color = mint
+        color = palette.mint
       case .output:
         value = counts.map { compact($0.output) }
       case .turn:
@@ -243,10 +158,10 @@ extension Monitor {
         } else {
           value = valid ? q?.percent(at: now) : nil
         }
-        if let low = advice.quota { color = quotaTint(low.left) }
+        if let low = advice.quota { color = palette.quotaTint(low.left) }
       case .reset:
         value = valid ? q?.countdown(at: now) : nil
-        color = muted
+        color = palette.muted
       }
       if (advice.context != nil && (field == .context || field == .remaining))
         || (advice.quota != nil && field == .quota)
@@ -255,15 +170,15 @@ extension Monitor {
       }
       let name = minimal && field == .hit ? tr("缓存命中", "Cached") : field.name
       let item = NSMutableAttributedString()
-      if field == .remaining, let ctx {
-        item.append(StripTypography.ring(ctx.percent))
-        item.append(part(" ", muted))
-      }
       let title = field == .remaining && !metrics.contains(.context)
-        ? tr("上下文剩余", "Context left") : name
+        ? tr("上下文", "Context left") : name
       item.append(NSAttributedString(string: title + " ",
-        attributes: [.font: StripTypography.caption, .foregroundColor: StripTypography.secondary]))
-      item.append(part(value ?? "—", value == nil ? muted : color))
+        attributes: [.font: StripTypography.caption, .foregroundColor: palette.secondary]))
+      if field == .remaining, let ctx {
+        item.append(palette.ring(ctx.percent))
+        item.append(part(" ", palette.muted))
+      }
+      item.append(part(value ?? "—", value == nil ? palette.muted : color))
       parts.append((item, FieldGroup(field)))
     }
     let gap = StripTypography.gap
@@ -291,14 +206,14 @@ extension Monitor {
         continue
       }
       if i > 0 {
-        let separator = separatesGroups(i) ? StripTypography.divider : gap
-        text.append(i == layout.wrap ? part("\n", muted) : separator)
+        let separator = separatesGroups(i) ? palette.divider : gap
+        text.append(i == layout.wrap ? part("\n", palette.muted) : separator)
       }
       text.append(parts[i].text)
     }
     if !overflow.isEmpty {
-      text.append(layout.wrap == layout.visible ? part("\n", muted) : gap)
-      text.append(part("+" + String(overflow.count), blue))
+      text.append(layout.wrap == layout.visible ? part("\n", palette.muted) : gap)
+      text.append(part("+" + String(overflow.count), palette.blue))
     }
     text.addAttribute(
       .paragraphStyle, value: StripTypography.paragraph,

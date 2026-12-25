@@ -26,7 +26,7 @@ The bar follows your active chat and shows input, output and cached input. It mo
 - **Hover** for model calls, remaining context, available quota and estimated API costs. Actual charges may differ.
 - **Right-click** to pin a chat, change layouts or enable **Start with Codex**.
 
-**Privacy and network access** — TokenWink counts usage from local Codex logs. It never uploads chats, sends telemetry or calls models. Once per launch, the first menu opened on an eligible chat checks online through Codex for available free resets without using one. [Disable this check](PRIVACY.md#english)
+**Privacy and network access** — TokenWink counts usage from local Codex logs. It never uploads chats, sends telemetry or calls models. TokenWink checks for free resets online through Codex when it first identifies an eligible OpenAI chat after launch and whenever you open either menu. It never uses a reset. [Disable this check](PRIVACY.md#english)
 
 [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 

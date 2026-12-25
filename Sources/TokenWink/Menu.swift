@@ -126,6 +126,12 @@ extension Monitor: NSMenuDelegate {
     menu.addItem(.separator())
     let settings = group("TokenWink · " + version)
     settings.autoenablesItems = false
+    let appearance = NSMenu()
+    let title = tr("外观 · ", "Appearance · ") + theme.title
+    settings.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = appearance
+    for choice in StripTheme.allCases {
+      row(appearance, choice.title, "theme." + choice.rawValue, theme == choice)
+    }
     row(settings, tr("随 Codex 启动", "Start with Codex"), "startup", Startup.configured)
     settings.items.last?.isEnabled = !changingStartup
     row(settings, checkingRelease ? tr("正在检查…", "Checking…") : tr("检查更新…", "Check for Updates…"), "updates")
@@ -136,6 +142,13 @@ extension Monitor: NSMenuDelegate {
   @objc func select(_ i: NSMenuItem) {
     guard let k = i.representedObject as? String else { return }
     switch k {
+    case let key where key.hasPrefix("theme."):
+      guard let choice = StripTheme(rawValue: String(key.dropFirst(6))) else { return }
+      theme = choice
+      defaults.set(choice.rawValue, forKey: "stripTheme")
+      applyTheme()
+      update()
+      return
     case "startup": toggleStartup(enable: i.state != .on); return
     case "updates": checkRelease(); return
     case "quit": NSApp.terminate(nil)

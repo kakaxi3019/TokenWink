@@ -7,9 +7,18 @@ package enum Installation {
 
   // Releases through 0.3 stored Standard by removing the fields key.
   package static func initializeLayout(_ prefs: UserDefaults, domain: String, legacyAgent: Bool) {
-    guard prefs.object(forKey: "fields") == nil else { return }
     let previous = prefs.persistentDomain(forName: domain) ?? [:]
     let useStandard = legacyAgent || !previous.isEmpty
+    // Migrate only the old Standard preset once. Users can still opt back into both fields.
+    if previous["stripTheme"] == nil {
+      if let fields = previous["fields"] as? [String],
+        fields == ["input", "miss", "hit", "output", "rate", "context", "remaining"]
+      {
+        prefs.set(Metric.standard.map(\.rawValue), forKey: "fields")
+      }
+      prefs.set(useStandard ? "dark" : "system", forKey: "stripTheme")
+    }
+    guard prefs.object(forKey: "fields") == nil else { return }
     prefs.set((useStandard ? Metric.standard : Metric.compactSet).map(\.rawValue), forKey: "fields")
   }
 

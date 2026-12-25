@@ -58,7 +58,7 @@ extension Monitor {
             "resets_at": now.timeIntervalSince1970 + 12240,
           ],
           "secondary": [
-            "window_minutes": 10080, "used_percent": 45,
+            "window_minutes": 10080, "used_percent": CommandLine.arguments.contains("--low-quota") ? 90 : 45,
             "resets_at": now.timeIntervalSince1970 + 194400,
           ],
         ],

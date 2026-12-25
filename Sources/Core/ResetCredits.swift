@@ -163,3 +163,47 @@ package enum ResetReader {
     } catch { return nil }
   }
 }
+
+// Driven only by the first eligible session and explicit menu opens, never by a timer.
+package struct ResetChecks {
+  private let enabled: Bool
+  private var started = false
+  private var owner: Owner?
+  private var pending: Owner?
+  private var cached: (credits: ResetCredits, until: Date)?
+
+  package init(enabled: Bool) { self.enabled = enabled }
+
+  package mutating func begin(_ key: Owner?, menu: Bool) -> Bool {
+    guard enabled, let key, menu || !started else { return false }
+    started = true
+    if owner != key {
+      owner = key
+      cached = nil
+    }
+    guard pending == nil else { return false }
+    pending = key
+    return true
+  }
+
+  // If a different account opened the menu mid-request, serve only the latest one.
+  package mutating func finish(_ result: ResetCredits?, now: Date) -> Owner? {
+    guard pending == owner else {
+      pending = owner
+      return owner
+    }
+    pending = nil
+    cached = result.map {
+      let limit = now.addingTimeInterval(300)
+      return ($0, min(limit, $0.earliest ?? limit))
+    }
+    return nil
+  }
+
+  package func snapshot(at now: Date) -> ResetCredits? {
+    guard let cached, cached.until > now else { return nil }
+    return cached.credits
+  }
+
+  package mutating func invalidate() { cached = nil }
+}

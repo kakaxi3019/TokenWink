@@ -78,3 +78,30 @@ final class InstallationTests: XCTestCase {
     }
   }
 }
+
+extension InstallationTests {
+  func testThemeAndStandardMigration() {
+    let domain = "ThemeTests." + UUID().uuidString
+    let prefs = UserDefaults(suiteName: domain)!
+    defer { prefs.removePersistentDomain(forName: domain) }
+    func launch() { Installation.initializeLayout(prefs, domain: domain, legacyAgent: false) }
+    launch()
+    XCTAssertEqual(prefs.string(forKey: "stripTheme"), "system")
+    XCTAssertEqual(prefs.stringArray(forKey: "fields"), Metric.compactSet.map(\.rawValue))
+    let legacy = ["input", "miss", "hit", "output", "rate", "context", "remaining"]
+    prefs.setPersistentDomain(["fields": legacy, "mode": "turn"], forName: domain)
+    launch()
+    XCTAssertEqual(prefs.string(forKey: "stripTheme"), "dark")
+    XCTAssertEqual(prefs.string(forKey: "mode"), "turn")
+    XCTAssertEqual(prefs.stringArray(forKey: "fields"), legacy.filter { $0 != "context" })
+    prefs.set("light", forKey: "stripTheme")
+    prefs.set(legacy, forKey: "fields")
+    launch()
+    XCTAssertEqual(prefs.string(forKey: "stripTheme"), "light")
+    XCTAssertEqual(prefs.stringArray(forKey: "fields"), legacy)
+    let custom = ["input", "remaining", "context"]
+    prefs.setPersistentDomain(["fields": custom], forName: domain)
+    launch()
+    XCTAssertEqual(prefs.stringArray(forKey: "fields"), custom)
+  }
+}

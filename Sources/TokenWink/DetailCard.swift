@@ -3,6 +3,7 @@ import Core
 
 // A separate, click-through panel keeps the anchor and keyboard focus stable.
 final class DetailCard: NSView {
+  var palette = Palette.night
   private var extra = [(String, String?)]()
   var modelInfo: (model: String?, effort: String?) = (nil, nil)
   var modelHeight: CGFloat { modelInfo.model == nil && modelInfo.effort == nil ? 0 : 27 }
@@ -58,28 +59,27 @@ final class DetailCard: NSView {
   var now = Date()
   override var isFlipped: Bool { true }
   override func draw(_ dirtyRect: NSRect) {
-    let bg = NSColor(srgbRed: 0.068, green: 0.082, blue: 0.109, alpha: 0.99)
-    bg.setFill()
+    palette.card.setFill()
     let framePath = NSBezierPath(
       roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 17, yRadius: 17)
     framePath.fill()
-    NSColor.white.withAlphaComponent(0.17).setStroke()
+    palette.line.withAlphaComponent(0.17).setStroke()
     framePath.stroke()
     let edge = bounds.width - 20
     func label(
-      _ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat = 12, _ color: NSColor = muted,
+      _ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat = 12, _ color: NSColor? = nil,
       _ right: Bool = false
     ) {
       let attributes: [NSAttributedString.Key: Any] = [
         .font: NSFont.monospacedDigitSystemFont(
-          ofSize: size, weight: size >= 14 ? .semibold : .medium), .foregroundColor: color,
+          ofSize: size, weight: size >= 14 ? .semibold : .medium), .foregroundColor: color ?? palette.muted,
       ]
       let t = NSAttributedString(string: s, attributes: attributes)
       t.draw(at: NSPoint(x: right ? x - t.size().width : x, y: y))
     }
     func track(_ y: CGFloat, _ percent: Double?, _ color: NSColor, fade: NSColor? = nil) {
       let rect = CGRect(x: 20, y: y, width: edge - 20, height: 5)
-      NSColor.white.withAlphaComponent(0.105).setFill()
+      palette.line.withAlphaComponent(0.105).setFill()
       NSBezierPath(roundedRect: rect, xRadius: 2.5, yRadius: 2.5).fill()
       if let percent, percent > 0 {
         let fill = NSBezierPath(
@@ -95,17 +95,17 @@ final class DetailCard: NSView {
     }
     if !extra.isEmpty {
       let offset = bounds.height - extraHeight
-      NSColor.white.withAlphaComponent(0.12).setFill()
+      palette.line.withAlphaComponent(0.12).setFill()
       CGRect(x: 20, y: offset - 4, width: edge - 20, height: 1).fill()
       for (i, pair) in extra.enumerated() {
         let y = offset + CGFloat(i) * 22 + 6
-        label(pair.0, 20, y, 12, blue)
-        if let right = pair.1 { label(right, edge, y, 12, lilac, true) }
+        label(pair.0, 20, y, 12, palette.blue)
+        if let right = pair.1 { label(right, edge, y, 12, palette.lilac, true) }
       }
     }
     let turn = sample?.turn
     let badge = source.badge(quota, at: now)
-    let color = source == .openAI ? NSColor(srgbRed: 1, green: 0.82, blue: 0.46, alpha: 1) : lilac
+    let color = source == .openAI ? palette.badge : palette.lilac
     let font = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
     let width = ceil((badge as NSString).size(withAttributes: [.font: font]).width) + 22
     color.withAlphaComponent(0.13).setFill()
@@ -121,16 +121,16 @@ final class DetailCard: NSView {
         icon = "exclamationmark.triangle.fill"
         tint =
           Guidance(context: sample?.context, quota: quota, source: source, now: now).critical
-          ? coral : gold
+          ? palette.coral : palette.gold
       case .weeklyQuota:
         icon = "leaf.fill"
-        tint = mint
+        tint = palette.mint
       case .milestone:
         icon = "medal.fill"
-        tint = gold
+        tint = palette.gold
       case .easterEgg:
         icon = "sparkles"
-        tint = lilac
+        tint = palette.lilac
       case .subscription:
         icon = "crown.fill"
         tint = color
@@ -139,34 +139,34 @@ final class DetailCard: NSView {
         tint = color
       case .session:
         icon = "flag.fill"
-        tint = lilac
+        tint = palette.lilac
       case .free:
         icon = "gift.fill"
-        tint = mint
+        tint = palette.mint
       case .local:
         icon = "cpu"
-        tint = lilac
+        tint = palette.lilac
       case .custom:
         icon = "slider.horizontal.3"
-        tint = lilac
+        tint = palette.lilac
       case .longReply:
         icon = "pencil.line"
-        tint = blue
+        tint = palette.blue
       case .flow:
         icon = "waveform"
-        tint = mint
+        tint = palette.mint
       case .cache:
         icon = "bolt.fill"
-        tint = mint
+        tint = palette.mint
       case .calls:
         icon = "flame.fill"
-        tint = gold
+        tint = palette.gold
       case .volume:
         icon = "sparkles"
-        tint = lilac
+        tint = palette.lilac
       case .start:
         icon = "paperplane.fill"
-        tint = blue
+        tint = palette.blue
       }
       let available = edge - 14 - width - 32
       let measured = (reaction.text as NSString).size(withAttributes: [
@@ -207,79 +207,79 @@ final class DetailCard: NSView {
       let model = tr("模型 ", "Model ") + (modelInfo.model ?? "—")
       (model as NSString).draw(
         in: CGRect(x: 20, y: 49, width: edge - 32 - width, height: 20),
-        withAttributes: [.font: font, .foregroundColor: blue, .paragraphStyle: style])
-      label(effort, edge, 49, 12, lilac, true)
+        withAttributes: [.font: font, .foregroundColor: palette.blue, .paragraphStyle: style])
+      label(effort, edge, 49, 12, palette.lilac, true)
       NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: modelHeight)
     }
     let api = source == .openAI ? sample?.api : nil
     func usageRow(_ title: String, _ count: Int?, _ amount: Double?, _ y: CGFloat) {
-      label(title, 20, y, 13, .white)
+      label(title, 20, y, 13, palette.ink)
       let showAPI = source == .openAI
       label(
         count.map(compact) ?? "—", showAPI ? 213 : edge, y - 3, 16,
-        .white, true)
+        palette.ink, true)
       guard showAPI else { return }
       if pending {
-        label(tr("API 计算中…", "Estimating…"), edge, y, 12, muted, true)
+        label(tr("API 计算中…", "Estimating…"), edge, y, 12, palette.muted, true)
       } else if let amount {
         let text = APIValue.dollars(amount)
-        label((text.hasPrefix("<") ? "API " : "API ≈ ") + text, edge, y - 2, 14, mint, true)
+        label((text.hasPrefix("<") ? "API " : "API ≈ ") + text, edge, y - 2, 14, palette.mint, true)
       } else {
-        label(tr("折合价暂不可用", "API price unavailable"), edge, y, 13, muted, true)
+        label(tr("折合价暂不可用", "API price unavailable"), edge, y, 13, palette.muted, true)
       }
     }
     usageRow(tr("本轮用量", "This turn"), turn?.sum, api?.turn, 50)
     usageRow(tr("会话累计", "Session"), sample?.total.sum, api?.session, 79)
     let band = CGRect(x: 14, y: 106, width: bounds.width - 28, height: 36)
-    mint.withAlphaComponent(0.075).setFill()
+    palette.mint.withAlphaComponent(0.075).setFill()
     NSBezierPath(roundedRect: band, xRadius: 9, yRadius: 9).fill()
-    label(tr("缓存输入", "Cached"), 24, 116, 12, mint)
-    label(turn.map { compact($0.cache) } ?? "—", 90, 114, 14, mint)
-    label(tr("命中率 ", "Hit rate ") + (turn?.rate ?? "—"), edge - 4, 116, 12, mint, true)
+    label(tr("缓存输入", "Cached"), 24, 116, 12, palette.mint)
+    label(turn.map { compact($0.cache) } ?? "—", 90, 114, 14, palette.mint)
+    label(tr("命中率 ", "Hit rate ") + (turn?.rate ?? "—"), edge - 4, 116, 12, palette.mint, true)
     for (x, name, value, color) in [
-      (CGFloat(20), tr("模型调用", "Calls"), sample?.turnCalls, blue),
-      (132, tr("未缓存输入", "Uncached"), turn?.missed, gold),
-      (267, tr("输出", "Output"), turn?.output, blue),
+      (CGFloat(20), tr("模型调用", "Calls"), sample?.turnCalls, palette.blue),
+      (132, tr("未缓存输入", "Uncached"), turn?.missed, palette.gold),
+      (267, tr("输出", "Output"), turn?.output, palette.blue),
     ] {
       label(name, x, 152)
       let count = name == tr("模型调用", "Calls")
       let text = value.map(count ? exact : compact) ?? "—"
       label(text + (count && value != nil ? tr(" 次", "") : ""), x, 170, 18, color)
     }
-    NSColor.white.withAlphaComponent(0.12).setFill()
+    palette.line.withAlphaComponent(0.12).setFill()
     CGRect(x: 20, y: 207, width: edge - 20, height: 1).fill()
     let ctx = sample?.context
-    let contextColor = ctx.map { contextTint($0.percent) } ?? muted
-    label(tr("上下文剩余", "Context left"), 20, 223, 13, .white)
+    let contextColor = ctx.map { palette.contextTint($0.percent) } ?? palette.muted
+    label(tr("上下文剩余", "Context left"), 20, 223, 13, palette.ink)
     label(
       ctx.map { compact($0.remaining) + " / " + compact($0.limit) + "   " + $0.display } ?? "—",
       edge, 223, 12, contextColor, true)
     let fade = ctx.map { context -> NSColor in
-      let color = contextTint(context.percent + 12)
+      let color = palette.contextTint(context.percent + 12)
       return NSColor(
         srgbRed: color.redComponent * 0.82, green: color.greenComponent * 0.92,
         blue: min(1, color.blueComponent * 1.13), alpha: 1)
     }
     track(248, ctx?.percent, contextColor, fade: fade)
     if source != .openAI {
-      label(tr("接入方式", "Provider"), 20, 272, 13, .white)
+      label(tr("接入方式", "Provider"), 20, 272, 13, palette.ink)
       label(
-        source == .unknown ? tr("来源待确认", "Unknown") : tr("自定义服务", "Custom"), edge, 272, 12, lilac,
+        source == .unknown ? tr("来源待确认", "Unknown") : tr("自定义服务", "Custom"), edge, 272, 12, palette.lilac,
         true)
       label(tr("此会话不显示 ChatGPT 套餐和额度", "ChatGPT plan and quota don't apply to this chat"), 20, 303)
       return
     }
-    label(tr("订阅额度剩余", "Quota left"), 20, 272, 13, .white)
+    label(tr("订阅额度剩余", "Quota left"), 20, 272, 13, palette.ink)
     let stale = quota?.isStale(at: now) ?? true
     if let q = quota {
       let t = q.timestamp.formatted(date: .omitted, time: .shortened)
       label(
-        (stale ? tr("快照已过期 · ", "Stale · ") : tr("快照 · ", "As of · ")) + t, edge, 273, 11, muted,
+        (stale ? tr("快照已过期 · ", "Stale · ") : tr("快照 · ", "As of · ")) + t, edge, 273, 11, palette.muted,
         true)
     }
     let windows = [quota?.primary, quota?.secondary].compactMap { $0 }
     if let history = quota?.history(at: now) {
-      label(tr("上次剩余  ", "Last known  ") + history, 20, 305, 12, muted)
+      label(tr("上次剩余  ", "Last known  ") + history, 20, 305, 12, palette.muted)
       return
     }
     if windows.isEmpty || stale {
@@ -289,10 +289,10 @@ final class DetailCard: NSView {
     for (index, w) in windows.enumerated() {
       let y = CGFloat(301 + index * 46)
       let left = w.reset > now ? w.left : nil
-      let quotaColor = quotaTint(left ?? 100)
+      let quotaColor = palette.quotaTint(left ?? 100)
       label(w.period + "   " + w.percent(at: now), 20, y, 12, quotaColor)
       label(
-        w.countdown(at: now) + (left == nil ? "" : tr("后重置", " to reset")), edge, y, 12, muted, true
+        w.countdown(at: now) + (left == nil ? "" : tr("后重置", " to reset")), edge, y, 12, palette.muted, true
       )
       track(y + 21, left, quotaColor)
     }

@@ -1,93 +1,64 @@
 import Cocoa
 import Core
 
-// One automatic attempt per launch, shared by the strip and status menus.
 final class ResetMenu: NSObject {
   private weak var item: NSMenuItem?
-  private var owner: Owner?
-  private var autoCheckPending = !defaults.bool(forKey: "disableAutomaticResetCheck")
-  private var loading = false
-  private var last: (value: ResetCredits, until: Date)?
-  private var failed = false
+  private let enabled = !defaults.bool(forKey: "disableAutomaticResetCheck")
+  private lazy var checks = ResetChecks(enabled: enabled)
+
+  func onStartup(_ key: Owner?) {
+    if let key, checks.begin(key, menu: false) { query(key) }
+  }
 
   func add(to menu: NSMenu, for record: Record) {
-    guard let key = record.resetOwner else { return }
-    if owner != key {
-      owner = key
-      last = nil
-      failed = false
-    }
+    guard enabled, let key = record.resetOwner else { return }
     let row = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
     row.image = NSImage(systemSymbolName: "arrow.clockwise.circle", accessibilityDescription: nil)
     row.target = self
-    row.representedObject = key
     item = row
-    if autoCheckPending {
-      autoCheckPending = false
-      check(row)
-    } else {
-      render()
-    }
+    let start = checks.begin(key, menu: true)
+    render(loading: true)
+    if start { query(key) }
   }
 
-  private func render() {
+  private func render(loading: Bool) {
     guard let item else { return }
-    if let last, last.until <= Date() { self.last = nil }
-    if loading {
-      item.title = tr("正在查询重置次数…", "Checking saved resets…")
-      item.action = nil
-      item.isEnabled = false
-      item.toolTip = tr("通过 Codex 联网查询，不消耗重置次数。", "Online check via Codex. No reset will be used.")
-    } else if let value = last?.value {
-      guard let title = value.menuTitle else {
-        item.action = nil
-        item.isEnabled = false
-        item.isHidden = true
-        return
-      }
+    let value = checks.snapshot(at: Date())
+    item.isHidden = value?.count == 0
+    if let title = value?.menuTitle {
       item.title = title + " ↗"
       item.action = #selector(openUsage)
+      item.isEnabled = true
       item.toolTip = tr(
         "前往 ChatGPT 官网查看，不会自动重置。",
         "View usage on ChatGPT.com. No reset will be used.")
     } else {
-      item.title =
-        !failed
-        ? tr("查询可用重置次数（联网）", "Check saved resets (online)")
-        : tr("重置次数暂不可用 · 联网重试", "Resets unavailable · Retry online")
-      item.action = #selector(check(_:))
-      item.toolTip = tr(
-        "通过 Codex 只读查询。再次打开菜单查看结果，不会使用重置次数。",
-        "Read-only check via Codex. Reopen this menu for results. No reset will be used.")
+      item.title = loading
+        ? tr("正在查询重置次数…", "Checking saved resets…")
+        : tr("重置次数暂不可用", "Saved resets unavailable")
+      item.action = nil
+      item.isEnabled = false
+      item.toolTip = nil
     }
-    item.isEnabled = !loading
   }
 
-  @objc private func check(_ sender: NSMenuItem) {
-    guard !loading, let key = sender.representedObject as? Owner, key == owner else { return }
-    loading = true
-    render()
+  private func query(_ key: Owner) {
     let bundle = NSRunningApplication.runningApplications(withBundleIdentifier: codexID).first?
       .bundleURL
     DispatchQueue.global(qos: .utility).async {
       let result = bundle.flatMap { ResetReader.read(bundle: $0, owner: key) }
       RunLoop.main.perform(inModes: [.eventTracking, .default]) { [self] in
-        loading = false
-        if owner == key {
-          failed = result == nil
-          last = result.map { value in
-            // Keep a confirmed zero quiet until relaunch or a change of owner.
-            let until = value.count == 0 ? Date.distantFuture : Date().addingTimeInterval(300)
-            return (value, min(until, value.earliest ?? until))
-          }
+        if let next = checks.finish(result, now: Date()) {
+          query(next)
+        } else {
+          render(loading: false)
         }
-        render()
       }
     }
   }
 
   @objc private func openUsage() {
-    last = nil
+    checks.invalidate()
     if !NSWorkspace.shared.open(CodexTools.usage) {
       NSWorkspace.shared.open(CodexTools.settings)
     }

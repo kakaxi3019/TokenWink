@@ -134,3 +134,44 @@ extension ResetCreditsTests {
     }
   }
 }
+
+extension ResetCreditsTests {
+  func testStartupAndMenuChecks() {
+    var checks = ResetChecks(enabled: true)
+    XCTAssertFalse(checks.begin(nil, menu: false))
+    XCTAssertTrue(checks.begin(owner, menu: false))
+    XCTAssertFalse(checks.begin(owner, menu: true))
+    XCTAssertNil(checks.finish(read(0, []), now: now))
+    XCTAssertEqual(checks.snapshot(at: now)?.count, 0)
+    XCTAssertFalse(checks.begin(owner, menu: false))
+    XCTAssertTrue(checks.begin(owner, menu: true))
+    XCTAssertNil(checks.finish(read(2, [row("a", 90), row("b", 120)]), now: now))
+    XCTAssertEqual(checks.snapshot(at: now)?.count, 2)
+    XCTAssertNil(checks.snapshot(at: now.addingTimeInterval(90)))
+    XCTAssertTrue(checks.begin(owner, menu: true))
+    XCTAssertNil(checks.finish(nil, now: now))
+    XCTAssertNil(checks.snapshot(at: now))
+    XCTAssertFalse(checks.begin(owner, menu: false))
+    XCTAssertTrue(checks.begin(owner, menu: true))
+  }
+
+  func testResetCheckIsolationAndOptOut() {
+    var disabled = ResetChecks(enabled: false)
+    XCTAssertFalse(disabled.begin(owner, menu: false))
+    XCTAssertFalse(disabled.begin(owner, menu: true))
+    var checks = ResetChecks(enabled: true)
+    let other = Owner("b", "u")!
+    XCTAssertTrue(checks.begin(owner, menu: true))
+    XCTAssertFalse(checks.begin(other, menu: false))
+    XCTAssertFalse(checks.begin(other, menu: true))
+    XCTAssertEqual(checks.finish(read(1, nil), now: now), other)
+    XCTAssertNil(checks.snapshot(at: now))
+    let reply = decode(["accountId": "b", "rateLimitResetCredits": ["availableCount": 3]])
+    let credits = ResetCredits(reply, owner: other, userID: "u", now: now)
+    XCTAssertNil(checks.finish(credits, now: now))
+    XCTAssertEqual(checks.snapshot(at: now)?.count, 3)
+    XCTAssertNil(checks.snapshot(at: now.addingTimeInterval(300)))
+    XCTAssertTrue(checks.begin(owner, menu: true))
+    XCTAssertNil(checks.snapshot(at: now))
+  }
+}

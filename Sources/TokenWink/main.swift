@@ -58,6 +58,10 @@ final class Monitor: NSObject, NSApplicationDelegate {
   }
   var hoverTimer: Timer?
   var reactionSession: String?
+  var theme: StripTheme = preview
+    ? (CommandLine.arguments.contains("--light") ? .light : .dark)
+    : StripTheme(rawValue: defaults.string(forKey: "stripTheme") ?? "") ?? .system
+  var palette = Palette.night
   let card = DetailCard()
   let details = NSPanel(
     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
@@ -84,10 +88,15 @@ final class Monitor: NSObject, NSApplicationDelegate {
     panel.contentView = bar
     bar.wantsLayer = true
     bar.layer?.cornerRadius = 15
-    bar.layer?.backgroundColor =
-      NSColor(srgbRed: 0.075, green: 0.095, blue: 0.125, alpha: 0.88).cgColor
     bar.layer?.borderWidth = 0.5
-    bar.layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
+    applyTheme()
+    bar.appearanceChanged = { [weak self] in
+      guard let self, self.theme == .system,
+        self.theme.palette(for: self.bar.effectiveAppearance) !== self.palette
+      else { return }
+      self.applyTheme()
+      self.update()
+    }
     label.frame = NSRect(x: 4, y: 7, width: 572, height: 17)
     label.alignment = .center
     bar.addSubview(label)
@@ -277,6 +286,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         self.quota = report
         self.milestones = stats
         self.current = chosen
+        if !preview { self.resetMenu.onStartup(chosen?.resetOwner) }
         self.data = values
         self.titles = index
         self.update()
@@ -352,7 +362,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
     label.frame = NSRect(x: 4, y: floor((size.height - h) / 2), width: width - 8, height: h)
     label.attributedStringValue = s
     let spoken = (showsPin && data != nil ? tr("已锁定会话，", "Pinned chat, ") : "")
-      + s.string.replacingOccurrences(of: "\u{FFFC}", with: "")
+      + s.string.replacingOccurrences(of: "上下文 \u{FFFC}", with: "上下文剩余")
+        .replacingOccurrences(of: "\u{FFFC}", with: "")
     label.setAccessibilityLabel(([spoken] + overflow).joined(separator: ", "))
     if details.isVisible { drawDetails() }
     if preview {

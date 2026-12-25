@@ -46,6 +46,11 @@ struct WindowProbe {
   }
 }
 class Strip: NSView {
+  var appearanceChanged: (() -> Void)?
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    appearanceChanged?()
+  }
   var hover: ((Bool) -> Void)?
   override func updateTrackingAreas() {
     super.updateTrackingAreas()

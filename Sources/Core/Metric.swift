@@ -3,7 +3,7 @@ package enum Metric: String, CaseIterable {
     context, remaining,
     quota, reset
   package static let standard: [Metric] = [
-    .input, .miss, .hit, .output, .rate, .context, .remaining,
+    .input, .miss, .hit, .output, .rate, .remaining,
   ]
   package static let pro: [Metric] = [
     .model, .input, .hit, .output, .rate, .turnCalls, .apiValue, .remaining, .quota,

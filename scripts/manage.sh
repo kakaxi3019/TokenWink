@@ -74,8 +74,9 @@ for pid in $(pgrep -u "$(id -u)" -x "$executable" || true); do
 done
 if [[ "$1" = install ]] && ! defaults read "$bundle" fields >/dev/null 2>&1; then
   if [[ -d "$installed" ]]; then
-    defaults write "$bundle" fields -array input miss hit output rate context remaining
+    defaults write "$bundle" fields -array input miss hit output rate remaining
   elif ! defaults read "$bundle" >/dev/null 2>&1; then
+    defaults write "$bundle" stripTheme -string system
     defaults write "$bundle" fields -array input output hit
   fi
 fi
