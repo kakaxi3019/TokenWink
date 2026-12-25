@@ -16,14 +16,14 @@ extension Monitor {
     title.font = .systemFont(ofSize: 13, weight: .semibold)
     title.textColor = palette.ink
     let message = NSTextField(labelWithString: tr(
-      "点击菜单栏仪表盘图标，选择「显示浮条」",
-      "Click the menu bar gauge and choose “Show bar”."))
+      "点击菜单栏的 T 图标，选择「显示浮条」",
+      "Click the T in the menu bar and choose “Show bar”."))
     message.font = .systemFont(ofSize: 12)
     message.textColor = palette.secondary
     title.sizeToFit()
     message.sizeToFit()
     let icon = NSImageView(frame: NSRect(x: 13, y: 20, width: 22, height: 22))
-    icon.image = button.image ?? NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
+    icon.image = Self.brandMark
     icon.imageScaling = .scaleProportionallyUpOrDown
     icon.contentTintColor = palette.blue
     title.setFrameOrigin(NSPoint(x: 44, y: 32))

@@ -117,9 +117,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
     label.frame = NSRect(x: 4, y: 7, width: 572, height: 17)
     label.alignment = .center
     bar.addSubview(label)
-    item.button?.image = NSImage(
-      systemSymbolName: "gauge.with.dots.needle.50percent", accessibilityDescription: "Codex Token")
-    if item.button?.image == nil { item.button?.title = "T" }
+    item.button?.image = Self.brandMark
+    item.button?.setAccessibilityLabel("TokenWink")
     item.button?.target = self
     item.button?.action = #selector(openMenu)
     bar.click = { [weak self] in self?.toggleScope() }

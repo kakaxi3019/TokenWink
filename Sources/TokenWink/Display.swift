@@ -261,12 +261,6 @@ extension Monitor {
       item.state = current == preset ? .on : .off
     }
     menu.addItem(.separator())
-    let border = option(tr("边框随额度变化", "Dynamic quota border"), "quotaBorder")
-    border.state = quotaBorderEnabled ? .on : .off
-    border.toolTip = tr(
-      "单周期显示整圈，双周期上短下长。关闭后保留普通边框。",
-      "One limit uses the full border. With two, the shorter period is on top.")
-    menu.addItem(.separator())
     for field in Metric.allCases {
       if field == .input || field == .context || field == .quota { menu.addItem(.separator()) }
       let name: String

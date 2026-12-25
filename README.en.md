@@ -4,7 +4,7 @@ TokenWink is an independent personal project, not an official Codex app. It is n
 
 [Quick start](README.md) · [简体中文](GUIDE.zh-CN.md) · [Contributing](CONTRIBUTING.md) · [Contact](mailto:jupiter3019@163.com)
 
-Choose **TokenWink → Appearance** to match macOS or select Light or Dark for the strip and hover card. New installs follow the system. Upgrades keep the dark theme. Standard shows context usage as a ring and percentage. Hover for counts or enable **Context used** on the strip.
+Choose **Appearance** to match macOS or select Light or Dark for the strip and hover card. New installs follow the system. Upgrades keep the dark theme. Standard shows context usage as a ring and percentage. Hover for counts or enable **Context used** on the strip.
 
 The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 16 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. The Calls field always counts model calls in the latest turn. Turn time shows elapsed wall time, including tools and waits. It follows the selected chat and stops showing live time after five minutes without log activity. Open Chat for a snapshot of active timers. On completion the card shows the duration and time to first token reported by Codex when available. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
 
@@ -36,7 +36,7 @@ The hover card counts increases in cumulative usage during the current task as m
 
 The ring and percentage both show context usage. Cyan (40% or less) fades through yellow (70%) to amber (85%). Coral appears at 95% usage. At 85%, consider entering `/compact` in Codex. At 95%, use **Codex tools → Copy handoff prompt** to prepare a handoff. Paste the handoff prompt into the original conversation, send it and copy the resulting summary into a new conversation in the same working directory. TokenWink never sends a prompt for you.
 
-One quota window uses the full border. With two, the upper half tracks the shorter window (usually 5 hours) and the lower half tracks the longer one (usually 7 days). Each shows the fraction left. An expired half stays blank until a new snapshot arrives. The border, quota figures and hover card use mint above 10%, amber at 10% or less and coral at 5% or less. The red line pulses gently until zero, when a faint static outline remains. Reduce Motion disables the pulse. Turn off **Dynamic quota border** under **Layout & fields**. API, third-party and unverified sessions keep the normal border.
+One quota window uses the full border. With two, the upper half tracks the shorter window (usually 5 hours) and the lower half tracks the longer one (usually 7 days). Each shows the fraction left. An expired half stays blank until a new snapshot arrives. The border, quota figures and hover card use mint above 10%, amber at 10% or less and coral at 5% or less. The red line pulses gently until zero, when a faint static outline remains. Reduce Motion disables the pulse. Turn off **Quota progress border** under **Appearance**. API, third-party and unverified sessions keep the normal border.
 
 The hover card warns at 10% quota left, with a stronger warning at 5% and reset information at zero. Optional quota and reset fields show both periods separately. Expired windows and third-party providers do not trigger quota warnings. Warnings take priority over greetings without system notifications.
 
@@ -89,7 +89,7 @@ The installer compiles and ad hoc signs the app locally, installs it in `~/Appli
 
 ## Reading the bar
 
-Open a local thread and wait for a model call to finish. The bar appears near the frontmost Codex window. When there is no room below the window, the bar moves to the top to keep the composer clear. Drag to reposition it. Top and bottom positions are saved separately. Right-click the bar or click the menu bar gauge. Choose Scope to view the last model call.
+Open a local thread and wait for a model call to finish. The bar appears near the frontmost Codex window. When there is no room below the window, the bar moves to the top to keep the composer clear. Drag to reposition it. Top and bottom positions are saved separately. Right-click the bar or click the T icon in the menu bar. Choose Scope to view the last model call.
 
 | Label | Meaning |
 | --- | --- |
@@ -100,7 +100,7 @@ Open a local thread and wait for a model call to finish. The bar appears near th
 
 Turn totals use the change in cumulative input and output since task_started. Missing markers or tasks exceeding the 16 MiB cold lookup budget can leave this blank. The quota fields (Quota and Reset) use the latest local snapshot across recent OpenAI threads with the same account, user and plan. Without both identity fields in the local index, only the current chat is used. The enabled quota fields and hover card show both active windows when available. After 15 minutes, the card labels remaining amounts as historical. Each amount disappears at its scheduled reset. Snapshots describe recorded usage and may lag behind your account page.
 
-Context-only compaction records update the context gauge without replacing the last real call. The denominator is the full reported window. Codex CLI may subtract a fixed baseline before computing its percentage. Usage does not determine charges or plan limits. The gold lock indicates a pinned thread. Choose Chat → Unpin and follow active chat to follow navigation again. The first time you hide the bar, a hint appears for three seconds. Click the menu bar gauge and choose **Show bar** at the top to restore it. Use **Reset position** to reset placement.
+Context-only compaction records update the context gauge without replacing the last real call. The denominator is the full reported window. Codex CLI may subtract a fixed baseline before computing its percentage. Usage does not determine charges or plan limits. The gold lock indicates a pinned thread. Choose Chat → Unpin and follow active chat to follow navigation again. The first time you hide the bar, a hint appears for three seconds. Click the T icon in the menu bar and choose **Show bar** at the top to restore it. Use **Reset position** to reset placement.
 
 ## Privacy and limitations
 

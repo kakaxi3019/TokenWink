@@ -28,6 +28,29 @@ final class ChatMenu: NSMenu {
 }
 
 extension Monitor: NSMenuDelegate {
+  // One template for the menu bar and restore hint, drawn at the display scale.
+  static let brandMark: NSImage = {
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+      func capsule(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
+        let radius = min(width, height) / 2
+        NSBezierPath(
+          roundedRect: NSRect(x: x, y: y, width: width, height: height),
+          xRadius: radius, yRadius: radius
+        ).fill()
+      }
+      NSColor.black.setFill()
+      capsule(1, 12.5, 16, 3.5)
+      capsule(2.5, 5.5, 3, 5.5)
+      capsule(7.5, 2, 3, 9)
+      capsule(12.5, 8, 3, 3)
+      return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "TokenWink"
+    return image
+  }()
+
+
   func menuWillOpen(_ menu: NSMenu) {
     guard let menu = menu as? ChatMenu else { return }
     openChats = menu
@@ -125,6 +148,15 @@ extension Monitor: NSMenuDelegate {
     row(scope, tr("本轮对话", "Latest turn"), "turn", mode == "turn")
     row(scope, tr("最近一次调用", "Last call"), "last", mode == "last")
     _ = group(tr("布局与字段 · ", "Layout & fields · ") + Metric.Layout(fields).name, fieldMenu())
+    let appearance = group(tr("外观 · ", "Appearance · ") + theme.title)
+    for choice in StripTheme.allCases {
+      row(appearance, choice.title, "theme." + choice.rawValue, theme == choice)
+    }
+    appearance.addItem(.separator())
+    row(appearance, tr("额度进度边框", "Quota progress border"), "quotaBorder", quotaBorderEnabled)
+    appearance.items.last?.toolTip = tr(
+      "边框显示订阅剩余额度，额度较低时轻微呼吸提醒。",
+      "The border shows your remaining plan quota and gently pulses when it’s low.")
     let following =
       pin == nil ? tr("会话 · 自动跟随", "Chat · Following") : tr("会话 · 已锁定", "Chat · Pinned")
     let sessions = ChatMenu()
@@ -172,12 +204,6 @@ extension Monitor: NSMenuDelegate {
     menu.addItem(.separator())
     let settings = group("TokenWink · " + version)
     settings.autoenablesItems = false
-    let appearance = NSMenu()
-    let title = tr("外观 · ", "Appearance · ") + theme.title
-    settings.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = appearance
-    for choice in StripTheme.allCases {
-      row(appearance, choice.title, "theme." + choice.rawValue, theme == choice)
-    }
     row(settings, tr("随 Codex 启动", "Start with Codex"), "startup", Startup.configured)
     settings.items.last?.isEnabled = !changingStartup
     row(settings, checkingRelease ? tr("正在检查…", "Checking…") : tr("检查更新…", "Check for Updates…"), "updates")
