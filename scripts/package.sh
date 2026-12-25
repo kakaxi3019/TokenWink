@@ -49,14 +49,36 @@ for tool in TokenWink Watcher; do
     *) echo "Missing architecture in $tool" >&2; exit 1 ;;
   esac
 done
-dmg=TokenWink.dmg
-ln -s /Applications "$stage/check/Applications"
-hdiutil create -volname TokenWink -fs HFS+ -format UDZO -srcfolder "$stage/check" "$stage/$dmg"
-hdiutil verify "$stage/$dmg"
+
+# Extract the already signed slices, including the startup helper. This keeps
+# each CPU's executable identical to the one in the universal download.
+assets=("$name")
+for arch in universal arm64 x86_64; do
+  if [[ $arch == universal ]]; then
+    root="$stage/check"
+    dmg=TokenWink.dmg
+  else
+    root="$stage/$arch"
+    dmg="TokenWink-$arch.dmg"
+    thin="$root/TokenWink.app"
+    ditto "$verified" "$thin"
+    for tool in TokenWink Watcher; do
+      file="$thin/Contents/MacOS/$tool"
+      lipo "$verified/Contents/MacOS/$tool" -thin "$arch" -output "$file"
+      test -x "$file"
+      test "$(lipo -archs "$file")" = "$arch"
+    done
+    codesign --verify --deep --strict "$thin"
+  fi
+  ln -s /Applications "$root/Applications"
+  hdiutil create -quiet -volname TokenWink -fs HFS+ -format ULMO -srcfolder "$root" "$stage/$dmg"
+  hdiutil verify -quiet "$stage/$dmg"
+  assets+=("$dmg")
+done
+
 mkdir -p .build/packages
-mv "$stage/$name" "$stage/$dmg" .build/packages/
-cd .build/packages
-for asset in "$name" "$dmg"; do
-  shasum -a 256 "$asset" > "$asset.sha256"
-  shasum -a 256 -c "$asset.sha256"
+for asset in "${assets[@]}"; do
+  (cd "$stage" && stat -f '%N %z bytes' "$asset" && shasum -a 256 "$asset" > "$asset.sha256")
+  mv "$stage/$asset" "$stage/$asset.sha256" .build/packages/
+  (cd .build/packages && shasum -a 256 -c "$asset.sha256")
 done
