@@ -33,6 +33,8 @@ extension Monitor {
 
 @MainActor
 final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
+  nonisolated static var exportTitle: String { tr("导出对话内容", "Export conversation") }
+
   let window = NSWindow(
     contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable, .resizable],
     backing: .buffered, defer: false)
@@ -69,7 +71,7 @@ final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
     self.file = file
     self.title = title
     super.init()
-    window.title = tr("导出回复", "Export replies")
+    window.title = Self.exportTitle
     window.delegate = self
     window.isReleasedWhenClosed = false
     window.contentViewController = NSHostingController(rootView: ReplyPicker(model: self))

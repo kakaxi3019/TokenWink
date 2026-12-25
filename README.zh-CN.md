@@ -20,14 +20,25 @@
 
 - **单击**切换本轮用量和会话累计。
 - **悬停**查看调用次数、上下文占用、剩余额度和 API 估价。
-- **右键**自选字段、锁定会话，或[导出对话内容](GUIDE.zh-CN.md#导出回复)（PDF、Markdown、长图等）。
+- **右键**自选字段、锁定会话，或[导出对话内容](GUIDE.zh-CN.md#导出对话内容)（PDF、Markdown、长图等）。
 
 <details>
 <summary>查看悬停卡片和额度边框说明</summary>
 
 <p align="center"><img src="docs/details.png" width="345" alt="悬停卡片展示本轮明细、累计用量、API 估价和两档额度"></p>
 
-只有一个额度周期时，上下沿显示同一余量。有两档时，上沿看短周期，下沿看长周期。识别为 API 或第三方接入时不显示订阅额度边框。
+<p align="center">
+  <strong>只有周额度 · 整圈显示剩余比例（55%）</strong><br>
+  <img src="docs/one-limit.zh.png" width="490" alt="只有周额度 · 整圈显示剩余比例（55%）">
+</p>
+
+<p align="center">
+  <strong>同时有 5 小时额度和周额度</strong><br>
+  <sub>上沿 · 5 小时剩余 72%　下沿 · 周额度剩余 55%</sub><br>
+  <img src="docs/preview.png" width="490" alt="上沿显示 5 小时额度剩余 72%，下沿显示周额度剩余 55%">
+</p>
+
+<p align="center"><sub>API 和第三方接入不显示额度进度边框。</sub></p>
 
 </details>
 

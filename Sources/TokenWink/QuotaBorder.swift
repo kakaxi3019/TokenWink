@@ -3,7 +3,7 @@ import Core
 
 // Top paths start at bottom center. Reverse vertically for the lower half.
 private final class QuotaArc {
-  enum Span { case top, bottom }
+  enum Span { case full, top, bottom }
   private var span: Span?
   private let stroke = CAShapeLayer()
   private var lastLeft: Double?
@@ -74,7 +74,7 @@ private final class QuotaArc {
     stroke.strokeColor = left == 0 ? nil : palette.quotaTint(left).cgColor
     stroke.fillColor = left == 0 ? palette.coral.cgColor : nil
     stroke.lineWidth = 1.85
-    let extent = left / 400
+    let extent = left / (span == .full ? 200 : 400)
     stroke.strokeStart = 0.5 - extent
     stroke.strokeEnd = 0.5 + extent
   }
@@ -89,9 +89,11 @@ final class QuotaBorder {
       guard let window, window.reset > now else { return nil }
       return window.left
     }
-    upper.update(on: host, left: left(windows.first), span: .top,
+    // Keep both slots until the next snapshot, even if one has expired.
+    let dual = windows.count == 2
+    upper.update(on: host, left: left(windows.first), span: dual ? .top : .full,
       palette: palette, reduceMotion: reduceMotion)
-    lower.update(on: host, left: left(windows.last), span: .bottom,
+    lower.update(on: host, left: dual ? left(windows.last) : nil, span: .bottom,
       palette: palette, reduceMotion: reduceMotion)
   }
 }

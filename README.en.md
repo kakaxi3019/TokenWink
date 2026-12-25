@@ -11,9 +11,11 @@ The interface follows your system language at launch. Hover for 250 ms to see th
 <p><img src="docs/english.png" width="650" alt="Dark theme with context used"><br>
 <img src="docs/light.en.png" width="650" alt="Light theme with the same sample usage"></p>
 
-### Export replies
+<a id="export-replies"></a>
 
-Right-click → **Export replies…** to save the latest completed reply, select one or more previous replies, or use **Select all** for the entire chat. When searching, Select matches applies only to the search results. **Include my questions** starts off and remembers your choice across chats. The list shows newest first. Files use chronological order.
+### Export conversation
+
+Right-click the bar and choose **Export conversation…**. By default, only the latest completed reply is selected. Choose individual replies or use **Select all** for all replies in this chat. When searching, Select matches applies only to the search results. **Include my questions** starts off and remembers your choice across chats. The list shows newest first. Files use chronological order.
 
 **Preview** shows the generated file. Page through a PDF, zoom into a long image or check the Markdown source. Press Esc to return. **Export** saves the same bytes while your choices stay unchanged. You can also export directly.
 
@@ -51,7 +53,7 @@ The hover card counts increases in cumulative usage during the current task as m
 
 The ring and percentage both show context usage. Cyan (40% or less) fades through yellow (70%) to amber (85%). Coral appears at 95% usage. At 85%, consider entering `/compact` in Codex. At 95%, use **Codex tools → Copy handoff prompt** to prepare a handoff. Paste the handoff prompt into the original conversation, send it and copy the resulting summary into a new conversation in the same working directory. TokenWink never sends a prompt for you.
 
-For a single limit, the top and bottom edges show the same remaining percentage. With two, the upper half tracks the shorter window (usually 5 hours) and the lower half tracks the longer one (usually 7 days). Each shows the fraction left. An expired half stays blank until a new snapshot arrives. The border, quota figures and hover card use mint above 10%, amber at 10% or less and coral at 5% or less. The red line pulses gently until zero, when a short, steady coral dash marks the exhausted period. Reduce Motion disables the pulse. Turn off **Quota progress border** under **Appearance**. API, third-party and unverified sessions keep the normal border.
+With a weekly quota only, one continuous line around the bar shows the remaining weekly allowance. When both quotas apply, the top edge shows the remaining 5-hour quota and the bottom edge shows the remaining weekly quota. An expired half stays blank until a new snapshot arrives. The border, quota figures and hover card use mint above 10%, amber at 10% or less and coral at 5% or less. The red line pulses gently until zero, when a short, steady coral dash marks the exhausted period. Reduce Motion disables the pulse. Turn off **Quota progress border** under **Appearance**. API, third-party and unverified sessions keep the normal border.
 
 The hover card warns at 10% quota left, with a stronger warning at 5% and reset information at zero. Optional quota and reset fields show both periods separately. Expired windows and third-party providers do not trigger quota warnings. Warnings take priority over greetings without system notifications.
 

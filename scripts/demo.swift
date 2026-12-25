@@ -279,7 +279,7 @@ func menu(_ overlay: Overlay, bar: Int) {
       : tr("布局与字段 · 标准", "Layout & fields · Standard"),
     bar < 4 ? tr("外观 · 深色", "Appearance · Dark") : tr("外观 · 浅色", "Appearance · Light"),
     tr("会话 · 自动跟随 · 1 个对话进行中", "Chat · Following · 1 chat running"),
-    tr("导出回复…", "Export replies…"), tr("Codex 工具箱", "Codex tools"),
+    tr("导出对话内容…", "Export conversation…"), tr("Codex 工具箱", "Codex tools"),
     tr("隐藏浮条", "Hide bar"), tr("重置位置", "Reset position"),
     "TokenWink · 0.6.0", tr("退出 TokenWink", "Quit TokenWink"),
   ]
@@ -399,7 +399,7 @@ pause(1.48)
 move(138, 44, 3)
 pause(0.12, true)
 resize(to: Window(), steps: 6)
-f.caption = tr("右键导出回复", "Right-click to export replies")
+f.caption = tr("右键导出对话内容", "Right-click to export the conversation")
 move(1100, 1516, 10, 1.32)
 f.mode = .menu
 pause(0.18, true)

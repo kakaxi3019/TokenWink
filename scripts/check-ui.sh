@@ -27,6 +27,7 @@ for lang in en zh; do
   check "$lang-standard" preview --standard --dual-quota --turn
   check "$lang-overflow" narrow --all --narrow --light --warning --unpriced
   check "$lang-external" preview --compact --third-party --light
+  check "$lang-weekly" preview --standard
   check "$lang-zero" preview --standard --exhausted
   check "$lang-dual-zero" preview --standard --dual-quota --exhausted --light --multi-window --blank-title
   check "$lang-multi" preview --standard --dual-quota --multi-window --light
@@ -51,8 +52,21 @@ for lang in ["en", "zh"] {
       return c.redComponent > c.greenComponent + 0.2
     }
     let bottom = image.pixelsHigh - 2
-    precondition(coral(mid, bottom) && !coral(mid + 24, bottom), "Missing or oversized zero marker")
-    precondition(coral(mid, 1) == !dual, "Wrong upper quota marker")
+    let marker = dual ? bottom : 1
+    precondition(coral(mid, marker) && !coral(mid + 24, marker), "Missing or oversized zero marker")
+    precondition(!coral(mid, dual ? 1 : bottom), "Duplicate zero marker")
+
+    let sample = dual ? "standard" : "weekly"
+    let path = URL(fileURLWithPath: "\(lang)-\(sample)/preview.png")
+    let bar = NSBitmapImageRep(data: try Data(contentsOf: path))!
+    func lit(_ fraction: Double, bottom: Bool = false) -> Bool {
+      let x = Int(Double(bar.pixelsWide) * fraction)
+      let c = bar.colorAt(x: x, y: bottom ? bar.pixelsHigh - 2 : 1)!.usingColorSpace(.sRGB)!
+      return c.greenComponent > c.redComponent + 0.2
+    }
+    // Weekly 55% spans the top and wraps the ends. Dual 72%/55% has separate centered strokes.
+    precondition(lit(0.5) && lit(0.17) && lit(0.08) == !dual, "Wrong upper progress")
+    precondition(lit(0.5, bottom: true) == dual && !lit(0.17, bottom: true), "Wrong lower progress")
   }
 }
 SWIFT

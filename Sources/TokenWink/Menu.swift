@@ -244,7 +244,7 @@ extension Monitor: NSMenuDelegate {
     }
     menu.addItem(.separator())
     let export = menu.addItem(
-      withTitle: tr("导出回复…", "Export replies…"),
+      withTitle: ReplyWindow.exportTitle + "…",
       action: current == nil ? nil : #selector(openExport), keyEquivalent: "")
     export.target = self
     export.representedObject = current

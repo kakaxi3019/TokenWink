@@ -20,18 +20,29 @@ The bar follows your active chat and moves above the window when space below run
 
 - **Click** to switch between the latest turn and session totals.
 - **Hover** to see model calls, context usage, remaining quota and estimated API cost.
-- **Right-click** to choose fields, pin a chat or [export conversations](README.en.md#export-replies) as PDF, Markdown, PNG and more.
+- **Right-click** to choose fields, pin a chat or [export the conversation](README.en.md#export-conversation) as PDF, Markdown, PNG and more.
 
 <details>
 <summary>Preview the hover card and quota border</summary>
 
 <p align="center"><img src="docs/details.en.png" width="345" alt="Hover card with turn details, session totals, API estimates and two quota windows"></p>
 
-With one limit, both edges show the same remaining quota. With two, the top tracks the shorter window and the bottom tracks the longer one. The quota border stays hidden for identified API and third-party connections.
+<p align="center">
+  <strong>Weekly quota only · 55% of the full border lit</strong><br>
+  <img src="docs/one-limit.en.png" width="557" alt="Weekly quota only · 55% of the full border lit">
+</p>
+
+<p align="center">
+  <strong>5-hour and weekly quotas</strong><br>
+  <sub>Top · 5-hour quota, 72% left &nbsp; Bottom · Weekly quota, 55% left</sub><br>
+  <img src="docs/english.png" width="557" alt="Top edge shows 72% of the 5-hour quota left, bottom edge shows 55% of the weekly quota left">
+</p>
+
+<p align="center"><sub>The quota border stays hidden for API and third-party connections.</sub></p>
 
 </details>
 
-<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.en.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.en.gif" width="580" alt="TokenWink follows the chat, switches totals, layouts and themes, then previews and exports replies as a PDF"></a><br>
+<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.en.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.en.gif" width="580" alt="TokenWink follows the chat, switches totals, layouts and themes, then previews and exports the conversation as a PDF"></a><br>
 <sub><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/TokenWink-en.mp4">Download 1080p MP4 · 30 s</a> · Main branch · Sample data</sub></p>
 
 ## Quick start
