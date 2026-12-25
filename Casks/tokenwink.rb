@@ -1,8 +1,11 @@
 cask "tokenwink" do
-  version "0.5.0"
-  sha256 "02e616838104b85baa199638121cedd3192b97f86af7ee2c142ac8dd3f762ad0"
+  arch arm: "arm64", intel: "x86_64"
 
-  url "https://github.com/kakaxi3019/TokenWink/releases/download/v#{version}/TokenWink.dmg"
+  version "0.6.0"
+  sha256 arm:   "5cfd21b421f9f946de0ed03303e09ea4f8d00f79924e6ef831a7fd3e2a8b9205",
+         intel: "e66a8a90fcaaf7d32df6a3f07c20cb080867030dc30d2acde56f39ce11ca058d"
+
+  url "https://github.com/kakaxi3019/TokenWink/releases/download/v#{version}/TokenWink-#{arch}.dmg"
   name "TokenWink"
   desc "Floating token monitor for Codex Desktop"
   homepage "https://github.com/kakaxi3019/TokenWink"

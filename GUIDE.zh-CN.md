@@ -18,6 +18,8 @@ TokenWink 是个人独立开发的第三方工具，非 Codex 官方项目，与
 
 **[下载 TokenWink 通用版](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg)** · macOS 13+ · Apple 芯片和 Intel · [SHA-256 校验值](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg.sha256)
 
+在「苹果菜单 → 关于本机」查看芯片，下载 [Apple 芯片版](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg) 或 [Intel 版](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg)。不确定时选通用版。
+
 1. 打开 DMG，将 **TokenWink.app** 拖到「应用程序」。也可以[下载 ZIP](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.zip) 后解压安装。
 2. 打开 Codex 桌面应用和 TokenWink。首次安装默认精简布局，显示输入、输出和缓存命中。
 3. 如需自动启动，右键浮条，勾选 **TokenWink → 随 Codex 启动**。
@@ -25,6 +27,8 @@ TokenWink 是个人独立开发的第三方工具，非 Codex 官方项目，与
 下载版采用临时签名，未经 Apple 公证。若系统拦截，请先阅读 [Apple 安全说明](https://support.apple.com/zh-cn/102445)，确认来源可信后再决定是否打开。
 
 ## Homebrew
+
+Homebrew 会按架构自动下载对应的安装包。
 
 ```bash
 brew tap kakaxi3019/tokenwink https://github.com/kakaxi3019/TokenWink.git

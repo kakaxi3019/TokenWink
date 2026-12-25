@@ -79,9 +79,13 @@ The standard startup service migrates on first launch. Check custom launch scrip
 
 [Download the universal DMG](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg) for Apple silicon and Intel Macs running macOS 13+. Open it, move TokenWink.app into Applications and open it with Codex Desktop. The download is ad hoc signed and has no Apple notarization. Review [Apple’s guidance](https://support.apple.com/en-us/102445) if blocked. Right-click → **TokenWink → Start with Codex** to enable automatic startup. **Check for Updates** queries GitHub only when clicked. Quit before replacing the app in the same folder. Disable automatic startup before removing the app. [Verify the DMG checksum](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg.sha256).
 
+Check Apple menu → About This Mac to choose [Apple silicon](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg) or [Intel](https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg). If unsure, use the universal download.
+
 Upgrade in place to keep your startup path. A previous download with no saved preferences or launch agent looks like a fresh install. Choose **Layout & fields → Standard** and enable **Context used** to restore the older seven-field view.
 
 ## Homebrew
+
+Homebrew automatically selects the matching disk image.
 
 ```bash
 brew tap kakaxi3019/tokenwink https://github.com/kakaxi3019/TokenWink.git

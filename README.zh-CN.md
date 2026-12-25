@@ -1,23 +1,24 @@
 <h1 align="center"><img src="docs/icon.png" width="40" align="absmiddle" alt=""> TokenWink</h1>
 <p align="center">
   <strong>跟随当前对话的 Token 用量悬浮条</strong><br>
-  适用于 macOS 13+ 的 Codex 桌面版 · v0.5.0 DMG ≈ 1 MB · 无需 API Key
+  适用于 macOS 13+ 的 Codex 桌面版 · v0.6.0 · 无需 API Key
 </p>
 <p align="center">
-  <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg"><strong>下载 Mac 版 ↓</strong></a> · <a href="GUIDE.zh-CN.md#homebrew">Homebrew</a> · <a href="GUIDE.zh-CN.md">使用指南</a> · <a href="README.md">English</a>
+  <strong>下载 ↓</strong>　<a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg">Apple 芯片 · 547 KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg">Intel · 626 KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg">通用版 · 998 KB</a><br>
+  <a href="GUIDE.zh-CN.md#homebrew">Homebrew</a> · <a href="GUIDE.zh-CN.md">使用指南</a> · <a href="README.md">English</a>
 </p>
 
 <p align="center"><sub>个人开发的第三方工具，非 Codex 官方项目，与 OpenAI 无隶属关系，未获其赞助或背书。</sub></p>
 
 ## 快速安装
 
-1. 打开下载的 DMG，将 **TokenWink.app** 拖入「应用程序」。Apple 芯片与 Intel Mac 共用一个安装包。
+1. 打开下载的 DMG，将 **TokenWink.app** 拖入「应用程序」。不确定芯片类型就下载通用版。
 2. 启动 TokenWink，切回 Codex 本地对话。新对话在首次模型调用完成后显示用量。
 
 应用未经 Apple 公证。[macOS 拦截说明](https://support.apple.com/zh-cn/102445) · [从 TokenBar 保留设置升级](GUIDE.zh-CN.md#从-tokenbar-升级)
 
 <p align="center"><a href="docs/demo.gif"><img src="docs/demo.gif" width="720" alt="TokenWink 自动跟随对话，切换统计、布局和深浅主题，预览并导出 PDF"></a><br>
-<sub><a href="docs/TokenWink-zh.mp4">高清演示 · 30 s</a> · 开发版演示 · 示例数据 · v0.5.0 安装包暂不含主题切换和回复导出</sub></p>
+<sub><a href="docs/TokenWink-zh.mp4">高清演示 · 30 s</a> · 示例数据</sub></p>
 
 ## 使用浮条
 

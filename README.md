@@ -1,23 +1,24 @@
 <h1 align="center"><img src="docs/icon.png" width="40" align="absmiddle" alt=""> TokenWink</h1>
 <p align="center">
   <strong>A floating token bar that follows your active chat.</strong><br>
-  For Codex Desktop on macOS 13+ · v0.5.0 DMG ≈ 1 MB · No API key required
+  For Codex Desktop on macOS 13+ · v0.6.0 · No API key required
 </p>
 <p align="center">
-  <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg"><strong>Download for Mac ↓</strong></a> · <a href="README.en.md#homebrew">Homebrew</a> · <a href="README.en.md">User guide</a> · <a href="README.zh-CN.md">简体中文</a>
+  <strong>Download ↓</strong>　<a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg">Apple silicon · 547 KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg">Intel · 626 KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg">Universal · 998 KB</a><br>
+  <a href="README.en.md#homebrew">Homebrew</a> · <a href="README.en.md">User guide</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center"><sub>Unofficial personal project. Not affiliated with, sponsored by, or endorsed by OpenAI.</sub></p>
 
 ## Quick start
 
-1. Open the downloaded DMG and drag **TokenWink.app** into **Applications**. The same download works on Apple silicon and Intel.
+1. Open the downloaded DMG and drag **TokenWink.app** into **Applications**. Unsure which chip you have? Choose Universal.
 2. Launch TokenWink and switch to a local Codex chat. In a new chat, usage appears after the first model call finishes.
 
 This build is not notarized. [Apple’s guidance](https://support.apple.com/en-us/102445) · [Upgrade from TokenBar and keep your settings](README.en.md#upgrading-from-tokenbar)
 
 <p align="center"><a href="docs/demo.en.gif"><img src="docs/demo.en.gif" width="720" alt="TokenWink follows the chat, switches totals, layouts and themes, then previews and exports replies as a PDF"></a><br>
-<sub><a href="docs/TokenWink-en.mp4">1080p video · 30 s</a> · Development preview with sample data · The v0.5.0 download does not include themes or reply export.</sub></p>
+<sub><a href="docs/TokenWink-en.mp4">1080p video · 30 s</a> · Sample data</sub></p>
 
 ## Using the bar
 
