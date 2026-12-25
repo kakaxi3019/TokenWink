@@ -1,7 +1,7 @@
 import Cocoa
 import Core
 
-// Reuse the formatter across the strip, detail card and usage table.
+// Reuse the formatter across the strip and detail card.
 private let decimal: NumberFormatter = {
   let formatter = NumberFormatter()
   formatter.locale = .autoupdatingCurrent

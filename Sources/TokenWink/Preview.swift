@@ -48,22 +48,21 @@ extension Monitor {
     let previewPlan =
       CommandLine.arguments.contains("--free")
       ? "free" : (CommandLine.arguments.contains("--pro-500") ? "promax" : "prolite")
+    let dual = CommandLine.arguments.contains("--dual-quota")
+    let week: [String: Any] = [
+      "window_minutes": 10080, "used_percent": CommandLine.arguments.contains("--low-quota") ? 90 : 45,
+      "resets_at": now.timeIntervalSince1970 + 194400,
+    ]
+    var limits: [String: Any] = ["plan_type": dual ? "plus" : previewPlan, "primary": week]
+    if dual {
+      limits["primary"] = [
+        "window_minutes": 300, "used_percent": 28, "resets_at": now.timeIntervalSince1970 + 12240,
+      ]
+      limits["secondary"] = week
+    }
     quota = Quota([
       "timestamp": ISO8601DateFormatter().string(from: now),
-      "payload": [
-        "type": "token_count",
-        "rate_limits": [
-          "plan_type": previewPlan,
-          "primary": [
-            "window_minutes": 300, "used_percent": 28,
-            "resets_at": now.timeIntervalSince1970 + 12240,
-          ],
-          "secondary": [
-            "window_minutes": 10080, "used_percent": CommandLine.arguments.contains("--low-quota") ? 90 : 45,
-            "resets_at": now.timeIntervalSince1970 + 194400,
-          ],
-        ],
-      ],
+      "payload": ["type": "token_count", "rate_limits": limits],
     ])
     if source != .openAI { quota = nil }
     if CommandLine.arguments.contains("--empty") {

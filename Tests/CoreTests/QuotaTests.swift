@@ -122,3 +122,93 @@ extension CoreTests {
     XCTAssertEqual(q.primary?.percent(at: q.timestamp), "87.5%")
   }
 }
+
+extension CoreTests {
+  func testQuotaBorderRequiresCurrentPlanAndProvider() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let q = try XCTUnwrap(Quota(snapshot(now, used: 97)))
+    for source in [Source.external("Ollama"), .external("DeepSeek"), .unknown] {
+      XCTAssertNil(q.activeWindows(for: source, at: now).first)
+    }
+    for plan in ["api", "", "unrecognized"] {
+      let other = try XCTUnwrap(Quota(snapshot(now, used: 98, plan: plan)))
+      XCTAssertNil(other.activeWindows(for: .openAI, at: now).first)
+      XCTAssertNil(Guidance(context: nil, quota: other, source: .openAI, now: now).quota)
+    }
+    XCTAssertNil(q.activeWindows(for: .openAI, at: now.addingTimeInterval(900)).first)
+    XCTAssertNil(q.activeWindows(for: .openAI, at: now.addingTimeInterval(-61)).first)
+    XCTAssertEqual(q.activeWindows(for: .openAI, at: now).first?.left, 3)
+    XCTAssertEqual(Quota(snapshot(now, used: 100))?.activeWindows(for: .openAI, at: now).first?.left, 0)
+    XCTAssertEqual(Quota(snapshot(now))?.activeWindows(for: .openAI, at: now).map(\.minutes), [300, 10080])
+  }
+
+  func testBorderReevaluatesWindowsAtReset() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    var row = snapshot(now, used: 96)
+    var payload = try XCTUnwrap(row["payload"] as? [String: Any])
+    var limits = try XCTUnwrap(payload["rate_limits"] as? [String: Any])
+    limits["primary"] = ["used_percent": 96, "window_minutes": 300,
+      "resets_at": now.timeIntervalSince1970 + 10]
+    limits["secondary"] = ["used_percent": 81, "window_minutes": 10080,
+      "resets_at": now.timeIntervalSince1970 + 20]
+    payload["rate_limits"] = limits
+    row["payload"] = payload
+    let q = try XCTUnwrap(Quota(row))
+    XCTAssertEqual(q.activeWindows(for: .openAI, at: now).first?.left, 4)
+    XCTAssertEqual(q.activeWindows(for: .openAI, at: now.addingTimeInterval(10)).first?.left, 19)
+    XCTAssertNil(q.activeWindows(for: .openAI, at: now.addingTimeInterval(20)).first)
+  }
+
+  func testExplicitNullClearsPreviousPlanOnAppendAndColdRead() throws {
+    let reader = UsageReader()
+    let report = try JSONSerialization.data(withJSONObject: snapshot(Date(), used: 96)) + Data([10])
+    try (event() + report).write(to: log)
+    XCTAssertNotNil(reader.read(log)?.quota)
+    try append(Data(#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":null}}"#.utf8) + Data([10]))
+    XCTAssertNil(reader.read(log)?.quota)
+    XCTAssertNil(UsageReader().read(log)?.quota)
+    try append(report)
+    XCTAssertEqual(reader.read(log)?.quota?.primary?.left, 4)
+    try append(event(50))
+    XCTAssertNil(reader.read(log)?.quota)
+    XCTAssertNil(UsageReader().read(log)?.quota)
+  }
+}
+
+extension CoreTests {
+  func testSingleAndReversedQuotaSlotsFollowLoggedPeriods() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    for plan in ["plus", "team", "prolite", "pro", "promax", "self_serve_business_prolite",
+                 "free", "go", "enterprise", "edu"] {
+      var row = snapshot(now, used: 97, plan: plan)
+      var payload = try XCTUnwrap(row["payload"] as? [String: Any])
+      var limits = try XCTUnwrap(payload["rate_limits"] as? [String: Any])
+      let short = limits["primary"], week = limits["secondary"]
+      for (a, b, expected) in [(week, short, [300, 10080]), (week, nil, [10080]),
+                              (nil, week, [10080]), (short, nil, [300])] {
+        limits["primary"] = a
+        limits["secondary"] = b
+        payload["rate_limits"] = limits
+        row["payload"] = payload
+        let q = try XCTUnwrap(Quota(row))
+        XCTAssertEqual(q.currentWindows(for: .openAI, at: now).map(\.minutes), expected)
+        XCTAssertEqual(q.activeWindows(for: .openAI, at: now).map(\.minutes), expected)
+        XCTAssertTrue(q.currentWindows(for: .external("DeepSeek"), at: now).isEmpty)
+        let advice = Guidance(context: nil, quota: q, source: .openAI, now: now)
+        XCTAssertEqual(advice.windows.map(\.minutes), expected)
+        XCTAssertEqual(advice.quota?.left, expected.contains(300) ? 3 : nil)
+      }
+    }
+  }
+
+  func testApiSessionCannotInheritSubscriptionFromFeed() throws {
+    let now = Date()
+    let rec = Record(id: id, url: log, source: .openAI, owner: Owner("a", "u"))
+    let feed = QuotaFeed()
+    for plan in ["plus", "api", "prolite", ""] {
+      let q = Quota(snapshot(now, used: 99, plan: plan))
+      let result = feed.latest([rec], current: log, sample: q, now: now)
+      XCTAssertEqual(result != nil, plan == "plus" || plan == "prolite")
+    }
+  }
+}

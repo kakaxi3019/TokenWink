@@ -110,8 +110,7 @@ extension Monitor {
       add(prefix, palette.muted)
     }
     let advice = Guidance(context: data?.context, quota: quota, source: source, now: now)
-    let valid = source == .openAI && quota?.isStale(at: now) == false
-    let q = advice.quota ?? quota?.primary.flatMap { $0.reset > now ? $0 : nil } ?? quota?.secondary
+    let q = advice.windows.first
     let ctx = data?.context
     let contextColor = ctx.map { palette.contextTint($0.remainingPercent) } ?? palette.muted
     let firstMetric = parts.count
@@ -157,16 +156,36 @@ extension Monitor {
       case .contextPercent:
         value = ctx?.usedDisplay
         color = contextColor
-      case .quota:
-        if let low = advice.quota {
-          value = low.period + " " + low.percent(at: now)
-        } else {
-          value = valid ? q?.percent(at: now) : nil
+      case .quota, .reset:
+        if advice.windows.count == 2 {
+          let pair = NSMutableAttributedString()
+          if field == .quota && advice.quota != nil { priority.append(parts.count) }
+          let caption = field == .quota ? tr("余量 ", "Left ") : tr("重置 ", "Reset ")
+          pair.append(NSAttributedString(string: caption,
+            attributes: [.font: StripTypography.caption, .foregroundColor: palette.secondary]))
+          for (index, window) in advice.windows.enumerated() {
+            if index > 0 { pair.append(part(" · ", palette.muted)) }
+            let period = window.period.replacingOccurrences(of: " ", with: "")
+            pair.append(NSAttributedString(string: period + " ",
+              attributes: [.font: StripTypography.caption, .foregroundColor: palette.secondary]))
+            if field == .quota {
+              pair.append(part(window.percent(at: now), palette.quotaTint(window.left)))
+            } else {
+              pair.append(part(window.countdown(at: now), palette.muted))
+            }
+          }
+          parts.append((pair, .limits))
+          continue
         }
-        if let low = advice.quota { color = palette.quotaTint(low.left) }
-      case .reset:
-        value = valid ? q?.countdown(at: now) : nil
-        color = palette.muted
+        if field == .reset {
+          value = q.map { (quota?.windows.count == 2 ? $0.period + " " : "") + $0.countdown(at: now) }
+          color = palette.muted
+        } else if let q, advice.quota != nil || quota?.windows.count == 2 {
+          value = q.period + " " + q.percent(at: now)
+        } else {
+          value = q?.percent(at: now)
+        }
+        if field == .quota, let q { color = palette.quotaTint(q.left) }
       }
       if (advice.context != nil && (field == .context || field == .contextPercent))
         || (advice.quota != nil && field == .quota)
@@ -242,6 +261,12 @@ extension Monitor {
       item.state = current == preset ? .on : .off
     }
     menu.addItem(.separator())
+    let border = option(tr("边框随额度变化", "Dynamic quota border"), "quotaBorder")
+    border.state = quotaBorderEnabled ? .on : .off
+    border.toolTip = tr(
+      "单周期显示整圈，双周期上短下长。关闭后保留普通边框。",
+      "One limit uses the full border. With two, the shorter period is on top.")
+    menu.addItem(.separator())
     for field in Metric.allCases {
       if field == .input || field == .context || field == .quota { menu.addItem(.separator()) }
       let name: String
@@ -298,9 +323,9 @@ extension Monitor {
     card.milestones = milestones
     card.pending = pricingPending || (preview && CommandLine.arguments.contains("--pending"))
     card.source = source
-    card.quota = quota
+    card.quota = source == .openAI && quota?.plan != nil ? quota : nil
     card.chooseReaction(newTurn: changed, entering: !details.isVisible && !preview)
-    let two = quota?.secondary != nil && quota?.primary != nil && quota?.isStale(at: now) == false
+    let two = card.quota?.windows.count == 2 && card.quota?.isStale(at: now) == false
     let size = NSSize(width: 382, height: (two ? 393 : 347) + card.extraHeight + card.modelHeight + card.timingHeight)
     details.setContentSize(size)
     guard let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }

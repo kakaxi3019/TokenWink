@@ -10,7 +10,7 @@ The interface follows your system language at launch. Hover for 250 ms to see th
 
 ![TokenWink with the English interface and sample data](docs/english.png)
 
-The strip, hover card and chat list show exact token counts below 10,000. Larger counts use decimal K, M, B and T for thousands, millions, billions and trillions. K shows up to one decimal place and the other units show up to two. Each number rounds independently. Right-click → **Usage details** for exact counts when comparing totals. Calls and API estimates keep their own formats.
+The strip, hover card and chat list show exact token counts below 10,000. Larger counts use decimal K, M, B and T for thousands, millions, billions and trillions. K shows up to one decimal place and the other units show up to two. Each number rounds independently. Calls and API estimates keep their own formats.
 
 ## Plans, estimates and usage
 
@@ -34,15 +34,21 @@ The hover card counts increases in cumulative usage during the current task as m
 
 ## Context, quota and shortcuts
 
-The ring and percentage both show context usage. Cyan (40% or less) fades through yellow (70%) to amber (85%). Coral appears at 95% usage. At 85% or more, right-click the warning to copy `/compact`. At 95%, consider a handoff. Paste the handoff prompt into the original conversation, send it and copy the resulting summary into a new conversation in the same working directory. TokenWink never sends a prompt for you.
+The ring and percentage both show context usage. Cyan (40% or less) fades through yellow (70%) to amber (85%). Coral appears at 95% usage. At 85%, consider entering `/compact` in Codex. At 95%, use **Codex tools → Copy handoff prompt** to prepare a handoff. Paste the handoff prompt into the original conversation, send it and copy the resulting summary into a new conversation in the same working directory. TokenWink never sends a prompt for you.
 
-The menu and hover card warn at 10% quota left, with a stronger warning at 5% and reset information at zero. The strip only shows quota when selected. Expired windows and third-party providers do not trigger quota warnings. Warnings take priority over greetings without system notifications.
+One quota window uses the full border. With two, the upper half tracks the shorter window (usually 5 hours) and the lower half tracks the longer one (usually 7 days). Each shows the fraction left. An expired half stays blank until a new snapshot arrives. The border, quota figures and hover card use mint above 10%, amber at 10% or less and coral at 5% or less. The red line pulses gently until zero, when a faint static outline remains. Reduce Motion disables the pulse. Turn off **Dynamic quota border** under **Layout & fields**. API, third-party and unverified sessions keep the normal border.
+
+The hover card warns at 10% quota left, with a stronger warning at 5% and reset information at zero. Optional quota and reset fields show both periods separately. Expired windows and third-party providers do not trigger quota warnings. Warnings take priority over greetings without system notifications.
 
 **Saved resets.** TokenWink checks for free resets online through Codex when it first identifies an eligible OpenAI chat after launch and whenever you open either menu. The menu shows the available count and earliest known expiry date in your local time zone. Select the result to open [Usage settings](https://chatgpt.com/settings/usage). Check the signed-in account before redeeming. You can also use Codex Settings → Usage & billing. TokenWink never uses a reset. [How resets work](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex).
 
 Opening a menu during a check shares the pending request. See [Privacy](PRIVACY.md) to disable automatic checks. A confirmed zero hides the row. Positive results are valid in memory for up to five minutes or until the first known expiry. Opening Usage from the result clears it. Missing dates are omitted and partial lists show the earliest known date. Failed or conflicting results show as unavailable until the next menu check.
 
-Right-click → **Codex tools** to copy `/status`, open settings or visit the [usage page](https://chatgpt.com/settings/usage) in your browser. If redirected home, open Codex settings and select Usage & billing. Open existing global and project `config.toml` and `AGENTS.md` files in TextEdit or locate working, Codex and Skills directories in Finder. Project paths are resolved up to the Git root or in the working directory outside Git. Missing entries stay disabled. Choose Model and effort under Layout & fields to see both (for example, GPT-6.3 Astra · Persistent), or select Effort only. Pro shows both. In every layout, hover to see the latest available model and effort. TokenWink reads local thread settings and turn records, with the session index as a fallback. Composer changes may appear only once Codex records them.
+Right-click → **Codex tools** to open Codex settings. The [usage page](https://chatgpt.com/settings/usage) appears for recognized ChatGPT plans. If redirected home, select Usage & billing in Codex settings.
+
+**Settings and instructions** opens global and project `config.toml` and `AGENTS.md` files in the macOS default app. Project paths are resolved up to the Git root or in the working directory outside Git. **Open in Finder** opens the working, Codex and Skills directories. Both submenus check paths on demand and show only available items.
+
+Choose Model and effort under Layout & fields to see both (for example, GPT-6.3 Astra · Persistent), or select Effort only. Pro shows both. In every layout, hover to see the latest available model and effort. TokenWink reads local thread settings and turn records, with the session index as a fallback. Composer changes may appear only once Codex records them.
 
 ## Upgrading from TokenBar
 
@@ -83,7 +89,7 @@ The installer compiles and ad hoc signs the app locally, installs it in `~/Appli
 
 ## Reading the bar
 
-Open a local thread and wait for a model call to finish. The bar appears near the frontmost Codex window. When there is no room below the window, the bar moves to the top to keep the composer clear. Drag to reposition it. Top and bottom positions are saved separately. Right-click the bar or click the menu bar gauge. Choose Usage details for exact counts or Scope for the last model call.
+Open a local thread and wait for a model call to finish. The bar appears near the frontmost Codex window. When there is no room below the window, the bar moves to the top to keep the composer clear. Drag to reposition it. Top and bottom positions are saved separately. Right-click the bar or click the menu bar gauge. Choose Scope to view the last model call.
 
 | Label | Meaning |
 | --- | --- |
@@ -92,9 +98,9 @@ Open a local thread and wait for a model call to finish. The bar appears near th
 | Output / Hit rate | Output tokens and cached input divided by all input |
 | Context / Left | Latest recorded context and percentage left in the full reported window |
 
-Turn totals use the change in cumulative input and output since task_started. Missing markers or tasks exceeding the 16 MiB cold lookup budget can leave this blank. The quota fields (Quota and Reset) use the latest local snapshot across recent OpenAI threads with the same account, user and plan. Without both identity fields in the local index, only the current chat is used. The strip prefers the active primary window. During a warning it uses the lowest remaining percentage across active windows and the corresponding reset time. The card shows both when available. After 15 minutes, the card and details label remaining amounts as historical. Each amount disappears at its scheduled reset. Snapshots describe recorded usage and may lag behind your account page.
+Turn totals use the change in cumulative input and output since task_started. Missing markers or tasks exceeding the 16 MiB cold lookup budget can leave this blank. The quota fields (Quota and Reset) use the latest local snapshot across recent OpenAI threads with the same account, user and plan. Without both identity fields in the local index, only the current chat is used. The enabled quota fields and hover card show both active windows when available. After 15 minutes, the card labels remaining amounts as historical. Each amount disappears at its scheduled reset. Snapshots describe recorded usage and may lag behind your account page.
 
-Context-only compaction records update the context gauge without replacing the last real call. The denominator is the full reported window. Codex CLI may subtract a fixed baseline before computing its percentage. Usage does not determine charges or plan limits. The gold lock indicates a pinned thread. Choose Chat → Unpin and follow active chat to follow navigation again. Use Show bar to unhide or Reset position to reset the position.
+Context-only compaction records update the context gauge without replacing the last real call. The denominator is the full reported window. Codex CLI may subtract a fixed baseline before computing its percentage. Usage does not determine charges or plan limits. The gold lock indicates a pinned thread. Choose Chat → Unpin and follow active chat to follow navigation again. The first time you hide the bar, a hint appears for three seconds. Click the menu bar gauge and choose **Show bar** at the top to restore it. Use **Reset position** to reset placement.
 
 ## Privacy and limitations
 

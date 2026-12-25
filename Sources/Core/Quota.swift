@@ -76,10 +76,30 @@ package struct Quota: Equatable {
     primary = Window(limits["primary"])
     secondary = Window(limits["secondary"])
   }
+  // The server can place the weekly allowance in either slot. Preserve the two
+  // positions until the next snapshot, even when one is waiting for a reset.
+  package var windows: [Window] {
+    switch (primary, secondary) {
+    case let (a?, b?): return a.minutes <= b.minutes ? [a, b] : [b, a]
+    case let (a?, nil), let (nil, a?): return [a]
+    default: return []
+    }
+  }
+
+  // The OpenAI provider alone does not establish a ChatGPT allowance (e.g. API keys).
+  package func currentWindows(for source: Source, at now: Date) -> [Window] {
+    guard source == .openAI, plan != nil, !isStale(at: now) else { return [] }
+    return windows
+  }
+
+  package func activeWindows(for source: Source, at now: Date) -> [Window] {
+    currentWindows(for: source, at: now).filter { $0.reset > now }
+  }
+
   // History only. Never feed stale percentages into alerts or live indicators.
   package func history(at now: Date) -> String? {
     guard isStale(at: now), timestamp <= now else { return nil }
-    let parts = [primary, secondary].compactMap { $0 }.filter { $0.reset > now }
+    let parts = windows.filter { $0.reset > now }
       .map { $0.period + " " + $0.percent(at: now) }
     return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
   }
@@ -106,10 +126,11 @@ package final class QuotaFeed {
       cache.removeAll()
       checked = .distantPast
     }
-    guard let active, let sample, let owner, let planID = sample.planID else {
+    guard let active, let sample, let planID = sample.planID else {
       latestKnown = nil
-      return active == nil ? nil : sample
+      return nil
     }
+    guard let owner else { return sample }
     if latestKnown?.planID != planID { latestKnown = nil }
     let eligible = recent.prefix(8).filter {
       $0.source == .openAI && $0.owner == owner && $0.url != active.url

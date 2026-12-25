@@ -26,6 +26,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
   let bar = Strip(), label = NSTextField(labelWithString: "")
   let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+  var restoreHint: NSPanel?
   weak var openChats: ChatMenu?
   var runningChats = [URL: RunningChat]()
   var currentClock: TurnClock? { current.flatMap { runningChats[$0.url]?.clock } }
@@ -80,6 +81,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
     defer: true)
   var lastMinute = -1
+  let quotaBorder = QuotaBorder()
+  var quotaBorderEnabled = !defaults.bool(forKey: "hideQuotaBorder")
+  var borderDeadline = Date.distantFuture
   var pin: String? { defaults.string(forKey: "pin") }
   func applicationDidFinishLaunching(_ n: Notification) {
     if !preview, Bundle.main.bundleIdentifier == Installation.id, Startup.configured {
@@ -145,6 +149,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in self?.scheduleTracking() }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in self?.updateQuotaBorder(at: Date()) }
     scheduleTracking()
   }
 
@@ -176,6 +183,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       if panel.isVisible {
         hover(false)
         panel.orderOut(nil)
+        updateQuotaBorder(at: Date())
       }
       return
     }
@@ -210,6 +218,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     }
     if !panel.isVisible {
       panel.orderFrontRegardless()
+      updateQuotaBorder(at: Date())
       refresh(force: true)
     }
     // A resize or Space change can put a stationary pointer on the strip
@@ -295,7 +304,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         let minute = Int(Date().timeIntervalSince1970 / 60)
         guard
           !unchanged || self.titles != index
-            || self.lastMinute != minute || self.milestones != stats
+            || Date() >= self.borderDeadline || self.lastMinute != minute || self.milestones != stats
         else { return }
         self.waiting = status
         self.lastMinute = minute
@@ -374,6 +383,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     let h = ceil(measured.height) + 2
     let size = NSSize(width: width, height: max(30, h + 12))
     if size != panel.frame.size { panel.setContentSize(size) }
+    updateQuotaBorder(at: now)
     label.maximumNumberOfLines = 0
     label.usesSingleLineMode = false
     label.lineBreakMode = .byClipping

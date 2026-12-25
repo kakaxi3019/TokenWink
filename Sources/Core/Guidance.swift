@@ -51,16 +51,14 @@ package struct Guidance {
   }
   package let context: ContextUsage?
   package let quota: Quota.Window?
-  package let now: Date
+  package let windows: [Quota.Window]
+  private let now: Date
   package init(context: ContextUsage?, quota: Quota?, source: Source, now: Date) {
     self.now = now
     self.context = context.flatMap { Self.contextLevel($0.remainingPercent).needsAttention ? $0 : nil }
-    if source == .openAI, let quota, !quota.isStale(at: now) {
-      self.quota = [quota.primary, quota.secondary].compactMap { $0 }
-        .filter { $0.reset > now && Self.quotaLevel($0.left).needsAttention }
-        .min { $0.left < $1.left }
-    } else {
-      self.quota = nil
+    windows = quota?.activeWindows(for: source, at: now) ?? []
+    self.quota = windows.min(by: { $0.left < $1.left }).flatMap {
+      Self.quotaLevel($0.left).needsAttention ? $0 : nil
     }
   }
   package var critical: Bool {
@@ -68,26 +66,25 @@ package struct Guidance {
       || Self.quotaLevel(quota?.left ?? 100) == .critical
   }
   package var message: String? {
-    if quota?.left == 0 { return tr("额度用完了，右键查看重置时间", "Quota used up · Check reset") }
+    if let quota, quota.left == 0 {
+      return quota.period + tr("额度已用完", " quota used up")
+    }
     if context != nil && quota != nil { return tr("上下文快满且额度偏低，先做小结", "Low context & quota · Recap") }
     if context != nil {
       return critical
         ? tr("上下文快满了，先做个小结", "Almost full · Save a recap")
-        : tr("上下文快满了，右键查看建议", "Low context · Right-click for help")
+        : tr("上下文快满了，可用 /compact", "Low context · Try /compact")
     }
     guard let quota else { return nil }
+    if windows.count > 1 {
+      return quota.period + tr("额度剩余 ", " left ") + quota.percent(at: now)
+    }
     if quota.reset.timeIntervalSince(now) <= 3600 {
       return tr("额度不多了，一小时内重置", "Quota resets within an hour")
     }
     return critical
       ? tr("额度快用完了，先保存进度", "Low quota · Save your progress")
       : tr("额度不多了，按你的节奏来", "Low quota · Set your own pace")
-  }
-  package var title: String? {
-    if context != nil && quota != nil { return tr("上下文与额度提醒", "Context and quota") }
-    if let context { return tr("上下文已用 ", "Context used ") + context.usedDisplay }
-    if let quota { return quota.period + tr(" 额度剩余 ", " quota left ") + quota.percent(at: now) }
-    return nil
   }
 }
 
@@ -102,17 +99,10 @@ package enum CodexTools {
     """
   package static let settings = URL(string: "codex://settings")!
   package static let usage = URL(string: "https://chatgpt.com/settings/usage")!
-  package static func newChat(in directory: URL) -> URL? {
-    guard directory.isFileURL else { return nil }
-    var components = URLComponents()
-    components.scheme = "codex"
-    components.host = "threads"
-    components.path = "/new"
-    components.queryItems = [URLQueryItem(name: "path", value: directory.path)]
-    components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(
-      of: "+", with: "%2B")
-    return components.url
+  package static func showsBilling(source: Source, quota: Quota?) -> Bool {
+    source == .openAI && quota?.plan != nil
   }
+
   // Resolve only on menu open, looking from the working directory up to the repository root.
   package static func projectFiles(at directory: URL) -> (config: URL?, instructions: URL?) {
     let fm = FileManager.default

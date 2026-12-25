@@ -93,9 +93,10 @@ struct LogEvent: Decodable {
     let started_at, duration_ms, time_to_first_token_ms: Int?
     let thread_settings: Settings?
     let info: Info?
+    let clearsQuota: Bool
     private enum Keys: String, CodingKey {
       case type, model_provider, model, turn_id, effort, cwd, thread_settings, info
-      case started_at, duration_ms, time_to_first_token_ms
+      case started_at, duration_ms, time_to_first_token_ms, rate_limits
     }
     init(from decoder: Decoder) throws {
       let fields = try decoder.container(keyedBy: Keys.self)
@@ -112,6 +113,9 @@ struct LogEvent: Decodable {
       cwd = try? fields.decodeIfPresent(String.self, forKey: .cwd)
       thread_settings = try? fields.decodeIfPresent(Settings.self, forKey: .thread_settings)
       info = try? fields.decodeIfPresent(Info.self, forKey: .info)
+      // A usage sample without rate limits can follow a switch to API billing.
+      clearsQuota = type == "token_count" && (fields.contains(.rate_limits)
+        ? (try? fields.decodeNil(forKey: .rate_limits)) == true : info != nil)
     }
   }
   let type, timestamp: String?

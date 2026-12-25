@@ -182,7 +182,7 @@ final class DetailCard: NSView {
         ])
       let x = edge - ceil(text.size().width)
       if x < 14 + width + 32 && reaction.kind == .guidance {
-        label(tr("右键查看提醒", "Right-click for details"), edge, 16, 12, tint, true)
+        label(tr("留意下方余量", "Check limits below"), edge, 16, 12, tint, true)
       } else if x >= 14 + width + 32 {
         text.draw(at: NSPoint(x: x, y: floor(24.5 - text.size().height / 2)))
         let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
@@ -289,7 +289,7 @@ final class DetailCard: NSView {
         (stale ? tr("快照已过期 · ", "Stale · ") : tr("快照 · ", "As of · ")) + t, edge, 273, 11, palette.muted,
         true)
     }
-    let windows = [quota?.primary, quota?.secondary].compactMap { $0 }
+    let windows = quota?.windows ?? []
     if let history = quota?.history(at: now) {
       label(tr("上次剩余  ", "Last known  ") + history, 20, 305, 12, palette.muted)
       return
@@ -301,7 +301,7 @@ final class DetailCard: NSView {
     for (index, w) in windows.enumerated() {
       let y = CGFloat(301 + index * 46)
       let left = w.reset > now ? w.left : nil
-      let quotaColor = palette.quotaTint(left ?? 100)
+      let quotaColor = left.map(palette.quotaTint) ?? palette.muted
       label(w.period + "   " + w.percent(at: now), 20, y, 12, quotaColor)
       label(
         w.countdown(at: now) + (left == nil ? "" : tr("后重置", " to reset")), edge, y, 12, palette.muted, true

@@ -23,7 +23,7 @@ extension CoreTests {
       let advice = Guidance(context: context, quota: nil, source: .unknown, now: Date())
       XCTAssertEqual(Guidance.contextLevel(context.remainingPercent), level)
       XCTAssertEqual(advice.message != nil, left <= 15)
-      XCTAssertEqual(advice.title != nil, left <= 15)
+      if level == .warning { XCTAssertTrue(advice.message?.contains("/compact") == true) }
       XCTAssertEqual(advice.critical, left <= 5)
     }
   }
@@ -74,13 +74,13 @@ extension CoreTests {
       context: ContextUsage(used: 90, limit: 100), quota: q, source: .openAI, now: now)
     XCTAssertTrue(both.critical)
     XCTAssertEqual(both.quota?.left, 4)
-    XCTAssertTrue(both.title?.contains(tr("上下文与额度", "Context and quota")) == true)
+    XCTAssertTrue(both.message?.contains(tr("上下文快满且额度偏低", "Low context & quota")) == true)
     XCTAssertEqual(
       Guidance(context: nil, quota: q, source: .openAI, now: now.addingTimeInterval(121)).quota?
         .left, 9)
   }
 
-  func testToolPathsAndNewChatURL() throws {
+  func testToolPaths() throws {
     let nested = dir.appendingPathComponent("项目 + & #?")
     let fm = FileManager.default
     for folder in [
@@ -95,12 +95,22 @@ extension CoreTests {
     let files = CodexTools.projectFiles(at: nested)
     XCTAssertEqual(files.config?.path, config.path)
     XCTAssertEqual(files.instructions?.path, agents.path)
-    let link = try XCTUnwrap(CodexTools.newChat(in: nested))
-    XCTAssertEqual(
-      URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems,
-      [URLQueryItem(name: "path", value: nested.path)])
-    XCTAssertFalse(link.absoluteString.contains("+"))
-    XCTAssertNil(CodexTools.newChat(in: CodexTools.usage))
+  }
+
+  func testBillingRequiresChatGPTPlanAndProvider() throws {
+    func sample(_ plan: String) throws -> Quota {
+      try XCTUnwrap(Quota([
+        "timestamp": "2026-12-25T00:00:00Z",
+        "payload": ["type": "token_count", "rate_limits": ["plan_type": plan]] as [String: Any],
+      ]))
+    }
+    let pro = try sample("pro")
+    XCTAssertTrue(CodexTools.showsBilling(source: .openAI, quota: pro))
+    XCTAssertTrue(CodexTools.showsBilling(source: .openAI, quota: try sample("free")))
+    XCTAssertFalse(CodexTools.showsBilling(source: .openAI, quota: nil))
+    XCTAssertFalse(CodexTools.showsBilling(source: .openAI, quota: try sample("api")))
+    XCTAssertFalse(CodexTools.showsBilling(source: .external("DeepSeek"), quota: pro))
+    XCTAssertFalse(CodexTools.showsBilling(source: .unknown, quota: pro))
   }
 
   func testSessionSettingsOnAppendAndSwitch() throws {

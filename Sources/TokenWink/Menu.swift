@@ -65,29 +65,18 @@ extension Monitor: NSMenuDelegate {
 
   // AppKit asks for a submenu's contents only when the user navigates into it.
   func menuNeedsUpdate(_ menu: NSMenu) {
-    guard let key = menu.identifier?.rawValue else { return }
-    menu.removeAllItems()
-    switch key {
-    case "usage":
-      guard let d = data else {
-        menu.addItem(withTitle: waiting.message, action: nil, keyEquivalent: "").isEnabled = false
-        return
-      }
-      let content = NSMenuItem()
-      content.view = UsageMenu(
-        title: current.flatMap { titles[$0.id] } ?? tr("当前会话", "Current chat"), usage: d,
-        quota: quota)
-      menu.addItem(content)
-    case "advice":
-      _ = tools(
-        advice: Guidance(context: data?.context, quota: quota, source: source, now: Date()),
-        in: menu)
-    case "tools": _ = tools(in: menu)
+    switch menu.identifier?.rawValue {
+    case "tools":
+      menu.removeAllItems()
+      tools(in: menu)
+    case "configs", "folders":
+      loadToolPaths(in: menu)
     default: break
     }
   }
 
   @objc func openMenu() {
+    dismissRestoreHint()
     refresh(force: true)
     hover(false)
     showing = true
@@ -111,12 +100,10 @@ extension Monitor: NSMenuDelegate {
       menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = child
       return child
     }
-    func deferred(_ title: String, _ key: String) {
-      let child = group(title)
-      child.autoenablesItems = false
-      child.identifier = NSUserInterfaceItemIdentifier(key)
-      child.delegate = self
-      child.addItem(withTitle: title, action: nil, keyEquivalent: "").isEnabled = false
+    let hidden = defaults.bool(forKey: "hidden")
+    if hidden {
+      row(menu, tr("显示浮条", "Show bar"), "hide")
+      menu.addItem(.separator())
     }
     if data == nil {
       let help = group(tr("用量帮助", "Usage help"))
@@ -130,12 +117,6 @@ extension Monitor: NSMenuDelegate {
       }
       row(help, tr("恢复自动跟随并重试", "Follow active chat and retry"), "auto")
     }
-    let advice = Guidance(context: data?.context, quota: quota, source: source, now: Date())
-    if let title = advice.title {
-      deferred(title, "advice")
-      menu.addItem(.separator())
-    }
-    if data != nil { deferred(tr("用量明细", "Usage details"), "usage") }
     if !preview, let current, source == .openAI {
       resetMenu.add(to: menu, for: current)
     }
@@ -181,10 +162,12 @@ extension Monitor: NSMenuDelegate {
         ? tr("已锁定此会话", "Pinned chat") : tr("点击锁定此会话的用量", "Click to pin usage for this chat")
     }
     menu.addItem(.separator())
-    deferred(tr("Codex 工具箱", "Codex tools"), "tools")
-    row(
-      menu, defaults.bool(forKey: "hidden") ? tr("显示浮条", "Show bar") : tr("隐藏浮条", "Hide bar"),
-      "hide")
+    let toolboxTitle = tr("Codex 工具箱", "Codex tools")
+    let toolbox = group(toolboxTitle)
+    toolbox.identifier = NSUserInterfaceItemIdentifier("tools")
+    toolbox.delegate = self
+    toolbox.addItem(withTitle: toolboxTitle, action: nil, keyEquivalent: "").isEnabled = false
+    if !hidden { row(menu, tr("隐藏浮条", "Hide bar"), "hide") }
     row(menu, tr("重置位置", "Reset position"), "reset")
     menu.addItem(.separator())
     let settings = group("TokenWink · " + version)
@@ -212,10 +195,23 @@ extension Monitor: NSMenuDelegate {
       applyTheme()
       update()
       return
+    case "quotaBorder":
+      quotaBorderEnabled.toggle()
+      defaults.set(!quotaBorderEnabled, forKey: "hideQuotaBorder")
+      updateQuotaBorder(at: Date())
+      return
     case "startup": toggleStartup(enable: i.state != .on); return
     case "updates": checkRelease(); return
     case "quit": NSApp.terminate(nil)
-    case "hide": defaults.set(!defaults.bool(forKey: "hidden"), forKey: "hidden")
+    case "hide":
+      let hide = !defaults.bool(forKey: "hidden")
+      defaults.set(hide, forKey: "hidden")
+      if hide {
+        // Wait for menu tracking to end and the strip to disappear.
+        DispatchQueue.main.async { [weak self] in self?.showRestoreHint() }
+      } else {
+        dismissRestoreHint()
+      }
     case "reset":
       defaults.removeObject(forKey: "x")
       defaults.removeObject(forKey: "y")

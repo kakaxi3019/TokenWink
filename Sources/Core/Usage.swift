@@ -183,6 +183,7 @@ package final class UsageReader {
       var transitions = 0
       var monotonic = true
       var quota: Quota?
+      var clearedQuota = false
       var end = n
       var carry = Data()
       var found: Usage?
@@ -253,7 +254,10 @@ package final class UsageReader {
           case "token_count": break
           default: continue
           }
-          if quota == nil { quota = event.quota(from: line) }
+          if quota == nil && !clearedQuota {
+            clearedQuota = p.clearsQuota
+            if !clearedQuota { quota = event.quota(from: line) }
+          }
           guard let u = Usage(event) else { continue }
           if found == nil { found = u }
           if found?.last == nil && found?.total == u.total { found?.last = u.last }
@@ -312,7 +316,7 @@ package final class UsageReader {
         result?.turnDurationMS = keep ? value?.turnDurationMS : nil
         result?.firstTokenMS = keep ? value?.firstTokenMS : nil
       }
-      let report = quota ?? (append ? value?.quota : nil)
+      let report = quota ?? (append && !clearedQuota ? value?.quota : nil)
       let continuing = append && !start && value != nil
       let prior = continuing ? value?.total : baseline
       let priorCalls: Int? = continuing ? value?.turnCalls : 0
