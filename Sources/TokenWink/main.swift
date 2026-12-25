@@ -50,6 +50,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   let resetMenu = ResetMenu()
   var waiting = Waiting.loading
   var overflow = [String]()
+  var cardExtras = [String]()
   var stripShowsPrice = false
   var stripLimit: CGFloat = 850
   var scan: Progress?

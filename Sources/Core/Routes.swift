@@ -11,6 +11,29 @@ package final class Routes {
     f.dateFormat = "yyyy/MM/dd"
     return f
   }()
+  private var inode: ino_t?
+  private var searchedHistory = false
+
+  // Only on cold start or recovery. Visit dated folders newest first, skipping empty days.
+  func olderDays(root: URL, since: String, before: String) -> [String] {
+    func names(_ folder: URL, width: Int) -> [String] {
+      ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+        .filter { $0.count == width && $0.allSatisfy(\.isNumber) }
+    }
+    var days = [String]()
+    for year in names(root, width: 4) where year >= since.prefix(4) && year <= before.prefix(4) {
+      for month in names(root.appendingPathComponent(year), width: 2) {
+        let ym = year + "/" + month
+        guard ym >= since.prefix(7), ym <= before.prefix(7) else { continue }
+        for day in names(root.appendingPathComponent(ym), width: 2) {
+          let date = ym + "/" + day
+          if date >= since && date < before { days.append(date) }
+        }
+      }
+    }
+    return days.sorted(by: >)
+  }
+
   private var running: NSRunningApplication?
   package func poll() -> String? {
     if running?.isTerminated != false {
@@ -19,6 +42,7 @@ package final class Routes {
     guard let app = running else { return nil }
     if pid != app.processIdentifier {
       pid = app.processIdentifier
+      searchedHistory = false
       file = nil
       offset = 0
       selected = nil
@@ -34,9 +58,7 @@ package final class Routes {
       let earliest = (launch ?? .distantPast).addingTimeInterval(-3)
       let pattern = "-\(pid)-t0-"
       var logs = [(url: URL, date: Date)]()
-      for day in Set([checked, checked.addingTimeInterval(-86400), launch ?? checked].map {
-        fmt.string(from: $0)
-      }) {
+      func collect(_ day: String) {
         let folder = dir.appendingPathComponent(day, isDirectory: true)
         // Filter names before fetching attributes for the current process only.
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
@@ -46,6 +68,20 @@ package final class Routes {
             .contentModificationDate, date >= earliest
           {
             logs.append((u, date))
+          }
+        }
+      }
+      let today = fmt.string(from: checked)
+      let yesterday = fmt.string(from: Calendar.current.date(byAdding: .day, value: -1, to: checked) ?? checked)
+      collect(today)
+      if yesterday != today { collect(yesterday) }
+      if file == nil, !searchedHistory, let launch, logs.count < 3 {
+        searchedHistory = true
+        let first = fmt.string(from: launch.addingTimeInterval(-3))
+        if first < yesterday {
+          for day in olderDays(root: dir, since: first, before: yesterday) {
+            collect(day)
+            if logs.count >= 3 { break }
           }
         }
       }
@@ -76,16 +112,24 @@ package final class Routes {
   func consume(_ url: URL) -> Bool {
     if file == url {
       var info = stat()
-      if url.withUnsafeFileSystemRepresentation({ p in p.map { stat($0, &info) == 0 } ?? false }),
-        info.st_size >= 0, UInt64(info.st_size) == offset
-      {
+      guard url.withUnsafeFileSystemRepresentation({ p in p.map { stat($0, &info) == 0 } ?? false })
+      else {
+        file = nil
+        selected = nil
+        checked = .distantPast
+        searchedHistory = false
         return false
       }
+      if info.st_ino == inode, info.st_size >= 0, UInt64(info.st_size) == offset { return false }
     }
     guard let h = try? FileHandle(forReadingFrom: url) else { return false }
     defer { try? h.close() }
-    guard let end = try? h.seekToEnd() else { return false }
-    if url != file || end < offset {
+    var opened = stat()
+    guard fstat(h.fileDescriptor, &opened) == 0, opened.st_size >= 0 else { return false }
+    let end = UInt64(opened.st_size)
+    if url != file || end < offset || opened.st_ino != inode {
+      if file == url { selected = nil }
+      inode = opened.st_ino
       offset = 0
       pending.removeAll()
       file = url

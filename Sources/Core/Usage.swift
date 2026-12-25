@@ -278,7 +278,11 @@ package final class UsageReader {
       if found != nil {
         let scope: History.Scope
         if append, let value { scope = value.scope }
-        else { scope = try History.scope(of: url, file: file, cancelled: cancelled) }
+        else {
+          scope = try History.scope(of: url, file: file, provider: { name in
+            if source == nil { source = Source(provider: name, model: nil) }
+          }, cancelled: cancelled)
+        }
         found?.scope = scope
       }
       if !append {

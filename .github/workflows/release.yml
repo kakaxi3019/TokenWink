@@ -30,5 +30,6 @@ jobs:
             shasum -a 256 "$legacy" > "$legacy.sha256"
           done
           gh release create "$GITHUB_REF_NAME" {TokenWink,TokenBar-macOS-universal}.{zip,dmg}{,.sha256} \
+            TokenWink-{arm64,x86_64}.dmg{,.sha256} \
             --draft --verify-tag --generate-notes --title "TokenWink $GITHUB_REF_NAME" \
-            --notes "Universal macOS build for Apple silicon and Intel. Ad-hoc signed, not notarized. Drag TokenWink.app into Applications. To opt into automatic startup, right-click the bar and select TokenWink → Start with Codex."
+            --notes "Choose TokenWink-arm64.dmg for Apple silicon or TokenWink-x86_64.dmg for Intel. If unsure, use TokenWink.dmg (universal). Ad-hoc signed, not notarized. Drag TokenWink.app into Applications. To opt into automatic startup, right-click the bar and select TokenWink → Start with Codex."

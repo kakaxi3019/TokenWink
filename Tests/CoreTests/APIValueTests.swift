@@ -164,6 +164,36 @@ extension CoreTests {
       """.utf8)
   }
 
+  func testHeaderAndEarlyContextWithoutSettings() throws {
+    let url = segment()
+    var bytes = Data("""
+      {"type":"session_meta","payload":{"id":"\(id)","instructions":"\(String(repeating:"a",count:560000))","model_provider":"openai"}}
+
+      """.utf8)
+    for i in 1...3 {
+      bytes += Data("""
+        {"type":"turn_context","payload":{"turn_id":"\(i)","model":"gpt-5.4-mini-2026-03-17"}}
+        {"type":"event_msg","payload":{"type":"task_started","turn_id":"\(i == 3 ? 4 : i)"}}
+
+        """.utf8)
+      bytes += pricedTurn("unused", index: i).logLines()[2] + Data([10])
+      try bytes.write(to: url)
+      let usage = try XCTUnwrap(UsageReader().read(url))
+      XCTAssertEqual(usage.source, .openAI)
+      let costs = try XCTUnwrap(ValueReader().read(url, usage: usage))
+      XCTAssertEqual(costs.sessionCalls, i)
+      if i == 3 { XCTAssertNil(costs.session) }
+      else { XCTAssertEqual(try XCTUnwrap(costs.session), 0.04575 * Double(i), accuracy: 1e-9) }
+    }
+  }
+
+  func testKnownSnapshotsAndNoMiniSurcharge() throws {
+    let counts = try XCTUnwrap(Counts(["input_tokens": 300000, "cached_input_tokens": 0, "output_tokens": 0]))
+    XCTAssertEqual(APIValue.price(counts, model: "gpt-5.4-mini"), 0.225)
+    XCTAssertEqual(APIValue.price(counts, model: "gpt-5.4-2026-03-05"), 1.5)
+    XCTAssertNil(APIValue.price(counts, model: "gpt-5.4-2099-03-05"))
+  }
+
   func testLargeForkHeaderKeepsChildBaseline() throws {
     let url = segment()
     var data = forkHeader()

@@ -30,7 +30,7 @@ final class ResetMenu: NSObject {
     row.target = self
     item = row
     let start = checks.begin(key, menu: true)
-    render(loading: true)
+    render(loading: checks.loading)
     if start { query(key) }
   }
 

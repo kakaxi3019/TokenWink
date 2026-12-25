@@ -123,10 +123,8 @@ extension ResetCreditsTests {
         try? FileManager.default.removeItem(at:calls)
         XCTAssertNil(ResetReader.read(executable:cli,owner:owner,cancelled:{ true }))
         XCTAssertFalse(FileManager.default.fileExists(atPath:calls.path))
-        var checks = 0
-        XCTAssertNil(ResetReader.read(executable:cli,owner:owner,cancelled:{
-          checks += 1
-          return checks == 4
+        XCTAssertNil(ResetReader.read(executable: cli, owner: owner, cancelled: {
+          (try? String(contentsOf: calls, encoding: .utf8).contains("account/read")) == true
         }))
         let sent = try String(contentsOf:calls,encoding:.utf8)
         XCTAssertTrue(sent.contains("account/read"))
@@ -149,6 +147,18 @@ extension ResetCreditsTests {
 }
 
 extension ResetCreditsTests {
+  func testSilentProcessCancellation() throws {
+    let cli = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: cli) }
+    try "#!/bin/sh\nread -r line\nread -r line\n".write(to: cli, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+    let start = ProcessInfo.processInfo.systemUptime
+    XCTAssertNil(ResetReader.read(executable: cli, owner: owner) {
+      ProcessInfo.processInfo.systemUptime - start > 0.15
+    })
+    XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 2)
+  }
+
   func testStartupAndMenuChecks() {
     var checks = ResetChecks(enabled: true)
     XCTAssertFalse(checks.begin(nil, menu: false))
@@ -156,16 +166,26 @@ extension ResetCreditsTests {
     XCTAssertFalse(checks.begin(owner, menu: true))
     XCTAssertNil(checks.finish(read(0, []), now: now))
     XCTAssertEqual(checks.snapshot(at: now)?.count, 0)
+    for i in 1...10 {
+      XCTAssertFalse(checks.begin(owner, menu: true, now: now.addingTimeInterval(Double(i))))
+      XCTAssertFalse(checks.loading)
+    }
     XCTAssertFalse(checks.begin(owner, menu: false))
-    XCTAssertTrue(checks.begin(owner, menu: true))
+    XCTAssertFalse(checks.begin(owner, menu: true, now: now.addingTimeInterval(299)))
+    XCTAssertTrue(checks.begin(owner, menu: true, now: now.addingTimeInterval(300)))
     XCTAssertNil(checks.finish(read(2, [row("a", 90), row("b", 120)]), now: now))
     XCTAssertEqual(checks.snapshot(at: now)?.count, 2)
+    var clicked = checks
+    clicked.invalidate()
+    XCTAssertTrue(clicked.begin(owner, menu: true, now: now))
     XCTAssertNil(checks.snapshot(at: now.addingTimeInterval(90)))
-    XCTAssertTrue(checks.begin(owner, menu: true))
+    XCTAssertFalse(checks.begin(owner, menu: true, now: now.addingTimeInterval(89)))
+    XCTAssertTrue(checks.begin(owner, menu: true, now: now.addingTimeInterval(90)))
     XCTAssertNil(checks.finish(nil, now: now))
     XCTAssertNil(checks.snapshot(at: now))
     XCTAssertFalse(checks.begin(owner, menu: false))
-    XCTAssertTrue(checks.begin(owner, menu: true))
+    XCTAssertFalse(checks.begin(owner, menu: true, now: now.addingTimeInterval(29)))
+    XCTAssertTrue(checks.begin(owner, menu: true, now: now.addingTimeInterval(30)))
   }
 
   func testResetCheckIsolationAndOptOut() {

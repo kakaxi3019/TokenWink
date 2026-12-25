@@ -29,7 +29,7 @@ struct History {
 
   // The first JSON record can contain a long instruction block. Never treat a
   // truncated header as proof that this segment has no parent.
-  private static let headerLimit = 16 * 1024 * 1024
+  static let headerLimit = 16 * 1024 * 1024
   private static func readHeader(_ file: FileHandle, cancelled: () -> Bool = { false }) throws
     -> Data
   {
@@ -47,7 +47,8 @@ struct History {
   }
 
   // Read only the beginning of a new fork. Never price or enumerate its parent's calls.
-  static func scope(of url: URL, file: FileHandle, cancelled: () -> Bool) throws -> Scope {
+  static func scope(of url: URL, file: FileHandle, provider: (String) -> Void = { _ in },
+    cancelled: () -> Bool) throws -> Scope {
     guard url.lastPathComponent.hasPrefix("rollout-") else { return .session }
     try file.seek(toOffset: 0)
     let header: Data
@@ -55,8 +56,9 @@ struct History {
       return .unresolved
     }
     guard let end = header.firstIndex(of: 10),
-      let meta = metadata(header[..<end]),
-      meta["forked_from_id"] is String
+      let meta = metadata(header[..<end]) else { return .session }
+    if let name = meta["model_provider"] as? String { provider(name) }
+    guard meta["forked_from_id"] is String
     else { return .session }
     enum Stop: Error { case result(Scope) }
     var started = false
@@ -244,7 +246,7 @@ extension Data {
         } else {
           fragment.append(line.prefix(limit - fragment.count))
           try body(fragment)
-          fragment.removeAll(keepingCapacity: true)
+          fragment.removeAll(keepingCapacity: fragment.count <= 262144)
         }
         pos = end + 1
       }

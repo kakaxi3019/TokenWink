@@ -65,6 +65,7 @@ extension Monitor {
   func summary(now: Date) -> NSAttributedString {
     let text = NSMutableAttributedString()
     overflow.removeAll(keepingCapacity: true)
+    cardExtras.removeAll(keepingCapacity: true)
     let font = StripTypography.font
     func part(_ str: String, _ color: NSColor) -> NSAttributedString {
       NSAttributedString(string: str, attributes: [.font: font, .foregroundColor: color])
@@ -80,8 +81,8 @@ extension Monitor {
         part(waiting.message, waiting == .lostPin || waiting == .unavailable ? palette.gold : palette.blue))
       return text
     }
-    var parts = [(text: NSAttributedString, group: FieldGroup)]()
-    func add(_ str: String, _ color: NSColor) { parts.append((part(str, color), .status)) }
+    var parts = [(text: NSAttributedString, group: FieldGroup, field: Metric?)]()
+    func add(_ str: String, _ color: NSColor) { parts.append((part(str, color), .status, nil)) }
     let mode = self.mode
     let counts = mode == "turn" ? data?.turn : mode == "last" ? data?.last : data?.sessionTotal
     var metrics = selectedFields
@@ -105,7 +106,7 @@ extension Monitor {
       let badge = NSMutableAttributedString(
         attributedString: palette.pinIcon ?? part(tr("锁定", "Pinned"), palette.gold))
       if !prefix.isEmpty { badge.append(part(" " + prefix, palette.muted)) }
-      parts.append((badge, .status))
+      parts.append((badge, .status, nil))
     } else if !prefix.isEmpty {
       add(prefix, palette.muted)
     }
@@ -126,7 +127,7 @@ extension Monitor {
         let combined = NSMutableAttributedString(
           attributedString: part(title, info.model == nil ? palette.muted : palette.ink))
         if let effort = info.effort { combined.append(part(" · " + effort, palette.secondary)) }
-        parts.append((combined, .model))
+        parts.append((combined, .model, field))
         continue
       case .effort:
         value = modelInfo.effort
@@ -174,7 +175,7 @@ extension Monitor {
               pair.append(part(window.countdown(at: now), palette.muted))
             }
           }
-          parts.append((pair, .limits))
+          parts.append((pair, .limits, field))
           continue
         }
         if field == .reset {
@@ -203,7 +204,7 @@ extension Monitor {
         item.append(part(" ", palette.muted))
       }
       item.append(part(value ?? "—", value == nil ? palette.muted : color))
-      parts.append((item, FieldGroup(field)))
+      parts.append((item, FieldGroup(field), field))
     }
     let gap = StripTypography.gap
     let spacing = StripTypography.spacing
@@ -226,7 +227,11 @@ extension Monitor {
     }
     for i in parts.indices {
       if i >= layout.visible {
-        overflow.append(parts[i].text.string.replacingOccurrences(of: "\u{FFFC} ", with: ""))
+        let hidden = parts[i].text.string.replacingOccurrences(of: "\u{FFFC} ", with: "")
+        overflow.append(hidden)
+        if let field = parts[i].field, field.needsCardExtra(mode: mode) {
+          cardExtras.append(modeName + " · " + hidden)
+        }
         continue
       }
       if i > 0 {
@@ -303,7 +308,7 @@ extension Monitor {
       return
     }
     card.modelInfo = modelInfo
-    card.layoutExtras(overflow)
+    card.layoutExtras(cardExtras)
     let now = Date()
     let changed =
       reactionSession != current?.id || card.source != source || card.sample?.turnID != data?.turnID

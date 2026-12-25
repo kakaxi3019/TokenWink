@@ -79,6 +79,33 @@ final class CoreTests: XCTestCase {
     r.consume(log)
     XCTAssertNil(r.selected)
   }
+  func testRouteRecoveryAcrossGapsAndReplacement() throws {
+    let r = Routes()
+    for day in ["2025/12/30", "2025/12/31", "2026/01/03", "2026/01/09"] {
+      try FileManager.default.createDirectory(at: dir.appendingPathComponent(day), withIntermediateDirectories: true)
+    }
+    XCTAssertEqual(r.olderDays(root: dir, since: "2025/12/31", before: "2026/01/09"),
+      ["2026/01/03", "2025/12/31"])
+    for key in [id, UUID().uuidString] {
+      let line = "received browser sidebar owner sync ownerRoutePath=/local/\(key) windowId=1\n"
+      try Data(line.utf8).write(to: log, options: .atomic)
+      XCTAssertTrue(r.consume(log))
+      XCTAssertEqual(r.selected, key)
+    }
+    try FileManager.default.removeItem(at: log)
+    XCTAssertFalse(r.consume(log))
+    XCTAssertNil(r.selected)
+  }
+
+  func testStandardAndOverflowScopes() {
+    XCTAssertEqual(Metric.standard, [.input, .output, .rate, .contextPercent])
+    XCTAssertEqual(Metric.resolved(Metric.legacyStandard), Metric.legacyStandard)
+    XCTAssertEqual(Metric.allCases.filter { $0.needsCardExtra(mode: "turn") }, [.input])
+    XCTAssertTrue(Metric.rate.needsCardExtra(mode: "session"))
+    XCTAssertTrue(Metric.apiValue.needsCardExtra(mode: "last"))
+    XCTAssertFalse(Metric.contextPercent.needsCardExtra(mode: "last"))
+  }
+
   func testCatalogFallback() throws {
     let folder = dir.appendingPathComponent("sessions")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -104,6 +131,13 @@ final class CoreTests: XCTestCase {
     XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
     let catalog = Catalog(home: dir)
     XCTAssertEqual(catalog.lookup(id)?.url.lastPathComponent, "indexed.jsonl")
+    XCTAssertEqual(sqlite3_exec(db, "BEGIN EXCLUSIVE", nil, nil, nil), SQLITE_OK)
+    let later = Date().addingTimeInterval(12)
+    XCTAssertEqual(catalog.lookup(id, now: later)?.url, u)
+    XCTAssertNil(catalog.lookup("bad", now: later))
+    XCTAssertNil(catalog.milestones)
+    XCTAssertEqual(sqlite3_exec(db, "ROLLBACK", nil, nil, nil), SQLITE_OK)
+    XCTAssertEqual(catalog.lookup(id, now: later)?.url, u)
     XCTAssertNil(catalog.lookup("bad"))
   }
 }

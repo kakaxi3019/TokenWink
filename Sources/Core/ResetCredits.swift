@@ -115,13 +115,21 @@ package enum ResetReader {
     _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
     do {
       guard !cancelled() else { return nil }
+      let exited = DispatchSemaphore(value: 0)
+      task.terminationHandler = { _ in exited.signal() }
       try task.run()
       let deadline = ProcessInfo.processInfo.systemUptime + 12
       var bytes = [UInt8](repeating: 0, count: 16384)
       defer {
         try? writer.close()
         try? reader.close()
-        if task.isRunning { task.terminate() }
+        if task.isRunning {
+          task.terminate()
+          if exited.wait(timeout: .now() + 0.3) == .timedOut, task.isRunning {
+            _ = Darwin.kill(task.processIdentifier, SIGKILL)
+            _ = exited.wait(timeout: .now() + 0.3)
+          }
+        }
       }
       var buffer = Data()
       var remaining = 512 * 1024
@@ -139,7 +147,10 @@ package enum ResetReader {
           }
           let left = deadline - ProcessInfo.processInfo.systemUptime
           var fd = pollfd(fd: reader.fileDescriptor, events: Int16(POLLIN), revents: 0)
-          guard left > 0, remaining > 0, poll(&fd, 1, Int32(left * 1000)) > 0 else { return nil }
+          guard left > 0, remaining > 0, !cancelled() else { return nil }
+          let ready = poll(&fd, 1, min(100, max(1, Int32(left * 1000))))
+          if ready == 0 || (ready < 0 && errno == EINTR) { continue }
+          guard ready > 0 else { return nil }
           let n = Darwin.read(fd.fd, &bytes, min(16384, remaining))
           guard n > 0 else { return nil }
           remaining -= n
@@ -174,16 +185,19 @@ package struct ResetChecks {
   private var pending: Owner?
   private var cached: (credits: ResetCredits, until: Date)?
 
+  private var retryAfter = Date.distantPast
+  package var loading: Bool { pending != nil }
+
   package init(enabled: Bool) { self.enabled = enabled }
 
-  package mutating func begin(_ key: Owner?, menu: Bool) -> Bool {
+  package mutating func begin(_ key: Owner?, menu: Bool, now: Date = Date()) -> Bool {
     guard enabled, let key, menu || !started else { return false }
     started = true
     if owner != key {
       owner = key
-      cached = nil
+      invalidate()
     }
-    guard pending == nil else { return false }
+    guard pending == nil, snapshot(at: now) == nil, now >= retryAfter else { return false }
     pending = key
     return true
   }
@@ -195,6 +209,7 @@ package struct ResetChecks {
       return owner
     }
     pending = nil
+    retryAfter = result == nil ? now.addingTimeInterval(30) : .distantPast
     cached = result.map {
       let limit = now.addingTimeInterval(300)
       return ($0, min(limit, $0.earliest ?? limit))
@@ -207,5 +222,8 @@ package struct ResetChecks {
     return cached.credits
   }
 
-  package mutating func invalidate() { cached = nil }
+  package mutating func invalidate() {
+    cached = nil
+    retryAfter = .distantPast
+  }
 }

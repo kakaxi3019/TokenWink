@@ -173,10 +173,13 @@ extension Monitor: NSMenuDelegate {
     }
     if !recent.isEmpty {
       sessions.addItem(.separator())
+      let hint = pin == nil && WindowProbe.multipleWindows()
+        ? tr("多窗口时，建议锁定会话", "Multiple windows · Pin a chat for accuracy")
+        : tr("选择要锁定的会话", "Pin a chat")
       if #available(macOS 14.0, *) {
-        sessions.addItem(.sectionHeader(title: tr("选择要锁定的会话", "Pin a chat")))
+        sessions.addItem(.sectionHeader(title: hint))
       } else {
-        row(sessions, tr("选择要锁定的会话", "Pin a chat"))
+        row(sessions, hint)
       }
     }
     // Keep every running chat accessible while limiting idle rows.

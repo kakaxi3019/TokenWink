@@ -13,19 +13,23 @@ package struct APIValue: Equatable {
   // USD per million tokens, Standard text, 2026-12-24.
   // https://developers.openai.com/api/docs/pricing
   static func price(_ c: Counts, model: String) -> Double? {
-    let rates: (input: Double, cached: Double, output: Double)
+    let rates: (input: Double, cached: Double, output: Double, longContext: Bool)
     switch model {
-    case "gpt-6.3-astra", "gpt-6.2-astra": rates = (8, 0.4, 40)
-    case "gpt-6.2-sol", "gpt-6.1-sol": rates = (2, 0.1, 10)
-    case "gpt-6.1-terra": rates = (1, 0.05, 5)
-    case "gpt-6-luna": rates = (0.1, 0.01, 0.5)
-    case "gpt-6-astra": rates = (10, 1, 50)
-    case "gpt-5.5": rates = (5, 0.5, 30)
-    case "gpt-5.4": rates = (2.5, 0.25, 15)
-    case "gpt-5.3-codex": rates = (1.75, 0.175, 14)
+    case "gpt-6.3-astra", "gpt-6.2-astra": rates = (8, 0.4, 40, true)
+    case "gpt-6.2-sol", "gpt-6.1-sol": rates = (2, 0.1, 10, true)
+    case "gpt-6.1-terra": rates = (1, 0.05, 5, true)
+    case "gpt-6-luna": rates = (0.1, 0.01, 0.5, true)
+    case "gpt-6-astra": rates = (10, 1, 50, true)
+    case "gpt-5.5", "gpt-5.5-2026-04-23": rates = (5, 0.5, 30, true)
+    case "gpt-5.4", "gpt-5.4-2026-03-05": rates = (2.5, 0.25, 15, true)
+    case "gpt-5.4-mini", "gpt-5.4-mini-2026-03-17": rates = (0.75, 0.075, 4.5, false)
+    case "gpt-5.1-codex": rates = (1.25, 0.125, 10, false)
+    case "o3", "o3-2025-04-16": rates = (2, 0.5, 8, false)
+    case "o4-mini", "o4-mini-2025-04-16": rates = (1.1, 0.275, 4.4, false)
+    case "gpt-5.2-codex", "gpt-5.3-codex": rates = (1.75, 0.175, 14, false)
     default: return nil
     }
-    let long = c.input > 272_000 && model != "gpt-5.3-codex"
+    let long = rates.longContext && c.input > 272_000
     let input = Double(c.missed) * rates.input + Double(c.cache) * rates.cached
     return (input * (long ? 2 : 1) + Double(c.output) * rates.output * (long ? 1.5 : 1)) / 1e6
   }
@@ -99,7 +103,10 @@ package final class ValueReader {
             else { throw CancellationError() }
             c.offset += UInt64(block.count)
             bytesRead += block.count
-            block.forEachRecord(fragment: &c.pending) { c.state.consume($0) }
+            let first = c.offset == UInt64(c.pending.count + block.count)
+            block.forEachRecord(fragment: &c.pending, limit: first ? History.headerLimit : 262144) {
+              c.state.consume($0)
+            }
           }
         }
       }
@@ -125,20 +132,27 @@ private struct Ledger {
   var turnCounts: Counts? { baseline.flatMap { previous?.minus($0) } ?? previous }
   var provider: String?
   var model: String?
+  var contextID: String?
   var value = APIValue(session: 0)
   mutating func consume(_ line: Data) {
-    guard line.count <= 262144, let event = LogEvent.read(line)
+    guard let event = LogEvent.read(line)
     else { return }
     let p = event.payload
     switch event.type {
-    case "session_meta": provider = p.model_provider
-    case "turn_context": model = p.model
+    case "session_meta":
+      provider = p.model_provider
+      contextID = nil
+      model = nil
+    case "turn_context":
+      contextID = p.turn_id
+      model = p.model
     case "event_msg":
       switch p.type {
       case "task_started":
         baseline = previous
         value.turn = 0
-        model = nil
+        if contextID?.isEmpty != false || contextID != p.turn_id { model = nil }
+        contextID = nil
       case "thread_settings_applied":
         guard let d = p.thread_settings else { return }
         provider = d.model_provider_id ?? provider
@@ -149,13 +163,20 @@ private struct Ledger {
         else { return }
         let delta: Counts? = previous == nil ? total : previous.flatMap { total.minus($0) }
         previous = total
-        guard last.sum > 0, delta == last, provider == "openai", let model,
-          let cost = APIValue.price(last, model: model)
-        else {
+        contextID = nil
+        guard last.sum > 0, delta == last else {
           value = APIValue()
           return
         }
         value.sessionCalls = value.sessionCalls.map { $0 + 1 }
+        guard provider == "openai", let model,
+          let cost = APIValue.price(last, model: model)
+        else {
+          value.session = nil
+          value.turn = nil
+          value.last = nil
+          return
+        }
         value.last = cost
         value.session = value.session.map { $0 + cost }
         value.turn = value.turn.map { $0 + cost }

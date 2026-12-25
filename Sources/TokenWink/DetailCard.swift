@@ -227,11 +227,11 @@ final class DetailCard: NSView {
         let text = APIValue.dollars(amount)
         label((text.hasPrefix("<") ? "API " : "API ≈ ") + text, edge, y - 2, 14, palette.mint, true)
       } else {
-        label(tr("折合价暂不可用", "API price unavailable"), edge, y, 13, palette.muted, true)
+        label(tr("暂无估价", "No estimate"), edge, y, 13, palette.muted, true)
       }
     }
-    usageRow(tr("本轮用量", "This turn"), turn?.sum, api?.turn, 50)
-    usageRow(sample?.sessionTitle ?? tr("会话累计", "Session"), sample?.sessionTotal?.sum, api?.session, 79)
+    usageRow(sample?.sessionTitle ?? tr("会话累计", "Session"), sample?.sessionTotal?.sum, api?.session, 50)
+    usageRow(tr("本轮用量", "This turn"), turn?.sum, api?.turn, 79)
     let band = CGRect(x: 14, y: 106, width: bounds.width - 28, height: 36)
     palette.mint.withAlphaComponent(0.075).setFill()
     NSBezierPath(roundedRect: band, xRadius: 9, yRadius: 9).fill()

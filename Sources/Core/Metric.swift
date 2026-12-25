@@ -3,8 +3,9 @@ package enum Metric: String, CaseIterable {
     context, contextPercent = "remaining",  // Preserve saved field selections.
     quota, reset
   package static let standard: [Metric] = [
-    .input, .miss, .hit, .output, .rate, .contextPercent,
+    .input, .output, .rate, .contextPercent,
   ]
+  static let legacyStandard: [Metric] = [.input, .miss, .hit, .output, .rate, .contextPercent]
   package static let pro: [Metric] = [
     .model, .input, .hit, .output, .rate, .turnCalls, .apiValue, .contextPercent, .quota,
   ]
@@ -49,7 +50,7 @@ package enum Metric: String, CaseIterable {
     case .miss: return tr("未命中", "Uncached")
     case .hit: return tr("命中", "Cached")
     case .output: return tr("输出", "Output")
-    case .rate: return tr("命中率", "Hit rate")
+    case .rate: return tr("缓存命中率", "Cache hit rate")
     case .turn: return tr("本轮", "Turn")
     case .turnCalls: return tr("本轮调用", "Calls")
     case .turnDuration: return tr("本轮耗时", "Turn time")
@@ -58,6 +59,16 @@ package enum Metric: String, CaseIterable {
     case .contextPercent: return tr("已用比例", "Used %")
     case .quota: return tr("额度余量", "Quota")
     case .reset: return tr("额度重置", "Reset")
+    }
+  }
+
+  // The card already shows turn details and both turn and session estimates.
+  package func needsCardExtra(mode: String) -> Bool {
+    switch self {
+    case .input: return true
+    case .miss, .hit, .output, .rate: return mode != "turn"
+    case .apiValue: return mode == "last"
+    default: return false
     }
   }
 

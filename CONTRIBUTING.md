@@ -1,10 +1,10 @@
 # Contributing
 
-Use Swift 5.9+ on macOS. Keep token accounting local. Update checks must stay manual and use only the public GitHub releases API. The only account lookup is the saved-reset check (on the first eligible chat and on menu opens, unless disabled) through the bundled Codex CLI. Keep it read-only and match both the account and user. Never start a model turn, redeem a reset or change account settings on the user’s behalf. Keep the request list covered by the stdio test. Do not include raw logs, databases, conversation titles, private paths or credentials in issues, fixtures or screenshots.
+Use Swift 5.9+ on macOS. Keep token accounting local. Update checks must stay manual and use only the public GitHub releases API. The only account lookup is the saved-reset check (on the first eligible chat and on menu opens after cache expiry, unless disabled) through the bundled Codex CLI. Keep it read-only and match both the account and user. Never start a model turn, redeem a reset or change account settings on the user’s behalf. Keep the request list covered by the stdio test. Do not include raw logs, databases, conversation titles, private paths or credentials in issues, fixtures or screenshots.
 
 ## Before proposing a feature
 
-Use the [three questions](AGENTS.md) to describe a recurring need, the gap in Codex and the cost to people who leave the feature unused.
+Use the [five questions](AGENTS.md) to describe a recurring need, the gap in Codex and the cost to people who leave the feature unused.
 
 ## Checks
 
@@ -38,7 +38,7 @@ For reader changes compare bytes read for a cold sample, 100 unchanged refreshes
 
 ## CI and releases
 
-Pull requests and main pushes run the macOS workflow. The default Intel runner tests English and Chinese and builds the native app. Manual workflow runs also build universal and single-architecture packages and verify the extracted ZIP. If runner capacity is limited, use **Actions → macOS → Run workflow** with `macos-26` or `macos-15` to run natively on Apple silicon. A new run on the same ref cancels the previous run. AppKit snapshots require a logged-in Mac and stay outside CI.
+Pull requests and main pushes run the macOS workflow. The default Intel runner tests English and Chinese and builds the native app. Manual workflow runs also build universal and single-architecture packages and verify the extracted ZIP. If runner capacity is limited, use **Actions → macOS → Run workflow** with `macos-26` or `macos-15` to run natively on Apple silicon. A new run on the same ref cancels the previous run. Run `scripts/check-ui.sh` after building on a logged-in Mac to smoke-test both languages, themes, narrow layouts and provider states. AppKit snapshots stay outside CI.
 
 Run `swift scripts/icon.swift` only when the artwork changes. It uses Xcode’s `pngcrush` for the large PNGs and preserves all ten icon representations. Normal builds use the checked-in ICNS. Use the executable's `--preview --chinese` or `--preview --english` flags in a scratch directory for individual screenshots. Add `--narrow --all`, `--warning`, `--empty`, `--unpriced` or `--third-party` to check edge cases.
 
@@ -48,10 +48,6 @@ For a release, update both bundle version fields in `scripts/build.sh` and the c
 
 The DMGs use macOS ULMO compression. `TokenWink.dmg` and `TokenWink.zip` stay universal. `TokenWink-arm64.dmg` (Apple silicon) and `TokenWink-x86_64.dmg` (Intel) contain the corresponding signed slices of both executables and all resources. Mount each image, check its Applications shortcut and verify the installed app on matching hardware.
 
-The tag workflow attaches only universal files. To complete a draft, build from the tagged commit, verify all images, then attach both smaller images and their checksums before publishing. Replace the sample version with the release tag.
-
-```bash
-gh release upload v0.6.0 .build/packages/TokenWink-{arm64,x86_64}.dmg{,.sha256}
-```
+The tag workflow attaches all three DMGs, the universal ZIP, legacy universal aliases and their checksums to the draft.
 
 Before updating the Homebrew cask, verify both published architecture-specific DMGs against their SHA-256 files. Set the release version and the two checksums in `Casks/tokenwink.rb`. Test both architectures with `brew fetch --cask --arch=arm` and `--arch=intel` against the tap.

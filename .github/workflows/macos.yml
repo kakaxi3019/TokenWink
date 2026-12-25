@@ -24,4 +24,5 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/check.sh
-      - run: scripts/package.sh
+      - if: github.event_name == 'workflow_dispatch'
+        run: scripts/package.sh

@@ -16,6 +16,26 @@ func exact(_ n: Int) -> String {
 struct WindowProbe {
   private var anchor = kCGNullWindowID
 
+  static func multipleWindows() -> Bool {
+    guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: codexID).first?.processIdentifier,
+      let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0) as NSArray?
+    else { return false }
+    var found = false
+    for case let w as NSDictionary in windows where bounds(w, pid: Int(pid)) != nil {
+      if found { return true }
+      found = true
+    }
+    return false
+  }
+
+  private static func bounds(_ w: NSDictionary, pid: Int) -> CGRect? {
+    guard w["kCGWindowOwnerPID"] as? Int == pid, w["kCGWindowLayer"] as? Int == 0,
+      w["kCGWindowIsOnscreen"] as? Bool == true, let b = w["kCGWindowBounds"] as? [String: Any],
+      let r = CGRect(dictionaryRepresentation: b as CFDictionary), r.width > 380, r.height > 260
+    else { return nil }
+    return r
+  }
+
   mutating func target() -> NSRect? {
     guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == codexID
     else { return nil }
@@ -31,12 +51,8 @@ struct WindowProbe {
       ? [.optionOnScreenOnly, .excludeDesktopElements]
       : [.optionOnScreenAboveWindow, .optionIncludingWindow, .excludeDesktopElements]
     guard let windows = CGWindowListCopyWindowInfo(options, id) as NSArray? else { return nil }
-    for case let w as NSDictionary in windows
-    where w["kCGWindowOwnerPID"] as? Int == pid && w["kCGWindowLayer"] as? Int == 0 {
-      guard w["kCGWindowIsOnscreen"] as? Bool == true,
-        let b = w["kCGWindowBounds"] as? [String: Any],
-        let r = CGRect(dictionaryRepresentation: b as CFDictionary), r.width > 380, r.height > 260
-      else { continue }
+    for case let w as NSDictionary in windows {
+      guard let r = Self.bounds(w, pid: pid) else { continue }
       anchor = w["kCGWindowNumber"] as? CGWindowID ?? kCGNullWindowID
       return NSRect(
         x: r.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - r.maxY, width: r.width,

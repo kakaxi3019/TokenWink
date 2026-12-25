@@ -14,12 +14,12 @@ package enum Installation {
       if let fields = previous["fields"] as? [String],
         fields == ["input", "miss", "hit", "output", "rate", "context", "remaining"]
       {
-        prefs.set(Metric.standard.map(\.rawValue), forKey: "fields")
+        prefs.set(Metric.legacyStandard.map(\.rawValue), forKey: "fields")
       }
       prefs.set(useStandard ? "dark" : "system", forKey: "stripTheme")
     }
     guard prefs.object(forKey: "fields") == nil else { return }
-    prefs.set((useStandard ? Metric.standard : Metric.compactSet).map(\.rawValue), forKey: "fields")
+    prefs.set((useStandard ? Metric.legacyStandard : Metric.compactSet).map(\.rawValue), forKey: "fields")
   }
 
   package static func watcher(app: URL, home: URL) -> URL? {

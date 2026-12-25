@@ -74,9 +74,9 @@ package enum Reaction {
         (
           .cache,
           [
-            tr("缓存命中 \(turn.rate)，真给力！", "\(turn.rate) cached. Nice!"),
+            tr("缓存这轮帮了大忙！", "Great cache reuse!"),
             tr("大部分输入都命中缓存啦！", "Most input was reused!"),
-            tr("缓存命中率 \(turn.rate)，漂亮！", "\(turn.rate) hit rate. Great!"),
+            tr("这轮缓存用得漂亮！", "Cache hits galore!"),
           ]
         ))
     }

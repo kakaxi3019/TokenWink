@@ -24,6 +24,7 @@ package final class Catalog {
   private var previous = Date.distantPast, cachedID: String?
   package private(set) var recent = [Record](), titles = [String: String]()
   private var current: Record?
+  private var busy = false
   package private(set) var milestones: Milestones?
   private var statsID: String?
   private var statsDate = Date.distantPast
@@ -39,8 +40,16 @@ package final class Catalog {
     let dbName = ((try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []).filter {
       $0.hasPrefix("state_") && $0.hasSuffix(".sqlite") && Int($0.dropFirst(6).dropLast(7)) != nil
     }.max { $0.localizedStandardCompare($1) == .orderedAscending }
+    busy = false
     if let name = dbName, let list = query(home.appendingPathComponent(name), id: id, now: now) {
       recent = list
+    } else if busy {
+      // Retry soon without walking the entire sessions tree during a write lock.
+      previous = .distantPast
+      if current?.id != id {
+        statsID = nil
+        milestones = nil
+      }
     } else {
       milestones = nil
       statsID = nil
@@ -93,6 +102,15 @@ package final class Catalog {
       sqlite3_close(db)
     }
     guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
+    sqlite3_busy_timeout(db, 80)
+    defer {
+      let code = sqlite3_errcode(db) & 255
+      busy = code == SQLITE_BUSY || code == SQLITE_LOCKED
+    }
+    // Read the schema once before probing optional columns.
+    guard sqlite3_exec(db, "SELECT 1 FROM threads LIMIT 0", nil, nil, nil) == SQLITE_OK else {
+      return nil
+    }
     let columns = [
       "model_provider", "model", "reasoning_effort", "cwd", "creator_account_id", "creator_user_id",
     ].map { name in
