@@ -52,9 +52,10 @@ package final class ValueReader {
     var retry: Date?
   }
   private var recent = [(URL, Cursor)]()
-  private let root: URL?
+  // A rollout may only be the final page. Require the sessions root even for replay tools.
+  private let root: URL
   private(set) var bytesRead = 0
-  package init(root: URL? = nil) { self.root = root }
+  package init(root: URL) { self.root = root }
 
   package func read(_ file: URL, usage: Usage, cancelled: () -> Bool = { false }) -> APIValue? {
     do {
@@ -74,19 +75,17 @@ package final class ValueReader {
         c.scope = usage.scope
         c.state.previous = usage.scope.offset
         if usage.scope == .unresolved { c.state.value = APIValue() }
-        if let root {
-          do {
-            try History.load(before: file, root: root, onContinuation: {
-              c.state.continuation = true
-            }) { line in
-              if cancelled() { throw CancellationError() }
-              c.state.consume(line)
-            }
-          } catch is CancellationError { return nil } catch {
-            c.state = Ledger()
-            c.state.value = APIValue()
-            c.retry = Date().addingTimeInterval(60)
+        do {
+          try History.load(before: file, root: root, onContinuation: {
+            c.state.continuation = true
+          }) { line in
+            if cancelled() { throw CancellationError() }
+            c.state.consume(line)
           }
+        } catch is CancellationError { return nil } catch {
+          c.state = Ledger()
+          c.state.value = APIValue()
+          c.retry = Date().addingTimeInterval(60)
         }
       }
       c.inode = id

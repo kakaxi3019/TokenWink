@@ -36,7 +36,7 @@ extension CoreTests {
     XCTAssertEqual(updated.turnCalls, 1)
     XCTAssertEqual(updated.context?.remainingPercent, 91)
     XCTAssertEqual(updated.turnID, "first")
-    XCTAssertEqual(ValueReader().read(log, usage: updated)?.last, 0.46)
+    XCTAssertEqual(ValueReader(root: dir).read(log, usage: updated)?.last, 0.46)
     XCTAssertEqual(UsageReader(chunk: 19).read(log), updated)
     let settings =
       Data(

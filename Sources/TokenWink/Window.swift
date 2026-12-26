@@ -79,7 +79,7 @@ class Strip: NSView {
   override func mouseEntered(with event: NSEvent) { hover?(true) }
   override func mouseExited(with event: NSEvent) { hover?(false) }
   var click: (() -> Void)?
-  var contextMenu: (() -> Void)?
+  var contextMenu: ((NSEvent) -> Void)?
   var dropped: (() -> Void)?
   var origin = NSPoint.zero, start = NSPoint.zero
   var dragged = false
@@ -104,11 +104,11 @@ class Strip: NSView {
     if dragged {
       dropped?()
     } else if event.modifierFlags.contains(.control) {
-      contextMenu?()
+      contextMenu?(event)
     } else {
       click?()
     }
   }
-  override func rightMouseDown(with event: NSEvent) { contextMenu?() }
+  override func rightMouseDown(with event: NSEvent) { contextMenu?(event) }
   override func hitTest(_ p: NSPoint) -> NSView? { self }
 }

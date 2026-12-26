@@ -109,7 +109,7 @@ extension Monitor: NSMenuDelegate {
 
   func syncChats(_ menu: ChatMenu) {
     menu.render(runningChats, at: Date())
-    guard menu.rows.contains(where: { runningChats[$0.url] != nil }) else {
+    guard !tracking.paused, menu.rows.contains(where: { runningChats[$0.url] != nil }) else {
       menu.ticker?.invalidate()
       menu.ticker = nil
       return
@@ -141,7 +141,10 @@ extension Monitor: NSMenuDelegate {
     }
   }
 
-  @objc func openMenu() {
+  @objc func openMenu() { showMenu(event: nil) }
+
+  func showMenu(event: NSEvent?) {
+    guard !tracking.paused, !showing else { return }
     dismissRestoreHint()
     refresh(force: true)
     hover(false)
@@ -150,7 +153,14 @@ extension Monitor: NSMenuDelegate {
       showing = false
       position()
     }
-    makeMenu().popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    let menu = makeMenu()
+    if let event {
+      NSMenu.popUpContextMenu(menu, with: event, for: bar)
+    } else if let button = item.button {
+      let bounds = button.bounds
+      let anchor = NSPoint(x: bounds.minX, y: button.isFlipped ? bounds.maxY : bounds.minY)
+      menu.popUp(positioning: nil, at: anchor, in: button)
+    }
   }
 
   func makeMenu() -> NSMenu {

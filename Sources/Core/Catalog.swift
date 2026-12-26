@@ -28,6 +28,8 @@ package final class Catalog {
   private var lockAttempts = 0
   private var retryAt = Date.distantPast
   private var fallbackAt = Date.distantPast
+  private var waitingForWAL: (file: URL, modified: Date?)?
+  private var fallbackDates = [Date?]()
   package var waitingForIndex: Bool { busy && current == nil && lockAttempts < 3 }
   package private(set) var milestones: Milestones?
   private var statsID: String?
@@ -46,11 +48,30 @@ package final class Catalog {
     }
     previous = now
     cachedID = id
-    let dbName = ((try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []).filter {
+    let index = home.appendingPathComponent("session_index.jsonl")
+    let stamp = modified(index)
+    let files = (try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []
+    let dbName = files.filter {
       $0.hasPrefix("state_") && $0.hasSuffix(".sqlite") && Int($0.dropFirst(6).dropLast(7)) != nil
     }.max { $0.localizedStandardCompare($1) == .orderedAscending }
+    // A cleanly closed WAL database may have no sidecar. Do not keep opening
+    // that same file, or walk the entire session tree at every refresh.
+    let database = dbName.map { home.appendingPathComponent($0) }
+    let hasWAL = dbName.map { files.contains($0 + "-wal") } ?? false
+    if let pending = waitingForWAL {
+      if hasWAL || pending.file != database || pending.modified != database.flatMap(modified) {
+        waitingForWAL = nil
+        fallbackAt = .distantPast
+      } else if now < fallbackAt, stamp == indexDate, folderDates(now) == fallbackDates,
+        current.map({ FileManager.default.fileExists(atPath: $0.url.path) }) ?? true
+      {
+        return current
+      }
+    }
     busy = false
-    if let name = dbName, let list = query(home.appendingPathComponent(name), id: id, now: now) {
+    if let database, waitingForWAL == nil,
+      let list = query(database, hasWAL: hasWAL, id: id, now: now)
+    {
       recent = list
       lockAttempts = 0
       fallbackAt = .distantPast
@@ -75,14 +96,16 @@ package final class Catalog {
       recent = fallback(id)
     }
     current = recent.first { $0.id == id }
+    if waitingForWAL != nil {
+      fallbackDates = folderDates(now)
+      let missing = current == nil && id != nil
+      fallbackAt = now.addingTimeInterval(missing ? (fallbackAt == .distantPast ? 0.5 : 5) : 120)
+    }
     if current == nil {
       statsID = nil
       milestones = nil
     }
     let ids = Set(recent.map(\.id))
-    let index = home.appendingPathComponent("session_index.jsonl")
-    let stamp = try? index.resourceValues(forKeys: [.contentModificationDateKey])
-      .contentModificationDate
     if ids == titleIDs && stamp == indexDate { return current }
     titles = [:]
     titleIDs = ids
@@ -113,7 +136,32 @@ package final class Catalog {
     }
     return current
   }
-  private func query(_ url: URL, id: String?, now: Date) -> [Record]? {
+  private func modified(_ url: URL) -> Date? {
+    try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+  }
+
+  // A chat started on a previous date can roll into a new segment today.
+  private func folderDates(_ now: Date) -> [Date?] {
+    let calendar = Calendar(identifier: .gregorian)
+    let day = String(format: "sessions/%04d/%02d/%02d", calendar.component(.year, from: now),
+      calendar.component(.month, from: now), calendar.component(.day, from: now))
+    return [modified(home.appendingPathComponent(day)),
+      current.flatMap { modified($0.url.deletingLastPathComponent()) }]
+  }
+
+  // Check SQLite header bytes 18/19 via its own file handle. Opening and
+  // closing a separate descriptor can release another connection's POSIX locks.
+  private func usesWAL(_ db: OpaquePointer?) -> Bool {
+    var file: UnsafeMutablePointer<sqlite3_file>?
+    var mode: UInt16 = 0
+    guard sqlite3_file_control(db, nil, SQLITE_FCNTL_FILE_POINTER, &file) == SQLITE_OK,
+      let file, let read = file.pointee.pMethods?.pointee.xRead,
+      read(file, &mode, 2, 18) == SQLITE_OK
+    else { return false }
+    return mode == 0x0202
+  }
+
+  private func query(_ url: URL, hasWAL: Bool, id: String?, now: Date) -> [Record]? {
     var db: OpaquePointer?
     var q: OpaquePointer?
     defer {
@@ -121,6 +169,10 @@ package final class Catalog {
       sqlite3_close(db)
     }
     guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
+    if !hasWAL && usesWAL(db) {
+      waitingForWAL = (url, modified(url))
+      return nil
+    }
     sqlite3_busy_timeout(db, 80)
     defer {
       let code = sqlite3_errcode(db) & 255

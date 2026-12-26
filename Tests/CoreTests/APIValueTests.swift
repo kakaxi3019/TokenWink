@@ -26,7 +26,7 @@ extension CoreTests {
   }
 
   func testPricesFollowModelChangesAndSkipDuplicateSnapshots() throws {
-    let reader = ValueReader()
+    let reader = ValueReader(root: dir)
     let usage = UsageReader()
     let first = pricedTurn("gpt-6.3-astra", index: 1)
     try first.write(to: log)
@@ -42,18 +42,18 @@ extension CoreTests {
     XCTAssertEqual(result.turn, 0.115)
     XCTAssertEqual(result.sessionCalls, 2)
     XCTAssertEqual(try XCTUnwrap(result.session), 0.575, accuracy: 1e-9)
-    XCTAssertEqual(ValueReader().read(log, usage: b), result)
+    XCTAssertEqual(ValueReader(root: dir).read(log, usage: b), result)
   }
 
   func testUnpricedHistoryDoesNotLeakIntoNewTurn() throws {
     let first = pricedTurn("gpt-6.3-astra", provider: "proxy", index: 1)
     try (first + pricedTurn("gpt-6.3-astra", index: 2)).write(to: log)
     let result = try XCTUnwrap(
-      ValueReader().read(log, usage: try XCTUnwrap(UsageReader().read(log))))
+      ValueReader(root: dir).read(log, usage: try XCTUnwrap(UsageReader().read(log))))
     XCTAssertNil(result.session)
     XCTAssertEqual(result.turn, 0.46)
     try pricedTurn("gpt-6.3-astra", index: 3).write(to: log)
-    XCTAssertNil(ValueReader().read(log, usage: try XCTUnwrap(UsageReader().read(log)))?.session)
+    XCTAssertNil(ValueReader(root: dir).read(log, usage: try XCTUnwrap(UsageReader().read(log)))?.session)
   }
   private func segment(_ suffix: String = "") -> URL {
     dir.appendingPathComponent("rollout-2026-01-01T00-00-00-" + id + suffix + ".jsonl")
@@ -100,7 +100,7 @@ extension CoreTests {
   }
 
   func testPriceCacheSwitchAppendAndReplace() throws {
-    let r = ValueReader()
+    let r = ValueReader(root: dir)
     let a = pricedTurn("gpt-6.3-astra", index: 1)
     let other = segment()
     try a.write(to: log)
@@ -123,7 +123,7 @@ extension CoreTests {
     large.append(pricedTurn("gpt-6.3-astra", index: 1))
     try large.write(to: log)
     let u = try XCTUnwrap(UsageReader().read(log))
-    let r = ValueReader()
+    let r = ValueReader(root: dir)
     XCTAssertNil(r.read(log, usage: u, cancelled: { true }))
     XCTAssertEqual(r.read(log, usage: u)?.session, 0.46)
   }
@@ -180,7 +180,7 @@ extension CoreTests {
       try bytes.write(to: url)
       let usage = try XCTUnwrap(UsageReader().read(url))
       XCTAssertEqual(usage.source, .openAI)
-      let costs = try XCTUnwrap(ValueReader().read(url, usage: usage))
+      let costs = try XCTUnwrap(ValueReader(root: dir).read(url, usage: usage))
       XCTAssertEqual(costs.sessionCalls, i)
       if i == 3 { XCTAssertNil(costs.session) }
       else { XCTAssertEqual(try XCTUnwrap(costs.session), 0.04575 * Double(i), accuracy: 1e-9) }
@@ -239,7 +239,7 @@ extension CoreTests {
       XCTAssertEqual(u.settings?.model, "deepseek-chat")
       XCTAssertEqual(u.settings?.effort, tr("高", "High"))
       XCTAssertEqual(u.turnCalls, 1)
-      XCTAssertNil(ValueReader().read(log, usage: u)?.session)
+      XCTAssertNil(ValueReader(root: dir).read(log, usage: u)?.session)
     }
     try append(context("gpt-5.4") + sample(3))
     XCTAssertEqual(reader.read(log)?.source, .openAI)
@@ -266,7 +266,7 @@ extension CoreTests {
       let u = try XCTUnwrap(r.read(log))
       XCTAssertEqual(u.source, .unknown)
       XCTAssertNil(u.settings?.model)
-      XCTAssertNil(ValueReader().read(log, usage: u)?.session)
+      XCTAssertNil(ValueReader(root: dir).read(log, usage: u)?.session)
     }
   }
 
@@ -278,14 +278,14 @@ extension CoreTests {
     try (header() + record + sample(1)).write(to: log)
     let u = try XCTUnwrap(UsageReader().read(log))
     XCTAssertEqual(u.settings?.model, "GPT-6.3 Astra")
-    XCTAssertEqual(ValueReader().read(log, usage: u)?.session, 0.46)
+    XCTAssertEqual(ValueReader(root: dir).read(log, usage: u)?.session, 0.46)
   }
 
   func testLongTurnContextColdAndAppended() throws {
     let file = segment()
     let first = header() + startEvent + context("gpt-6.3-astra", padding: 600000) + sample(1)
     try first.write(to: file)
-    let reader = UsageReader(), prices = ValueReader()
+    let reader = UsageReader(), prices = ValueReader(root: dir)
     let a = try XCTUnwrap(reader.read(file))
     XCTAssertEqual(a.source, .openAI)
     XCTAssertNotNil(a.settings?.model)
