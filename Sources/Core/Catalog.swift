@@ -15,6 +15,7 @@ package struct Owner: Equatable {
 package struct Record: Equatable {
   package let id: String, url: URL
   package var source: Source = .unknown
+  package var isAgent = false
   var owner: Owner?
   package var resetOwner: Owner? { source == .openAI ? owner : nil }
   package var settings: SessionSettings?
@@ -182,16 +183,28 @@ package final class Catalog {
     guard sqlite3_exec(db, "SELECT 1 FROM threads LIMIT 0", nil, nil, nil) == SQLITE_OK else {
       return nil
     }
+    func hasColumn(_ name: String) -> Bool {
+      sqlite3_table_column_metadata(db, nil, "threads", name, nil, nil, nil, nil, nil) == SQLITE_OK
+    }
     let columns = [
       "model_provider", "model", "reasoning_effort", "cwd", "creator_account_id", "creator_user_id",
-    ].map { name in
-      sqlite3_table_column_metadata(db, nil, "threads", name, nil, nil, nil, nil, nil) == SQLITE_OK
-        ? name : "NULL"
-    }.joined(separator: ",")
+    ].map { hasColumn($0) ? $0 : "NULL" }.joined(separator: ",")
+    // Exclude helpers before limiting recent chats. An explicitly opened helper
+    // can still show its own usage, but never adds another running conversation.
+    var checks = [String]()
+    if hasColumn("thread_source") {
+      checks.append("thread_source IN ('subagent','guardian_review')")
+    }
+    if hasColumn("source") {
+      checks.append(#"source LIKE '%"subagent"%' OR source='subagent'"#)
+    }
+    let agent = checks.isEmpty ? "NULL" : "COALESCE((" + checks.joined(separator: " OR ") + "),0)"
+    let filter = checks.isEmpty ? "" : "AND NOT (\(agent))"
+    let limit = checks.isEmpty ? "" : "LIMIT 12"
     let sql = """
-      SELECT id,rollout_path,\(columns) FROM threads WHERE archived=0 AND id=?1
-      UNION ALL SELECT * FROM (SELECT id,rollout_path,\(columns) FROM threads
-      WHERE archived=0 AND id<>?1 ORDER BY updated_at DESC LIMIT 12)
+      SELECT id,rollout_path,\(columns),\(agent) FROM threads WHERE archived=0 AND id=?1
+      UNION ALL SELECT * FROM (SELECT id,rollout_path,\(columns),0 FROM threads
+      WHERE archived=0 AND id<>?1 \(filter) ORDER BY updated_at DESC \(limit))
       """
     guard sqlite3_prepare_v2(db, sql, -1, &q, nil) == SQLITE_OK,
       sqlite3_bind_text(q, 1, id ?? "", -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
@@ -208,6 +221,9 @@ package final class Catalog {
       guard u.path.hasPrefix(root), u.pathExtension == "jsonl",
         FileManager.default.fileExists(atPath: u.path)
       else { continue }
+      let key = String(cString: i)
+      let isAgent = checks.isEmpty ? History.isAgent(u) : sqlite3_column_int(q, 8) != 0
+      if isAgent && key != id { continue }
       let source = Source(
         provider: sqlite3_column_text(q, 2).map { String(cString: $0) },
         model: sqlite3_column_text(q, 3).map { String(cString: $0) })
@@ -221,7 +237,8 @@ package final class Catalog {
           sqlite3_column_text(q, 6).map { String(cString: $0) },
           sqlite3_column_text(q, 7).map { String(cString: $0) }) : nil
       list.append(
-        Record(id: String(cString: i), url: u, source: source, owner: owner, settings: settings))
+        Record(id: key, url: u, source: source, isAgent: isAgent, owner: owner, settings: settings))
+      if list.count >= (list.first?.id == id ? 13 : 12) { break }
     }
     if let id, list.contains(where: { $0.id == id }) {
       if current?.owner != list.first(where: { $0.id == id })?.owner || id != statsID
@@ -253,8 +270,12 @@ package final class Catalog {
       else { continue }
       latest[key] = (u, d)
     }
-    return latest.sorted { $0.value.1 > $1.value.1 }.enumerated().compactMap { n, p in
-      n < 12 || p.key == id ? Record(id: p.key, url: p.value.0) : nil
+    var list = [Record]()
+    for (key, entry) in latest.sorted(by: { $0.value.1 > $1.value.1 }) {
+      if list.count >= 12 && key != id { continue }
+      let agent = History.isAgent(entry.0)
+      if !agent || key == id { list.append(Record(id: key, url: entry.0, isAgent: agent)) }
     }
+    return list
   }
 }

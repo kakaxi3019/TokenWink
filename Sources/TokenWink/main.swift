@@ -314,7 +314,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
       let revision = reader?.revision ?? 0
       let list = store.catalog.recent.map { $0.id == chosen?.id ? chosen ?? $0 : $0 }
       let running = store.activity.snapshot(
-        list.map { $0.url }, selected: chosen?.url, active: active, usage: raw,
+        list.filter { !$0.isAgent }.map { $0.url }, selected: chosen?.url,
+        active: active && chosen?.isAgent == false, usage: raw,
         now: Date())
       let report = store.feed.latest(list, current: chosen?.url, sample: raw?.quota)
       let index = store.catalog.titles

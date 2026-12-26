@@ -46,6 +46,17 @@ struct History {
     throw Failure.incomplete
   }
 
+  // Older indexes and log-only installations have no thread_source column.
+  static func isAgent(_ url: URL) -> Bool {
+    guard let file = try? FileHandle(forReadingFrom: url) else { return false }
+    defer { try? file.close() }
+    guard let data = try? readHeader(file),
+      let meta = metadata(Data(data.prefix { $0 != 10 })) else { return false }
+    let kind = meta["thread_source"] as? String
+    return kind == "subagent" || kind == "guardian_review"
+      || (meta["source"] as? [String: Any])?["subagent"] != nil
+  }
+
   // Read only the beginning of a new fork. Never price or enumerate its parent's calls.
   static func scope(of url: URL, file: FileHandle, provider: (String) -> Void = { _ in },
     cancelled: () -> Bool) throws -> Scope {
