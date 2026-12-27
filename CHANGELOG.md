@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+- Follow the active Codex window across displays. When a chat cannot be identified, hide the previous window’s numbers until the match is confirmed.
+- Keep the bar below the window by default or move it above from Appearance. Keep it visible during conversation exports when space allows.
+- See the running chat count in the menu bar, even with the floating bar hidden. When Codex is in the background, a wink marks a completed turn and a green dot marks the last completion.
+- Simplify Standard to input, output, cache hit rate and context usage. Preserve existing layouts and preferences on upgrade.
+- Show weekly quota on one continuous border. With both limits, the top edge tracks five hours and the bottom edge tracks the week.
+- Improve attribution across long sessions, log rotation and third-party models. Exclude subagents and background reviews from the running chat count.
+- Reduce memory use during log scans, cache free-reset checks and pause monitoring during lock and sleep.
+
 ## 0.6.0
 
 - Offer smaller Apple silicon and Intel disk images alongside the universal DMG and ZIP. Homebrew selects the appropriate image.

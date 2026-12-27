@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 let english = CommandLine.arguments.last == "en"
 let lang = english ? "en" : "zh"
+let appVersion = Bundle(path: ".build/TokenWink.app")?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 func tr(_ zh: String, _ en: String) -> String { english ? en : zh }
 let movie = CommandLine.arguments.contains("--movie")
 let width = movie ? 1920 : 1344
@@ -281,7 +282,7 @@ func menu(_ overlay: Overlay, bar: Int) {
     tr("会话 · 自动跟随 · 1 个对话进行中", "Chat · Following · 1 chat running"),
     tr("导出对话内容…", "Export conversation…"), tr("Codex 工具箱", "Codex tools"),
     tr("隐藏浮条", "Hide bar"), tr("重置位置", "Reset position"),
-    "TokenWink · 0.6.0", tr("退出 TokenWink", "Quit TokenWink"),
+    appVersion.map { "TokenWink · \($0)" } ?? "TokenWink", tr("退出 TokenWink", "Quit TokenWink"),
   ]
   for (i, text) in labels.enumerated() {
     let y = top + CGFloat(34 + i * 48 + (i >= 4 ? 24 : 0) + (i >= 8 ? 24 : 0))
