@@ -200,8 +200,12 @@ extension Monitor: NSMenuDelegate {
       }
       row(help, tr("恢复自动跟随并重试", "Follow active chat and retry"), "auto")
     }
-    if !preview, let current, source == .openAI {
-      resetMenu.add(to: menu, for: current)
+    if !preview, resetMenu.enabled {
+      let slot = menu.numberOfItems
+      resolveTarget(readSettings: true) { [weak self, weak menu] record, _, _ in
+        guard let self, let menu, self.showing, let record else { return }
+        self.resetMenu.add(to: menu, at: slot, for: record)
+      }
     }
     let scope = group(tr("统计范围 · ", "Scope · ") + modeName)
     row(scope, data?.sessionTitle ?? tr("会话累计", "Session"), "total", mode == "total")

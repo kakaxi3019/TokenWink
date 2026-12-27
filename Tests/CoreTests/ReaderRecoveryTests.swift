@@ -116,4 +116,92 @@ extension CoreTests {
       XCTAssertEqual(UsageReader(chunk: 63).read(log), reader.read(log))
     }
   }
+
+  func testSourceCanRevokeLookupsBeforeFirstUsageOrOnFailedRead() throws {
+    let reader = UsageReader(chunk: 41)
+    let record = Record(id: id, url: log, source: .openAI, owner: Owner("account", "user"))
+    func current() -> Record { record.resolvingSource(reader.confirmedSource) }
+    XCTAssertNil(record.resolvingSource(nil).resetOwner)
+    XCTAssertNil(current().resetOwner)
+    try (providerHeader("openai") + readerContext("gpt-5.4")).write(to: log)
+    XCTAssertNil(reader.read(log))
+    XCTAssertNotNil(current().resetOwner)
+    try append(providerPatch("openrouter"))
+    XCTAssertNil(reader.read(log))
+    XCTAssertEqual(current().source, .external("OpenRouter"))
+    XCTAssertNil(current().resetOwner)
+    let cold = UsageReader()
+    XCTAssertNil(cold.read(log))
+    XCTAssertEqual(cold.confirmedSource, reader.confirmedSource)
+    try append(providerPatch("openai"))
+    XCTAssertNil(reader.read(log))
+    XCTAssertNil(current().resetOwner)
+    try append(readerContext("deepseek-chat"))
+    XCTAssertNil(reader.read(log))
+    XCTAssertEqual(current().source, .external("DeepSeek"))
+    XCTAssertNil(current().resetOwner)
+    try append(readerContext("gpt-5.4") + event())
+    XCTAssertNotNil(reader.read(log))
+    XCTAssertNotNil(current().resetOwner)
+    try append(Data(#"{"payload":{"type":"thread_settings_applied","thread_settings":[]}}"#.utf8) + Data([10]))
+    for r in [reader, UsageReader()] {
+      XCTAssertEqual(r.read(log)?.total.input, 12)
+      XCTAssertNil(record.resolvingSource(r.confirmedSource).resetOwner)
+    }
+    try append(providerPatch("openai") + readerContext("gpt-5.4"))
+    XCTAssertNotNil(reader.read(log))
+    XCTAssertNotNil(current().resetOwner)
+    try append(providerPatch("openrouter"))
+    XCTAssertNil(reader.read(log) { true })
+    XCTAssertNil(current().resetOwner)
+    try FileManager.default.removeItem(at: log)
+    XCTAssertNil(reader.read(log))
+    XCTAssertNil(current().resetOwner)
+    XCTAssertTrue(reader.activityUncertain)
+  }
+
+  func testDeferredAndExpiredReadsDoNotAuthorizeCachedSource() throws {
+    let reader = UsageReader()
+    try (providerHeader("openai") + event()).write(to: log)
+    _ = reader.read(log)
+    XCTAssertEqual(reader.confirmedSource, .openAI)
+    _ = reader.read(log, activeAt: Date().addingTimeInterval(301))
+    XCTAssertEqual(reader.confirmedSource, .unknown)
+    XCTAssertFalse(reader.activityUncertain)
+    _ = reader.read(log)
+    XCTAssertEqual(reader.confirmedSource, .openAI)
+    let large = providerHeader("openrouter") + Data(repeating: 65, count: 2_200_000)
+    try large.write(to: log, options: .atomic)
+    XCTAssertNil(reader.read(log))
+    XCTAssertNotNil(reader.deferredURL)
+    XCTAssertEqual(reader.confirmedSource, .unknown)
+    XCTAssertTrue(reader.activityUncertain)
+    XCTAssertNil(reader.read(log))
+    XCTAssertEqual(reader.confirmedSource, .external("OpenRouter"))
+  }
+
+  func testLateTerminalEventDoesNotEndNewTurnOrEraseItsCompletion() throws {
+    for kind in ["task_complete", "turn_aborted"] {
+      try (lifecycle("task_started", id: "a") + event() + lifecycle("task_started", id: "b")
+        + event(15)).write(to: log)
+      let warm = UsageReader(chunk: 31)
+      _ = warm.read(log)
+      let late = lifecycle(kind, id: "a") + lifecycle(kind, id: "")
+      try append(late)
+      for reader in [warm, UsageReader()] {
+        XCTAssertNil(reader.read(log)?.turnDurationMS)
+        XCTAssertEqual(reader.activeID, "b")
+        XCTAssertNil(reader.confirmedCompletion)
+      }
+      try append(lifecycle("task_complete", id: "b") + late)
+      for reader in [warm, UsageReader()] {
+        XCTAssertEqual(reader.read(log)?.turnDurationMS, 37000)
+        XCTAssertNil(reader.activeID)
+        XCTAssertEqual(reader.confirmedCompletion, "b")
+      }
+      try append(late)
+      XCTAssertEqual(warm.read(log)?.turnDurationMS, 37000)
+      XCTAssertEqual(warm.confirmedCompletion, "b")
+    }
+  }
 }

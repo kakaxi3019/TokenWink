@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import Core
 
@@ -200,5 +201,120 @@ extension WindowBindingTests {
         }, ids[1])
     }
     XCTAssertEqual(checks, 1)
+  }
+
+  func testConfirmedWindowOwnsStatsAndExportAcrossRotations() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let sessions = dir.appendingPathComponent("sessions")
+    try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let cache = dir.appendingPathComponent("windows")
+    let index = dir.appendingPathComponent("session_index.jsonl")
+    let old = dir.appendingPathComponent("old.log")
+    let live = dir.appendingPathComponent("new.log")
+    let pairs: [UInt32: Int] = [41: 1, 42: 2]
+    let data = try JSONEncoder().encode(["9-\(start.timeIntervalSince1970)": pairs])
+    var db: OpaquePointer?
+    XCTAssertEqual(sqlite3_open(dir.appendingPathComponent("state_5.sqlite").path, &db), SQLITE_OK)
+    defer { sqlite3_close(db) }
+    var sql = "CREATE TABLE threads(id TEXT,rollout_path TEXT,archived INTEGER,updated_at INTEGER);"
+    for id in ids[1...2] {
+      let url = sessions.appendingPathComponent(id + ".jsonl")
+      try Data().write(to: url)
+      sql += "INSERT INTO threads VALUES ('\(id)','\(url.path)',0,1);"
+    }
+    XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+    let catalog = Catalog(home: dir)
+    let first = WindowFocus(id: 41, title: "Alpha", copies: 1, count: 1)
+    let newline = Data([10])
+    let firstRoute = route(1) + newline
+    for other in ["Alpha", "Beta"] {
+      let rows = ["{\"id\":\"\(ids[1])\",\"thread_name\":\"Alpha\"}",
+        "{\"id\":\"\(ids[2])\",\"thread_name\":\"\(other)\"}"]
+      try Data(rows.joined(separator: "\n").utf8).write(to: index)
+      for closed in [false, true] {
+        let last = route(2) + newline + (closed ? close(2) + newline : Data())
+        for split in 0...2 {
+          try data.write(to: cache)
+          let reader = Routes(cacheURL: cache)
+          reader.pid = 9
+          try firstRoute.write(to: old)
+          try (split == 0 ? firstRoute + last : last).write(to: live)
+          switch split {
+          case 0: reader.bootstrap([live])
+          case 1: reader.bootstrap([old, live])
+          default: reader.consume(old); reader.rotate(to: live)
+          }
+          func active() -> String? {
+            reader.resolve(first, home: dir, since: start, observedAt: start + 1,
+              launch: start) { _ in closed }
+          }
+          XCTAssertEqual(active(), ids[1])
+          var checks = 0
+          XCTAssertEqual(catalog.exportRecord(pinned: nil) { checks += 1; return active() }?.id, ids[1])
+          XCTAssertEqual(checks, 2)
+          XCTAssertEqual(catalog.exportRecord(pinned: ids[2]) { XCTFail(); return nil }?.id, ids[2])
+          // The second lookup must stop an export if the owner left the chat.
+          let handle = try FileHandle(forWritingTo: live)
+          try handle.seekToEnd()
+          try handle.write(contentsOf: Data("received browser sidebar owner sync ownerRoutePath=/settings windowId=1\n".utf8))
+          try handle.close()
+          checks = 0
+          XCTAssertNil(catalog.exportRecord(pinned: nil) {
+            checks += 1
+            if checks == 2 { reader.consume(live) }
+            return active()
+          })
+          XCTAssertEqual(checks, 2)
+          XCTAssertNil(active())
+        }
+      }
+    }
+  }
+
+  func testTitleCannotSubstituteForMissingOrConflictingBinding() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let rows = ids.indices.map { "{\"id\":\"\(ids[$0])\",\"thread_name\":\"Title \($0)\"}" }
+    try Data(rows.joined(separator: "\n").utf8).write(to: file)
+    var routes = WindowRoutes()
+    routes.consume([route(2), event(2, 1)])
+    XCTAssertEqual(routes.resolve(window(2), since: start, index: index), ids[2])
+    let stale = WindowFocus(id: 41, title: "Title 2", copies: 1, count: 1)
+    XCTAssertNil(routes.resolve(stale, index: file))
+    routes.consume([event(1, 2)])
+    XCTAssertNil(routes.resolve(window(1), since: start, index: index))
+    XCTAssertNil(routes.resolve(stale, index: file))
+    routes.consume([route(1)])
+    XCTAssertNil(routes.resolve(stale, index: file))
+    let valid = WindowFocus(id: 41, title: "Title 1", copies: 1, count: 1)
+    XCTAssertEqual(routes.resolve(valid, index: file), ids[1])
+    routes.consume([close(1)])
+    XCTAssertNil(routes.resolve(stale, index: file))
+    XCTAssertNil(routes.resolve(valid, index: file))
+  }
+
+  func testOneVisibleUnboundWindowRejectsOnlyRouteWithSharedName() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let rows = ids[1...2].map { "{\"id\":\"\($0)\",\"thread_name\":\"Shared\"}" }
+    let focus = WindowFocus(id: 41, title: "Shared", copies: 1, count: 1)
+    var cached = WindowRoutes()
+    cached.consume([route(2)])
+    try Data(rows[1].utf8).write(to: file)
+    let stamp = try XCTUnwrap(LogFileStamp(file))
+    XCTAssertEqual(cached.resolve(focus, index: file), ids[2])
+    try Data(rows.joined(separator: "\n").utf8).write(to: file, options: .atomic)
+    try FileManager.default.setAttributes([.modificationDate: stamp.modified], ofItemAtPath: file.path)
+    XCTAssertNil(cached.resolve(focus, index: file))
+    for renamed in [false, true] {
+      let edits = renamed ? ["{\"id\":\"\(ids[1])\",\"thread_name\":\"Changed\"}"] : []
+      try Data((rows + edits).joined(separator: "\n").utf8).write(to: file)
+      var routes = WindowRoutes()
+      routes.consume([route(2)])
+      for _ in 0...1 {
+        XCTAssertEqual(routes.resolve(focus, index: file), renamed ? ids[2] : nil)
+      }
+    }
   }
 }

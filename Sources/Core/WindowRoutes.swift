@@ -46,7 +46,8 @@ extension Data {
 struct WindowRoutes {
   private var chats = [Int: String]()
   private var titles = [String: String]()
-  private var stamp: Date?
+  private var stamp: LogFileStamp?
+  private var checkedTitle: (name: String, duplicate: Bool)?
   private var focused: (window: Int, date: Date)?
   private(set) var bindings = [CGWindowID: Int]()
   private var visible = [Int: Date]()
@@ -124,13 +125,14 @@ struct WindowRoutes {
     }
   }
 
-  mutating func consume(_ lines: ArraySlice<Data>) {
+  mutating func consume(_ lines: ArraySlice<Data>, routesOnly: Bool = false,
+    accept: (Int) -> Bool = { _ in true }) {
     // Retain only the last renderer state per window in a batch. In particular a
     // late "visible" from a background chat must never become a focus event.
     var latest = [Int: Data]()
     var candidate: Int?
     for line in lines where line.count < 8192 {
-      if let w = line.rendererWindow {
+      if !routesOnly, let w = line.rendererWindow {
         latest[w] = line
         // An event may have arrived just after the OS snapshot. A loss of
         // focus must revoke it even when the two lines fall in different reads.
@@ -142,8 +144,8 @@ struct WindowRoutes {
           if focused?.window == w { focused = nil }
         }
       }
-      guard line.containsRouteMarker || line.hasClose || line.hasCreation,
-        let window = line.windowNumber("windowId=") else { continue }
+      guard line.containsRouteMarker || line.hasClose || (!routesOnly && line.hasCreation),
+        let window = line.windowNumber("windowId="), accept(window) else { continue }
       if line.hasClose {
         group.removeAll()
         chats[window] = nil
@@ -227,25 +229,38 @@ struct WindowRoutes {
       if let bound = bindings[focus.id] { return chats[bound] }
       return remainingChat(focus, through: through, allVisible: allVisible)
     }
-    guard let name = focus.title,
-      let attributes = try? index.resourceValues(forKeys: [.contentModificationDateKey,.fileSizeKey]),
-      let modified = attributes.contentModificationDate, let size = attributes.fileSize,
-      size <= 4 * 1024 * 1024 else { return nil }
-    if stamp != modified {
+    guard let name = focus.title, let current = LogFileStamp(index),
+      current.size <= 4 * 1024 * 1024 else { return nil }
+    // With no binding and just one visible window, an inactive sibling may
+    // be the only route in both tails. Check uniqueness in the local index.
+    let verify = focus.count == 1 && bindings[focus.id] == nil
+    if stamp != current || (verify && checkedTitle?.name != name) {
       guard let data = try? Data(contentsOf: index, options: .mappedIfSafe) else { return nil }
       titles.removeAll(keepingCapacity: true)
       let needed = Set(chats.values)
+      var indexed = Set<String>(), copies = 0
       for line in data.logLines().reversed() where !line.isEmpty {
         guard let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-          let id = row["id"] as? String, needed.contains(id), titles[id] == nil,
+          let id = row["id"] as? String,
           let title = row["thread_name"] as? String else { continue }
+        if verify, indexed.insert(id).inserted, title == name { copies += 1 }
+        guard needed.contains(id), titles[id] == nil else { continue }
         titles[id] = title
-        if titles.count == needed.count { break }
+        if !verify, titles.count == needed.count { break }
       }
-      stamp = modified
+      checkedTitle = verify ? (name, copies > 1) : nil
+      stamp = current
     }
-    let matches = chats.values.filter { titles[$0] == name }
-    guard matches.count == focus.copies, Set(matches).count == 1 else { return nil }
-    return matches.first
+    // Titles validate a known pair, never override it. A missing route can also
+    // mean this window navigated away from a chat while its old title was visible.
+    if let bound = bindings[focus.id] {
+      guard let chat = chats[bound], titles[chat] == name else { return nil }
+      return chat
+    }
+    if verify, checkedTitle?.duplicate == true { return nil }
+    let matches = chats.filter { titles[$0.value] == name }
+    guard matches.count == focus.copies, Set(matches.values).count == 1,
+      matches.keys.contains(where: { !bindings.values.contains($0) }) else { return nil }
+    return matches.values.first
   }
 }

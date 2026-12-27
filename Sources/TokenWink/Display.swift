@@ -21,7 +21,7 @@ private enum StripTypography {
   static let gap = NSAttributedString(
     string: "   ", attributes: [.font: font])
   static let spacing = ceil(max(gap.size().width, Palette.night.divider.size().width))
-  static let more = ceil(("+99" as NSString).size(withAttributes: [.font: font]).width)
+  static let more = ceil(("…" as NSString).size(withAttributes: [.font: font]).width)
   static let paragraph: NSParagraphStyle = {
     let style = NSMutableParagraphStyle()
     style.alignment = .center
@@ -64,7 +64,7 @@ extension Monitor {
   }
   func summary(now: Date) -> NSAttributedString {
     let text = NSMutableAttributedString()
-    overflow.removeAll(keepingCapacity: true)
+    expandedStripLabel = nil
     cardExtras.removeAll(keepingCapacity: true)
     let font = StripTypography.font
     func part(_ str: String, _ color: NSColor) -> NSAttributedString {
@@ -96,14 +96,20 @@ extension Monitor {
       metrics.insert(metrics.remove(at: output), at: index + 1)
     }
     stripShowsPrice = metrics.contains(.apiValue)
+    if stripShowsPrice && !watch.active && !watch.hidden { requestEstimate() }
     let minimal = metrics == Metric.compactSet
     let scoped = metrics.contains {
       [Metric.input, .miss, .hit, .output, .rate, .apiValue].contains($0)
     }
     let prefix = scoped ? modeName : ""
     if let activity { add(activity, palette.blue) }
-    if metrics.contains(.membership) {
-      add(source.badge(quota, at: now), source == .openAI ? palette.gold : palette.lilac)
+    let sharedModel: Bool
+    if case .external(let name) = source, metrics.contains(.membership), metrics.contains(.model) {
+      sharedModel = modelInfo.model?.caseInsensitiveCompare(name) == .orderedSame
+    } else { sharedModel = false }
+    if metrics.contains(.membership) && !sharedModel {
+      let badge = part(source.badge(quota, at: now), source == .openAI ? palette.gold : palette.lilac)
+      parts.append((badge, .status, .membership))
     }
     if showsPin {
       let badge = NSMutableAttributedString(
@@ -117,8 +123,6 @@ extension Monitor {
     let q = advice.windows.first
     let ctx = data?.context
     let contextColor = ctx.map { palette.contextTint($0.remainingPercent) } ?? palette.muted
-    let firstMetric = parts.count
-    var priority = [Int]()
     for field in metrics {
       var value: String?
       var color = palette.ink
@@ -128,7 +132,8 @@ extension Monitor {
         let info = modelInfo
         let title = info.model ?? tr("模型 —", "Model —")
         let combined = NSMutableAttributedString(
-          attributedString: part(title, info.model == nil ? palette.muted : palette.ink))
+          attributedString: sharedModel ? part("◇ " + title, palette.lilac)
+            : part(title, info.model == nil ? palette.muted : palette.ink))
         if let effort = info.effort { combined.append(part(" · " + effort, palette.secondary)) }
         parts.append((combined, .model, field))
         continue
@@ -163,7 +168,6 @@ extension Monitor {
       case .quota, .reset:
         if advice.windows.count == 2 {
           let pair = NSMutableAttributedString()
-          if field == .quota && advice.quota != nil { priority.append(parts.count) }
           let caption = field == .quota ? tr("余量 ", "Left ") : tr("重置 ", "Reset ")
           pair.append(NSAttributedString(string: caption,
             attributes: [.font: StripTypography.caption, .foregroundColor: palette.secondary]))
@@ -191,14 +195,9 @@ extension Monitor {
         }
         if field == .quota, let q { color = palette.quotaTint(q.left) }
       }
-      if (advice.context != nil && (field == .context || field == .contextPercent))
-        || (advice.quota != nil && field == .quota)
-      {
-        priority.append(parts.count)
-      }
       let name = minimal && field == .hit ? tr("缓存命中", "Cached") : field.name
       let item = NSMutableAttributedString()
-      let title = field == .contextPercent && !metrics.contains(.context)
+      let title = field == .contextPercent && (!metrics.contains(.context) || advice.context != nil)
         ? tr("上下文已用", "Context used") : name
       item.append(NSAttributedString(string: title + " ",
         attributes: [.font: StripTypography.caption, .foregroundColor: palette.secondary]))
@@ -221,18 +220,23 @@ extension Monitor {
         more: more, separatesGroups: separatesGroups)
     }
     var layout = fit()
-    // Preserve muscle memory. Only move a warning if it would otherwise be hidden.
-    if priority.contains(where: { $0 >= layout.visible }) {
-      let items = priority.map { parts[$0] }
-      for i in priority.reversed() { parts.remove(at: i) }
-      parts.insert(contentsOf: items, at: firstMetric)
+    // Compress only on overflow. Keep scope, urgent limits and the user's
+    // input/output selection ahead of secondary fields without changing defaults.
+    if layout.visible < parts.count {
+      expandedStripLabel = parts.map { $0.text.string }.joined(separator: ", ")
+      if activity != nil {
+        let count = runningChats.count
+        parts[0].text = part(tr("● \(count) 个进行中", "● \(count) running"), palette.blue)
+      }
+      let order = StripLayout.compactOrder(parts.map(\.field),
+        contextWarning: advice.context != nil, quotaWarning: advice.quota != nil)
+      parts = order.map { parts[$0] }
       layout = fit()
     }
     for i in parts.indices {
       if i >= layout.visible {
-        let hidden = parts[i].text.string.replacingOccurrences(of: "\u{FFFC} ", with: "")
-        overflow.append(hidden)
         if let field = parts[i].field, field.needsCardExtra(mode: mode) {
+          let hidden = parts[i].text.string.replacingOccurrences(of: "\u{FFFC} ", with: "")
           cardExtras.append(modeName + " · " + hidden)
         }
         continue
@@ -243,9 +247,9 @@ extension Monitor {
       }
       text.append(parts[i].text)
     }
-    if !overflow.isEmpty {
+    if layout.visible < parts.count {
       text.append(layout.wrap == layout.visible ? part("\n", palette.muted) : gap)
-      text.append(part("+" + String(overflow.count), palette.blue))
+      text.append(part("…", palette.secondary))
     }
     text.addAttribute(
       .paragraphStyle, value: StripTypography.paragraph,
@@ -302,6 +306,7 @@ extension Monitor {
       guard let self, self.panel.isVisible, !self.panel.ignoresMouseEvents, !self.showing, NSEvent.pressedMouseButtons == 0,
         self.panel.frame.contains(NSEvent.mouseLocation)
       else { return }
+      self.requestEstimate()
       self.drawDetails()
     }
   }

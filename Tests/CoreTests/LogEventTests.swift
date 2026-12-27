@@ -9,7 +9,7 @@ extension CoreTests {
     let start = Data((header + #""payload":{"type":"task_started","turn_id":"abc"}}"# + "\n").utf8)
     let call = Data(header.utf8) + event().dropFirst()
     let reordered = Data(
-      (#"{"ordinal":1, "payload":{"type":"task_complete"},"type":"event_msg"}"# + "\n").utf8)
+      (#"{"ordinal":1, "payload":{"type":"task_complete","turn_id":"abc"},"type":"event_msg"}"# + "\n").utf8)
     let unrelated = Data(
       (#"{"type":"response_item","payload":{"type":"message","text":"token_count"}}"# + "\n").utf8)
     XCTAssertFalse(unrelated.mayAffectUsage)

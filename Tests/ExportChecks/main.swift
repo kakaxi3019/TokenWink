@@ -59,7 +59,8 @@ func fixture() throws -> URL {
     let end = try JSONSerialization.data(withJSONObject: [
       "type": "event_msg", "payload": ["type": "task_complete", "last_agent_message": table],
     ])
-    var data = Data("""
+    var data = Data(
+      """
       {"type":"session_meta","payload":{"id":"wide"}}
       {"type":"event_msg","payload":{"type":"task_started"}}
 
@@ -77,7 +78,8 @@ func fixture() throws -> URL {
         let doc = PDFDocument(data: data)!
         precondition(doc.pageCount == 1 && doc.string?.contains(symbol) == true)
         let page = doc.page(at: 0)!
-        images.append(page.thumbnail(of: NSSize(width: 1190, height: 1684), for: .mediaBox).tiffRepresentation!)
+        images.append(
+          page.thumbnail(of: NSSize(width: 1190, height: 1684), for: .mediaBox).tiffRepresentation!)
       } else {
         images.append(NSBitmapImageRep(data: data)!.tiffRepresentation!)
       }
@@ -85,6 +87,75 @@ func fixture() throws -> URL {
     precondition(images[0] != images[1], "Final column missing in \(format)")
   }
   print("Wide table visible in PDF and PNG")
+}
+
+// Use ImageIO as an independent reference on the small fixture. Compare all
+// pixels, including text straddling strip boundaries and the partial last strip.
+func checkPixels(_ bytes: Data) {
+  let strips = ImageStrips(bytes)!
+  let src = CGImageSourceCreateWithData(bytes as CFData, nil)!
+  let full = CGImageSourceCreateImageAtIndex(src, 0, nil)!
+  let width = full.width
+  let height = full.height
+  precondition(strips.width == width && strips.height == height)
+  func draw(_ tiled: Bool) -> Data {
+    let ctx = CGContext(
+      data: nil, width: width, height: height, bitsPerComponent: 8,
+      bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    if tiled {
+      for y in stride(from: 0, to: height, by: strips.rowsPerStrip) {
+        let tile = strips.image(y / strips.rowsPerStrip)!
+        ctx.draw(
+          tile, in: CGRect(x: 0, y: height - y - tile.height, width: width, height: tile.height))
+      }
+    } else {
+      ctx.draw(full, in: CGRect(x: 0, y: 0, width: width, height: height))
+    }
+    return Data(bytes: ctx.data!, count: ctx.bytesPerRow * height)
+  }
+  precondition(draw(false) == draw(true), "PNG preview pixels differ from the saved image")
+}
+
+@MainActor func checkImagePreview(_ file: ExportFile) async throws {
+  let strips = ImageStrips(file.bytes)!
+  let scroll = ImageCanvas(strips)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 500, height: 335), styleMask: [.borderless],
+    backing: .buffered, defer: false)
+  window.contentView = scroll
+  window.layoutIfNeeded()
+  let doc = scroll.documentView!
+  let clip = scroll.contentView
+  for scale in [CGFloat(1), 4, 0.25, 1] {
+    scroll.zoom = scale
+    scroll.layoutSubtreeIfNeeded()
+    for position in [CGFloat(0), 0.5, 1] {
+      clip.scroll(to: NSPoint(x: 0, y: position * max(0, doc.frame.height - clip.frame.height)))
+      scroll.reflectScrolledClipView(clip)
+      window.displayIfNeeded()
+      let shown = doc.subviews.sorted { $0.frame.minY < $1.frame.minY }
+      let area = clip.bounds.intersection(doc.bounds)
+      precondition(
+        !shown.isEmpty && shown.first!.frame.minY <= area.minY
+          && shown.last!.frame.maxY >= area.maxY)
+      for view in shown {
+        precondition(
+          view.frame.intersects(area.insetBy(dx: 0, dy: -1)) && view.layer?.contents != nil)
+      }
+      for (previous, next) in zip(shown, shown.dropFirst()) {
+        precondition(previous.frame.maxY == next.frame.minY)
+      }
+      await Task.yield()
+    }
+  }
+  memory("PNG preview \(strips.width)x\(strips.height)")
+  window.contentView = nil
+  let target = scratch.appendingPathComponent("preview.png")
+  try file.save(to: target)
+  let saved = try Data(contentsOf: target, options: .alwaysMapped)
+  precondition(saved == file.bytes)
+  try manager.removeItem(at: target)
 }
 
 @MainActor func check() async throws {
@@ -136,13 +207,21 @@ func fixture() throws -> URL {
       let doc = PDFDocument(data: saved)!
       precondition(doc.pageCount > 0)
       if !real { precondition(doc.string?.contains("Answer2") == true) }
-    case .png: precondition(NSBitmapImageRep(data: saved) != nil)
+    case .png:
+      if !real { checkPixels(saved) }
+      try await checkImagePreview(preview)
     default:
       let text = String(decoding: saved, as: UTF8.self)
       if !real { precondition(text.contains("Question1") && text.contains("Answer2")) }
     }
     print(format.rawValue, "matched", saved.count, "bytes")
     try manager.removeItem(at: target)
+  }
+  if !real {
+    let many = Array(repeating: rows[0], count: 90)
+    let png = try await ReplyRenderer.render(many, questions: false, format: .png)
+    precondition(ImageStrips(png)!.height > 8000)
+    try await checkImagePreview(ExportFile(key: .init(many, false, .png), bytes: png))
   }
   let long = real ? rows : Array(repeating: rows[0], count: 1600)
   let begin = CACurrentMediaTime()
@@ -186,17 +265,20 @@ func fixture() throws -> URL {
   }
   let work = scratch.appendingPathComponent("cancel-test")
   try manager.createDirectory(at: work, withIntermediateDirectories: false)
-  let cancel = Task {
-    try await ReplyRenderer.render(
-      rows, questions: false, format: .pdf, temporaryDirectory: work,
-      progress: { _, _ in
-        withUnsafeCurrentTask { $0?.cancel() }
-      })
+  for format in [ExportFormat.pdf, .png] {
+    let cancel = Task {
+      try await ReplyRenderer.render(
+        format == .png ? Array(rows.prefix(2)) : rows, questions: false, format: format,
+        temporaryDirectory: work,
+        progress: { _, _ in
+          withUnsafeCurrentTask { $0?.cancel() }
+        })
+    }
+    do {
+      _ = try await cancel.value
+      fatalError("Cancellation ignored for \(format)")
+    } catch is CancellationError {}
   }
-  do {
-    _ = try await cancel.value
-    fatalError("Cancellation ignored")
-  } catch is CancellationError {}
   let residue = try manager.contentsOfDirectory(atPath: work.path)
   precondition(residue.isEmpty, "Cancelled export left a temporary file")
   if !real { try await checkWideTable() }

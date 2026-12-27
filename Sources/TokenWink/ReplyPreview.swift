@@ -166,14 +166,22 @@ private struct DocumentPreview: View {
 }
 
 private struct ImagePreview: View {
-  let bytes: Data
+  private let strips: ImageStrips?
   @State private var zoom: CGFloat = 1
-  @State private var image: NSImage?
+  init(bytes: Data) { strips = ImageStrips(bytes) }
+
+  private struct CanvasHost: NSViewRepresentable {
+    let strips: ImageStrips
+    let zoom: CGFloat
+    func makeNSView(context: Context) -> ImageCanvas { ImageCanvas(strips) }
+    func updateNSView(_ view: ImageCanvas, context: Context) { view.zoom = zoom }
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        if let image {
-          Text("\(Int(image.size.width)) × \(Int(image.size.height)) px").monospacedDigit()
+        if let strips {
+          Text("\(strips.width) × \(strips.height) px").monospacedDigit()
             .foregroundStyle(.secondary)
         }
         Spacer()
@@ -182,18 +190,97 @@ private struct ImagePreview: View {
           more: { zoom = min(4, zoom * 1.25) })
       }.padding(.horizontal, 12).frame(height: 34)
       Divider()
-      GeometryReader { size in
-        if let image {
-          ScrollView([.horizontal, .vertical]) {
-            Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
-              .frame(width: size.size.width * zoom)
-              .frame(minWidth: size.size.width)
-          }
-        }
+      if let strips {
+        CanvasHost(strips: strips, zoom: zoom)
+      } else {
+        Text(tr("未能预览长图", "Image preview unavailable"))
       }
-    }.onAppear {
-      image = NSImage(data: bytes)
-      image?.cacheMode = .never
+    }
+  }
+}
+
+// The document view supplies geometry only. Releasing a strip when it leaves
+// the viewport keeps memory proportional to the window even at high zoom.
+final class ImageCanvas: NSScrollView {
+  private final class Canvas: NSView {
+    override var isFlipped: Bool { true }
+  }
+
+  private let canvas = Canvas()
+  private let strips: ImageStrips
+  private var visible = [Int: NSView]()
+  private var imageWidth: CGFloat = 0
+  var zoom: CGFloat = 1 {
+    didSet { if oldValue != zoom { needsLayout = true } }
+  }
+
+  init(_ strips: ImageStrips) {
+    self.strips = strips
+    super.init(frame: .zero)
+    hasVerticalScroller = true
+    hasHorizontalScroller = true
+    autohidesScrollers = true
+    drawsBackground = false
+    documentView = canvas
+  }
+  required init?(coder: NSCoder) { nil }
+
+  override func layout() {
+    super.layout()
+    let viewport = contentView.bounds
+    // Ignore provisional SwiftUI sizes before the window has its real frame.
+    guard viewport.width > 100, viewport.height > 0 else { return }
+    let width = max(1, (viewport.width * zoom).rounded())
+    let size = CGSize(
+      width: max(viewport.width, width),
+      height: ceil(width * CGFloat(strips.height) / CGFloat(strips.width)))
+    if size != canvas.frame.size || imageWidth != width {
+      let oldWidth = imageWidth
+      let center = canvas.frame.width / 2
+      imageWidth = width
+      canvas.setFrameSize(size)
+      if oldWidth > 0 {
+        let x = (viewport.midX - center) * width / oldWidth + (size.width - viewport.width) / 2
+        canvas.scroll(NSPoint(x: max(0, x), y: viewport.minY * width / oldWidth))
+      }
+    }
+    updateStrips()
+  }
+
+  override func reflectScrolledClipView(_ clip: NSClipView) {
+    super.reflectScrolledClipView(clip)
+    updateStrips()
+  }
+
+  private func updateStrips() {
+    let viewport = contentView.bounds.intersection(canvas.bounds)
+    guard imageWidth > 0, !viewport.isEmpty else { return }
+    let step = imageWidth * CGFloat(strips.rowsPerStrip) / CGFloat(strips.width)
+    let first = max(0, Int((viewport.minY - 0.5) / step))
+    let last = min((strips.height - 1) / strips.rowsPerStrip, Int((viewport.maxY + 0.5) / step))
+    guard first <= last else { return }
+    let indices = first...last
+    for key in visible.keys where !indices.contains(key) {
+      let view = visible.removeValue(forKey: key)
+      view?.layer?.contents = nil
+      view?.removeFromSuperview()
+    }
+    let x = floor((canvas.frame.width - imageWidth) / 2)
+    for index in indices {
+      let y = (CGFloat(index) * step).rounded()
+      let end = min(canvas.frame.height, (CGFloat(index + 1) * step).rounded())
+      let frame = CGRect(x: x, y: y, width: imageWidth, height: end - y)
+      if let view = visible[index] {
+        view.frame = frame
+      } else if let image = strips.image(index) {
+        let view = NSView(frame: frame)
+        let layer = CALayer()
+        layer.contents = image
+        view.layer = layer
+        view.wantsLayer = true
+        canvas.addSubview(view)
+        visible[index] = view
+      }
     }
   }
 }

@@ -118,18 +118,19 @@ private struct SettingsScan {
     var provider, model, effort, cwd: String?
     var patched = false
 
+    var source: Source? {
+      if patched && model == nil && provider == "openai" { return .unknown }
+      let hint = Source(provider: provider, model: model)
+      return provider == nil && hint == .unknown ? nil : hint
+    }
+
     func apply(to usage: inout Usage?) {
       if model != nil || patched {
         usage?.settings = SessionSettings(model: model, effort: effort, cwd: cwd)
       } else {
         usage?.settings = nil
       }
-      let hint = Source(provider: provider, model: model)
-      if patched && model == nil && provider == "openai" {
-        usage?.source = .unknown
-      } else {
-        usage?.source = provider == nil && hint == .unknown ? nil : hint
-      }
+      usage?.source = source
     }
   }
   var state = State()
@@ -145,7 +146,14 @@ private struct SettingsScan {
       state.model = model
       state.effort = state.effort ?? p.effort
       state.cwd = state.cwd ?? p.cwd
-    } else if p.type == "thread_settings_applied", let patch = p.thread_settings {
+    } else if p.type == "thread_settings_applied" {
+      guard let patch = p.thread_settings else {
+        // A settings event in an unfamiliar format is a source boundary.
+        // Keep only newer evidence, never a prior account's lookup permission.
+        if let anchor { state = anchor }
+        resolved = true
+        return
+      }
       if state.model == nil {
         state.patched = true
         state.model = patch.model
@@ -186,10 +194,25 @@ package final class UsageReader {
   private var path: URL?, inode: UInt64 = 0, size: UInt64 = 0, modified: Date?, boundary: UInt64 = 0
   private var value: Usage?
   private var settings = SettingsScan.State()
+  private var revokedQuota = false
   // A partial background read can follow appends but never seed the selected chat.
   private var backgroundOnly = false
   private var unknownActivity = false
+  private var expired = false
   var limited: Bool { !unavailable && unknownActivity }
+  var activityUncertain: Bool { (unavailable && !expired) || limited || deferredURL != nil }
+  // Route changes can precede the first usage sample. Never authorize a lookup
+  // from a cached record while the current log is unavailable or incomplete.
+  package var confirmedSource: Source {
+    guard !unavailable, deferredURL == nil, !backgroundOnly else { return .unknown }
+    return value?.source ?? settings.source ?? .unknown
+  }
+  // Reuse the sibling activity scan to invalidate shared quota between polls.
+  // A skipped or incomplete scan says nothing about a separate tail read.
+  var invalidatesSharedQuota: Bool {
+    guard !unavailable, deferredURL == nil, !backgroundOnly else { return false }
+    return revokedQuota || confirmedSource != .openAI
+  }
   private var baseline: Counts?
   private var running = false
   private var completedID: String?
@@ -223,23 +246,15 @@ package final class UsageReader {
     let resume = deferredURL == url
     deferredURL = nil
     unavailable = true
+    expired = false
     do {
-      var info = stat()
-      guard
-        url.withUnsafeFileSystemRepresentation({ path in
-          path.map { lstat($0, &info) == 0 } ?? false
-        }), info.st_size >= 0
-      else { return nil }
-      let n = UInt64(info.st_size)
-      let id = info.st_ino
-      let date = Date(
-        timeIntervalSince1970: Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec)
-          / 1e9)
+      guard let stamp = LogFileStamp(url) else { return nil }
+      let n = stamp.size, id = stamp.inode, date = stamp.modified
       // The background activity check shares this lstat with the incremental reader.
       if let now {
-        guard (info.st_mode & S_IFMT) == S_IFREG,
-          (-5..<300).contains(now.timeIntervalSince(date))
-        else { return nil }
+        let age = now.timeIntervalSince(date)
+        expired = age >= 300
+        guard (-5..<300).contains(age) else { return nil }
       }
       let same = url == path && id == inode && (now != nil || !backgroundOnly)
       if same && n == size && date == modified {
@@ -253,12 +268,12 @@ package final class UsageReader {
       var hints = SettingsScan()
       var modelOnly = false
       var start = false
-      var activity: Bool?
-      var finished: String?
+      // The latest start is not known until we pass its terminal events in
+      // reverse. Keep only the newest end per ID after that start.
+      var endings = [String: LogEvent]()
       var latestTurnID: String?
       var latestStartedID: String?
       var latestStart: Int?
-      var completion: LogEvent.Payload?
       var before: Counts?
       // In reverse order, count transitions between cumulative usage samples.
       // One final comparison joins the oldest sample to the previous read or turn.
@@ -326,19 +341,12 @@ package final class UsageReader {
           }
           switch p.type {
           case "task_complete", "turn_aborted":
-            if activity == nil {
-              activity = false
-              if event.type == "event_msg", p.type == "task_complete",
-                let id = p.turn_id, !id.isEmpty { finished = id }
-              if event.type == "event_msg", let id = p.turn_id, !id.isEmpty,
-                let ms = p.duration_ms, ms > 0
-              {
-                completion = p
-              }
+            if !start {
+              let id = p.turn_id ?? ""
+              if endings[id] == nil { endings[id] = event }
             }
             continue
           case "task_started":
-            if activity == nil { activity = true }
             if !start {
               latestTurnID = p.turn_id ?? event.timestamp
               latestStartedID = event.type == "event_msg" ? p.turn_id : nil
@@ -387,7 +395,6 @@ package final class UsageReader {
         found?.scope = scope
       }
       backgroundOnly = truncated || (append && backgroundOnly)
-      unknownActivity = activity == nil && (truncated || (append && unknownActivity))
       if !append || truncated {
         revision += 1
         // Do not carry a baseline across replacement, truncation or a skipped gap.
@@ -407,6 +414,15 @@ package final class UsageReader {
         startedAt = latestStart
         baseline = before ?? (append ? value?.total : nil)
       }
+      // An untagged legacy end may stop a legacy timer, but cannot confirm
+      // completion of an identified turn. Ignore late ends from older turns.
+      let ending = endings[startedID ?? ""]
+      let endPayload = ending?.payload
+      let ended = hasStart && ending != nil &&
+        (endPayload?.started_at == nil || startedAt == nil || endPayload?.started_at == startedAt)
+      let completion = ended && ending?.type == "event_msg" && endPayload?.type == "task_complete"
+        && startedID?.isEmpty == false ? endPayload : nil
+      unknownActivity = !start && (truncated || (append && unknownActivity))
       if hasStart && baseline == nil && end == floor && (!append || value == nil),
         let first = earliest, let last = first.last
       {
@@ -416,19 +432,18 @@ package final class UsageReader {
       if append, result?.last == nil, result?.total == value?.total { result?.last = value?.last }
       result?.turnID = turnID
       // Keep the timestamp fallback for identity only. Timing requires an explicit ID pair.
-      if let completion, completion.turn_id == startedID, let duration = completion.duration_ms,
-        completion.started_at == nil || startedAt == nil || completion.started_at == startedAt
-      {
+      if let completion, let duration = completion.duration_ms, duration > 0 {
         result?.turnDurationMS = duration
         result?.firstTokenMS = completion.time_to_first_token_ms.flatMap {
           $0 > 0 && $0 <= duration ? $0 : nil
         }
       } else {
-        let keep = append && activity == nil
+        let keep = append && !start && !ended
         result?.turnDurationMS = keep ? value?.turnDurationMS : nil
         result?.firstTokenMS = keep ? value?.firstTokenMS : nil
       }
-      let report = quota ?? (append && !clearedQuota ? value?.quota : nil)
+      if !append || truncated || clearedQuota || quota != nil { revokedQuota = clearedQuota }
+      let report = quota ?? (append && !revokedQuota ? value?.quota : nil)
       let continuing = append && !start && value != nil
       let prior = continuing ? value?.total : baseline
       let priorCalls: Int? = continuing ? value?.turnCalls : 0
@@ -454,8 +469,10 @@ package final class UsageReader {
       result?.turnCalls = calls
       result?.turn = turn
       result?.quota = report
-      if !append || activity != nil { completedID = finished }
-      running = activity ?? (append && running)
+      if start || ended {
+        completedID = completion?.turn_id
+        running = !ended
+      }
       path = url
       size = n
       inode = id

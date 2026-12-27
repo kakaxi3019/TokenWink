@@ -11,6 +11,7 @@ actor LongImage {
   private let scale: Int
   private let height: Int
   private var written = 0
+  private var pending = Data()
 
   init(height: Int) {
     self.height = height
@@ -80,39 +81,135 @@ actor LongImage {
     let stride = canvas.bytesPerRow
     defer { withExtendedLifetime(canvas) {} }
 
-    var input = Data(count: (stride + 1) * rows * scale)
-    input.withUnsafeMutableBytes { bytes in
-      for y in 0..<(rows * scale) {
-        // PNG filter byte 0 precedes each scanline.
-        memcpy(bytes.baseAddress! + y * (stride + 1) + 1, pixels + y * stride, stride)
+    let tile = ImageStrips.rows(width: canvas.width)
+    let capacity = tile * (stride + 1)
+    var start = 0
+    while start < rows * scale {
+      try Task.checkCancellation()
+      let count = min((capacity - pending.count) / (stride + 1), rows * scale - start)
+      let offset = pending.count
+      pending.count += count * (stride + 1)
+      pending.withUnsafeMutableBytes { bytes in
+        for y in 0..<count {
+          // PNG filter byte 0 precedes each scanline.
+          memcpy(
+            bytes.baseAddress! + offset + y * (stride + 1) + 1,
+            pixels + (start + y) * stride, stride)
+        }
       }
+      start += count
+      let last = written + rows == height && start == rows * scale
+      if last || pending.count == capacity { try flush(last: last) }
     }
     written += rows
-    let last = written == height
-    try input.withUnsafeMutableBytes { bytes in
+  }
+
+  // One standard PNG stream. Each IDAT ends on a whole scanline and
+  // resets the deflate dictionary so previews can jump to any strip.
+  private func flush(last: Bool) throws {
+    let capacity = Int(deflateBound(&stream, uLong(pending.count))) + 64
+    var block = Data(count: capacity)
+    let status = pending.withUnsafeMutableBytes { bytes in
       stream.next_in = bytes.bindMemory(to: Bytef.self).baseAddress
       stream.avail_in = uInt(bytes.count)
       defer { stream.next_in = nil }
-      repeat {
-        let capacity = 65536
-        var block = Data(count: capacity)
-        let status = block.withUnsafeMutableBytes { dest in
-          stream.next_out = dest.bindMemory(to: Bytef.self).baseAddress
-          stream.avail_out = uInt(capacity)
-          defer { stream.next_out = nil }
-          return deflate(&stream, last ? Z_FINISH : Z_NO_FLUSH)
-        }
-        guard status == Z_OK || status == Z_STREAM_END else { throw Failure.encoding }
-        block.count -= Int(stream.avail_out)
-        if !block.isEmpty { chunk("IDAT", block) }
-        if status == Z_STREAM_END { break }
-      } while last || stream.avail_in > 0
+      return block.withUnsafeMutableBytes { dest in
+        stream.next_out = dest.bindMemory(to: Bytef.self).baseAddress
+        stream.avail_out = uInt(capacity)
+        defer { stream.next_out = nil }
+        return deflate(&stream, last ? Z_FINISH : Z_FULL_FLUSH)
+      }
     }
+    guard status == (last ? Z_STREAM_END : Z_OK), stream.avail_in == 0, stream.avail_out > 0
+    else { throw Failure.encoding }
+    pending.removeAll(keepingCapacity: true)
+    block.count -= Int(stream.avail_out)
+    chunk("IDAT", block)
     if last { chunk("IEND", Data()) }
   }
 
   func result() throws -> Data {
+    try Task.checkCancellation()
     guard written == height else { throw Failure.encoding }
     return output
+  }
+}
+
+// Only for the in-memory PNG produced above, never for opening arbitrary files.
+// Keep byte ranges, not copies of the compressed data or offscreen bitmaps.
+struct ImageStrips {
+  private let bytes: Data
+  private let chunks: [Range<Int>]
+  let width, height: Int
+  let rowsPerStrip: Int
+  static func rows(width: Int) -> Int { 512 * 800 / width }
+
+  init?(_ bytes: Data) {
+    guard bytes.count >= 45 else { return nil }
+    func integer(_ offset: Int) -> Int {
+      bytes.withUnsafeBytes {
+        Int(UInt32(bigEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self)))
+      }
+    }
+    width = integer(16)
+    height = integer(20)
+    guard width == 800 || width == 1600, (1...250_000).contains(height) else { return nil }
+    rowsPerStrip = Self.rows(width: width)
+    var offset = 33  // signature and IHDR
+    var ranges = [Range<Int>]()
+    while offset <= bytes.count - 12, integer(offset + 4) == 0x4944_4154 {  // IDAT
+      let length = integer(offset)
+      guard length > 0, length <= bytes.count - offset - 12 else { return nil }
+      ranges.append((offset + 8)..<(offset + 8 + length))
+      offset += length + 12
+    }
+    guard ranges.count == (height + rowsPerStrip - 1) / rowsPerStrip,
+      offset + 12 == bytes.count, integer(offset + 4) == 0x4945_4e44
+    else { return nil }
+    chunks = ranges
+    self.bytes = bytes
+  }
+
+  func image(_ index: Int) -> CGImage? {
+    guard chunks.indices.contains(index) else { return nil }
+    let range = chunks[index]
+    let stride = 4 * width
+    let rows = min(rowsPerStrip, height - rowsPerStrip * index)
+    let length = rows * (stride + 1)
+    var pixels = Data(count: length)
+    var stream = z_stream()
+    // Only the first IDAT starts with a zlib header. Later ones start with raw deflate.
+    guard
+      inflateInit2_(
+        &stream, index == 0 ? MAX_WBITS : -MAX_WBITS, ZLIB_VERSION,
+        Int32(MemoryLayout<z_stream>.size)) == Z_OK
+    else { return nil }
+    defer { inflateEnd(&stream) }
+    let decoded = pixels.withUnsafeMutableBytes { data in
+      let status = bytes.withUnsafeBytes { source in
+        let start = source.bindMemory(to: Bytef.self).baseAddress! + range.lowerBound
+        stream.next_in = UnsafeMutablePointer(mutating: start)
+        stream.avail_in = uInt(range.count)
+        stream.next_out = data.bindMemory(to: Bytef.self).baseAddress
+        stream.avail_out = uInt(length)
+        defer {
+          stream.next_in = nil
+          stream.next_out = nil
+        }
+        return inflate(&stream, Z_NO_FLUSH)
+      }
+      guard status == Z_OK || status == Z_STREAM_END, stream.avail_out == 0 else { return false }
+      for row in 0..<rows {
+        let dest = data.baseAddress! + row * stride
+        memmove(dest, dest + row + 1, stride)
+      }
+      return true
+    }
+    guard decoded, let provider = CGDataProvider(data: pixels as CFData) else { return nil }
+    return CGImage(
+      width: width, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+      provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
   }
 }

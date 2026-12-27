@@ -51,8 +51,14 @@ extension Monitor {
   func loadToolPaths(in menu: NSMenu) {
     // Resolve each group once per toolbox opening, only when the user enters it.
     menu.delegate = nil
+    resolveTarget(readSettings: true) { [weak self, weak menu] _, _, cwd in
+      guard let self, let menu, self.showing else { return }
+      self.checkToolPaths(in: menu, cwd: cwd)
+    }
+  }
+
+  private func checkToolPaths(in menu: NSMenu, cwd: URL?) {
     let configs = menu.identifier?.rawValue == "configs"
-    let cwd = data?.settings?.directory ?? current?.settings?.directory
     let job = BlockOperation()
     job.addExecutionBlock { [weak job, weak menu, weak self] in
       guard job?.isCancelled == false else { return }

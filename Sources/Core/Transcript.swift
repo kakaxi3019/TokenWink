@@ -17,7 +17,7 @@ package struct Reply: Identifiable {
 package struct Transcript {
   package let replies: [Reply]
   package let branch: Bool
-  package enum Failure: Error { case ambiguousBranch, incomplete, tooLarge }
+  package enum Failure: Error { case ambiguousBranch, ambiguousAnswer, incomplete, tooLarge }
   private let snapshot: Snapshot?
   package var isPartial: Bool { snapshot != nil }
 
@@ -57,47 +57,101 @@ package struct Transcript {
     let paged = head.range(of: Data(#""history_base""#.utf8)) != nil
     if snapshot.end > 65536 || paged, let newline = head.firstIndex(of: 10) {
       var seed = Parser()
-      try History.load(before: file, root: root, headersOnly: true) { try seed.consume($0) }
+      // Resolve the paginated ancestry once we know which turn to check.
+      seed.hasHeader = paged
       try seed.consume(head[..<newline])
       guard seed.hasHeader else { throw Failure.incomplete }
       var length: UInt64 = 0
-      while length < min(snapshot.end, 4 * 1024 * 1024) {
+      while length < min(snapshot.end, 16 * 1024 * 1024) {
         length = min(max(65536, length * 4), snapshot.end)
         try Task.checkCancellation()
         try handle.seek(toOffset: snapshot.end - length)
-        guard let data = try handle.read(upToCount: Int(length)), data.count == Int(length) else {
-          throw Failure.incomplete
-        }
-        if data.range(of: Data(#""thread_rolled_back""#.utf8)) != nil { break }
-        guard
-          data.range(of: Data(#""task_started""#.utf8)) != nil
-            || data.range(of: Data(#""turn_started""#.utf8)) != nil,
-          let first = data.firstIndex(of: 10)
-        else { continue }
         var parser = seed
-        try autoreleasepool {
-          // Discard the first, possibly partial, line. A missing start will
-          // leave the parser inactive and trigger a larger read.
-          var fragment = Data()
-          try data[(first + 1)...].forEachRecord(fragment: &fragment, limit: Parser.limit) {
-            try parser.consume($0)
+        parser.tailOnly = true
+        var fragment = Data()
+        var left = length
+        var prefix: UInt64?
+        while left > 0 {
+          try Task.checkCancellation()
+          try autoreleasepool {
+            guard var block = try handle.read(upToCount: Int(min(left, 262144))), !block.isEmpty else {
+              throw Failure.incomplete
+            }
+            left -= UInt64(block.count)
+            // Discard the first, possibly partial, record, even for large tool results.
+            if prefix == nil {
+              guard let first = block.firstIndex(of: 10) else { return }
+              block = block[(first + 1)...]
+              prefix = snapshot.end - left - UInt64(block.count)
+            }
+            try block.forEachRecord(fragment: &fragment, limit: Parser.limit, skip: Parser.skip) {
+              try parser.consume($0)
+            }
           }
-          try parser.finish(fragment)
         }
+        try parser.finish(fragment)
+        if parser.rolledBack { break }
+        guard let prefix else { continue }
         if length == snapshot.end && !paged {
           return Transcript(replies: parser.replies, branch: parser.branch, snapshot: nil)
         }
-        if parser.verifiedLatest, let reply = parser.replies.last {
+        if let id = parser.verifiedLatest, let reply = parser.replies.last {
+          // A replay can start and finish in the tail while the original
+          // completion is many MB earlier. Deduplication must match read().
+          guard var check = ReplayCheck(id) else { break }
+          var ancestry = Parser()
+          if paged {
+            try History.load(before: file, root: root, inspectPrefix: { check.scan($0) }) {
+              try ancestry.consume($0)
+            }
+            try ancestry.consume(head[..<newline])
+            guard ancestry.hasHeader else { throw Failure.incomplete }
+          }
+          var remaining = prefix
+          try handle.seek(toOffset: 0)
+          while remaining > 0 && !check.found {
+            try Task.checkCancellation()
+            try autoreleasepool {
+              guard let block = try handle.read(upToCount: Int(min(remaining, 512 * 1024))),
+                !block.isEmpty else { throw Failure.incomplete }
+              remaining -= UInt64(block.count)
+              check.scan(block)
+            }
+          }
+          if check.found { break }
           return Transcript(
             replies: [
               Reply(
                 id: -1, timestamp: reply.timestamp,
                 question: reply.question, answer: reply.answer)
-            ], branch: parser.branch, snapshot: snapshot)
+            ], branch: paged ? ancestry.branch : parser.branch, snapshot: snapshot)
         }
       }
     }
     return try read(file, root: root, snapshot: snapshot)
+  }
+
+  // Search for a quoted ID, retaining only the overlap between adjacent
+  // blocks. Any possible match is verified by the complete parser.
+  private struct ReplayCheck {
+    let needle: Data
+    var overlap = Data()
+    var found = false
+
+    init?(_ id: String) {
+      guard id.utf8.count <= 128, id.utf8.allSatisfy({
+        (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
+      }) else { return nil }
+      needle = Data("\"\(id)\"".utf8)
+    }
+
+    mutating func scan(_ block: Data) {
+      guard !found else { return }
+      let edge = needle.count - 1
+      overlap.append(block.prefix(edge))
+      found = overlap.range(of: needle) != nil || block.range(of: needle) != nil
+      overlap = Data((block.count >= edge ? block : overlap).suffix(edge))
+    }
   }
 
   package func expanded(_ file: URL, root: URL) throws -> Transcript {
@@ -150,12 +204,15 @@ package struct Transcript {
     var turn: String?
     var questions = [String]()
     var final: String?
+    var boundFinal = false
     var size = 0
     var completed = Set<String>()
     // A rollback counts user turns, including interrupted turns with no exported reply.
     var boundaries = [Int]()
     var recorded = false
-    var verifiedLatest = false
+    var verifiedLatest: String?
+    var tailOnly = false
+    var rolledBack = false
     mutating func markTurn() {
       guard !recorded else { return }
       boundaries.append(replies.count)
@@ -211,12 +268,13 @@ package struct Transcript {
         id == nil || turn == nil || id == turn,
         p["phase"] as? String == "final_answer", let parts = p["content"] as? [Object]
       {
-        final = parts.filter { $0["type"] as? String == "output_text" }
-          .compactMap { $0["text"] as? String }.joined()
+        answer(parts.filter { $0["type"] as? String == "output_text" }
+          .compactMap { $0["text"] as? String }.joined(), id: id)
         return
       }
       guard type == "event_msg", let kind = p["type"] as? String else { return }
       if kind == "thread_rolled_back" {
+        if tailOnly { rolledBack = true; return }
         guard let n = p["num_turns"] as? Int, n >= 0, n <= boundaries.count else {
           throw Failure.incomplete
         }
@@ -235,6 +293,7 @@ package struct Transcript {
         active = true
         questions = []
         final = nil
+        boundFinal = false
         return
       }
       guard active, id == nil || turn == nil || id == turn else { return }
@@ -251,17 +310,21 @@ package struct Transcript {
             .compactMap { $0["text"] as? String }.joined(separator: "\n"))
       case "agent_message":
         if p["phase"] as? String == "final_answer", let text = p["message"] as? String {
-          final = text
+          answer(text, id: id)
         }
       case "task_complete", "turn_complete":
         active = false
         if let key = id ?? turn, !completed.insert(key).inserted { return }
-        guard
-          let answer = (final?.isEmpty == false ? final : nil) ?? p["last_agent_message"]
-            as? String,
-          !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return }
-        verifiedLatest = recorded && turn?.isEmpty == false && turn == id
+        let last = p["last_agent_message"] as? String
+        let trim = CharacterSet.whitespacesAndNewlines
+        if let last, let final, !last.trimmingCharacters(in: trim).isEmpty,
+          final.trimmingCharacters(in: trim) != last.trimmingCharacters(in: trim) {
+          let boundLast = id?.isEmpty == false && id == turn
+          guard boundLast != boundFinal else { throw Failure.ambiguousAnswer }
+          if boundLast { self.final = last }
+        }
+        guard let answer = final ?? last, !answer.trimmingCharacters(in: trim).isEmpty else { return }
+        verifiedLatest = recorded && turn?.isEmpty == false && turn == id ? id : nil
         markTurn()
         let prompt = questions.joined(separator: "\n\n")
         size += answer.utf8.count + prompt.utf8.count
@@ -272,6 +335,13 @@ package struct Transcript {
             question: prompt, answer: answer))
       default: break
       }
+    }
+
+    mutating func answer(_ text: String, id: String?) {
+      let bound = id?.isEmpty == false && id == turn
+      guard bound || !boundFinal, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+      final = text
+      boundFinal = bound
     }
 
     mutating func question(_ text: String) {

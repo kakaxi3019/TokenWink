@@ -23,14 +23,15 @@ final class ResetMenu: NSObject {
     if let key, checks.begin(key, menu: false) { query(key) }
   }
 
-  func add(to menu: NSMenu, for record: Record) {
+  func add(to menu: NSMenu, at index: Int, for record: Record) {
     guard enabled, let key = record.resetOwner else { return }
-    let row = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
+    let row = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     row.image = NSImage(systemSymbolName: "arrow.clockwise.circle", accessibilityDescription: nil)
     row.target = self
     item = row
     let start = checks.begin(key, menu: true)
     render(loading: checks.loading)
+    menu.insertItem(row, at: index)
     if start { query(key) }
   }
 

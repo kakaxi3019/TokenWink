@@ -4,6 +4,20 @@ import Foundation
 package struct StripLayout {
   package let visible: Int
   package let wrap: Int?
+
+  // A nil field is a scope, pin or activity indicator. Use a single warning
+  // for context when both its absolute value and percentage are selected.
+  package static func compactOrder(_ fields: [Metric?], contextWarning: Bool, quotaWarning: Bool) -> [Int] {
+    let context: Metric = fields.contains(.contextPercent) ? .contextPercent : .context
+    func priority(_ field: Metric?) -> Int {
+      guard let field else { return 0 }
+      if (field == context && contextWarning) || (field == .quota && quotaWarning) { return 1 }
+      if field == .input || field == .output { return 2 }
+      return 3
+    }
+    return fields.indices.sorted { priority(fields[$0]) < priority(fields[$1]) }
+  }
+
   package init(
     widths: [CGFloat], gap: CGFloat, limit: CGFloat, more: CGFloat,
     separatesGroups: (Int) -> Bool = { _ in false }

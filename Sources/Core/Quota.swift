@@ -111,41 +111,42 @@ package struct Quota: Equatable {
 // Quotas belong to the account. Use the newest observed report, never the sum
 // of threads or a mix of windows from different reports.
 package final class QuotaFeed {
+  private struct Snapshot {
+    let stamp: LogFileStamp?
+    let quota: Quota?
+  }
   private var owner: Owner?
-  private var latestKnown: Quota?
   private var checked = Date.distantPast
-  private var cache = [URL: (Date, Quota?)]()
+  // One entry per source, including cleared samples. No separate account-wide
+  // copy that could outlive a revocation in the originating log.
+  private var cache = [URL: Snapshot]()
   package init() {}
-  package func latest(_ recent: [Record], current: URL?, sample: Quota?, now: Date = Date())
-    -> Quota?
+  package func latest(_ recent: [Record], current: URL?, sample: Quota?, activity: Activity? = nil,
+    now: Date = Date()) -> Quota?
   {
     let active = recent.first { $0.url == current && $0.source == .openAI }
     if owner != active?.owner {
       owner = active?.owner
-      latestKnown = nil
       cache.removeAll()
       checked = .distantPast
     }
     guard let active, let sample, let planID = sample.planID else {
-      latestKnown = nil
+      if let current { cache[current] = nil }
       return nil
     }
     guard let owner else { return sample }
-    if latestKnown?.planID != planID { latestKnown = nil }
+    let previous = cache[active.url]
     let eligible = recent.prefix(8).filter {
       $0.source == .openAI && $0.owner == owner && $0.url != active.url
     }
     if now.timeIntervalSince(checked) >= 15 {
       checked = now
-      var next = [URL: (Date, Quota?)]()
+      var next = [URL: Snapshot]()
       for record in eligible {
         let url = record.url
-        guard
-          let date = try? url.resourceValues(forKeys: [.contentModificationDateKey])
-            .contentModificationDate,
-          now.timeIntervalSince(date) < 900
+        guard let stamp = LogFileStamp(url), now.timeIntervalSince(stamp.modified) < 900
         else { continue }
-        if let saved = cache[url], saved.0 == date {
+        if let saved = cache[url], saved.stamp == stamp {
           next[url] = saved
           continue
         }
@@ -154,29 +155,36 @@ package final class QuotaFeed {
         guard let n = try? file.seekToEnd() else { continue }
         do { try file.seek(toOffset: n > 65536 ? n - 65536 : 0) } catch { continue }
         guard let data = try? file.read(upToCount: 65536) else { continue }
-        let key = Data("\"rate_limits\"".utf8)
         var q: Quota?
-        for line in data.logLines().reversed() where line.range(of: key) != nil {
-          if let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-            let v = Quota(row)
-          {
-            q = v
-            break
-          }
+        for line in data.logLines().reversed() {
+          guard let event = LogEvent.read(line), event.payload.type == "token_count" else { continue }
+          if event.payload.clearsQuota { break }
+          q = event.quota(from: line)
+          if q != nil { break }
         }
-        next[url] = (date, q)
+        next[url] = Snapshot(stamp: stamp, quota: q)
       }
       cache = next
     }
-    let best = eligible.compactMap { cache[$0.url]?.1 }.reduce(sample) { best, candidate in
-      candidate.planID == planID && candidate.timestamp > best.timestamp
-        && !candidate.isStale(at: now)
-        ? candidate : best
+    var local = sample
+    if previous?.stamp == nil, let prior = previous?.quota, prior.planID == planID,
+      prior.timestamp > sample.timestamp, prior.timestamp <= now
+    {
+      local = prior
     }
-    if let latestKnown, latestKnown.timestamp > best.timestamp, latestKnown.timestamp <= now {
-      return latestKnown
+    // A selected chat is already read by UsageReader. Revalidate its file
+    // normally on the next background pass if the user switches away.
+    cache[active.url] = local.timestamp <= now ? Snapshot(stamp: nil, quota: local) : nil
+    var best = local
+    for record in eligible {
+      guard let candidate = cache[record.url]?.quota else { continue }
+      if activity?.existingReader(for: record.url)?.invalidatesSharedQuota == true {
+        cache[record.url] = nil
+        continue
+      }
+      if candidate.planID == planID && candidate.timestamp > best.timestamp
+        && !candidate.isStale(at: now) { best = candidate }
     }
-    if best.timestamp <= now { latestKnown = best }
     return best
   }
 }

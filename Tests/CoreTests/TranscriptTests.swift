@@ -235,6 +235,57 @@ extension CoreTests {
     XCTAssertEqual(result.replies.last?.answer, "kept")
   }
 
+  func testExportUsesBoundAnswerOverDelayedUnidentifiedFinal() throws {
+    var data = try entry("session_meta", ["id": id]) + exchange("old", String(repeating: "x", count: 90_000))
+    data += try entry("event_msg", ["type": "task_started", "turn_id": "next"])
+    data += try entry("event_msg", ["type": "user_message", "message": "new question"])
+    data += try entry("event_msg", ["type": "agent_message", "phase": "final_answer", "message": "late"])
+    data += try entry("event_msg", ["type": "task_complete", "turn_id": "next", "last_agent_message": "correct"])
+    try data.write(to: log)
+    let latest = try Transcript.latest(log, root: dir)
+    XCTAssertTrue(latest.isPartial)
+    XCTAssertEqual(latest.replies.last?.answer, "correct")
+    XCTAssertEqual(try latest.expanded(log, root: dir).replies.last?.answer, "correct")
+    try append(entry("event_msg", ["type": "task_started", "turn_id": "third"]))
+    try append(entry("event_msg", ["type": "user_message", "message": "third question"]))
+    try append(entry("event_msg", ["type": "agent_message", "phase": "final_answer", "message": "one"]))
+    try append(entry("event_msg", ["type": "task_complete", "last_agent_message": "two"]))
+    XCTAssertThrowsError(try Transcript.latest(log, root: dir)) {
+      XCTAssertEqual($0 as? Transcript.Failure, .ambiguousAnswer)
+    }
+    XCTAssertThrowsError(try Transcript.read(log, root: dir))
+  }
+
+  func testLatestAfterLargePendingTurnDoesNotDecodeOlderHistory() throws {
+    var data = try entry("session_meta", ["id": id]) + exchange("old", String(repeating: "x", count: 80_000))
+    data += try exchange("kept", "Complete")
+    data += try entry("event_msg", ["type": "task_started", "turn_id": "pending"])
+    data += try entry("response_item", ["type": "function_call_output", "output": String(repeating: "x", count: 4_300_000)])
+    try data.write(to: log)
+    let result = try Transcript.latest(log, root: dir)
+    XCTAssertEqual(result.replies.last?.answer, "Complete")
+    XCTAssertEqual(try result.expanded(log, root: dir).replies.last?.question, "Qkept")
+  }
+
+  func testLatestRejectsReplayBeforeTailIncludingAcrossPages() throws {
+    let original = dir.appendingPathComponent("rollout-2026-01-01T00-00-00-" + id + ".jsonl")
+    let page = dir.appendingPathComponent("rollout-2026-01-01T01-00-00-" + id + "_" + UUID().uuidString + ".jsonl")
+    let head = try entry("session_meta", ["id": id])
+    let prior = try head + exchange("a", "original") + exchange("b", "latest")
+    let tail = try entry("response_item", ["type": "function_call_output", "output": String(repeating: "x", count: 70_000)])
+      + exchange("a", "replay")
+    try (prior + tail).write(to: log)
+    try prior.write(to: original)
+    try (entry("session_meta", [
+      "id": id, "history_base": ["thread_id": id, "end_byte_offset": prior.count] as [String: Any],
+    ]) + tail).write(to: page)
+    for file in [log, page] {
+      let latest = try Transcript.latest(file, root: dir)
+      XCTAssertEqual(latest.replies.last?.answer, "latest")
+      XCTAssertEqual(try latest.expanded(file, root: dir).replies.map(\.answer), ["original", "latest"])
+    }
+  }
+
   func testLatestValidatesForkAcrossPagesBeforeShowingAnswer() throws {
     let original = dir.appendingPathComponent("rollout-2026-01-01T00-00-00-" + id + ".jsonl")
     let page = dir.appendingPathComponent(

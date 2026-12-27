@@ -23,7 +23,8 @@ package struct Record: Equatable {
   // A third-party route can reuse an OpenAI model name. Do not enable plan
   // lookups over contrary evidence from either the index or the log.
   package func resolvingSource(_ hint: Source?) -> Self {
-    guard let hint, source == .unknown || hint != .openAI else { return self }
+    let hint = hint ?? .unknown
+    if case .external = source, hint == .openAI || hint == .unknown { return self }
     var resolved = self
     resolved.source = hint
     return resolved

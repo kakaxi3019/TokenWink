@@ -130,7 +130,7 @@ struct History {
 
   static func load(
     before file: URL, root: URL, recordLimit: Int = 262144, skip: ((Data) -> Bool)? = nil,
-    headersOnly: Bool = false, onContinuation: () -> Void = {}, consume: (Data) throws -> Void
+    inspectPrefix: ((Data) -> Void)? = nil, onContinuation: () -> Void = {}, consume: (Data) throws -> Void
   ) throws {
     let name = file.lastPathComponent
     guard name.hasPrefix("rollout-") else { return }
@@ -174,18 +174,8 @@ struct History {
           }
           try consume(line)
         }
-        // A self-contained latest turn needs proof of ancestry, not every older message.
-        // Verify the declared boundary as well. Compressed streams cannot seek.
-        if headersOnly, url.pathExtension != "zst" {
-          let head = try readHeader(stream)
-          guard let end = head.firstIndex(of: 10), UInt64(end) < link.limit else {
-            throw Failure.incomplete
-          }
-          try stream.seek(toOffset: link.limit - 1)
-          guard try stream.read(upToCount: 1)?.first == 10 else { throw Failure.incomplete }
-          try begin(head[..<end])
-          return
-        }
+        // Latest-only export checks for a replay in raw blocks, without
+        // decoding older messages. Never inspect bytes beyond the page link.
         var left = link.limit
         var fragment = Data()
         var first = true
@@ -195,7 +185,8 @@ struct History {
             guard let block = try stream.read(upToCount: Int(min(left, 262144))), !block.isEmpty
             else { throw Failure.incomplete }
             left -= UInt64(block.count)
-            if headersOnly && !first {
+            inspectPrefix?(block)
+            if inspectPrefix != nil && !first {
               if left == 0 && block.last != 10 { throw Failure.incomplete }
               fragment = Data()
               return
@@ -207,7 +198,7 @@ struct History {
               if first {
                 first = false
                 try begin(line)
-              } else if !headersOnly {
+              } else if inspectPrefix == nil {
                 try consume(line)
               }
             }

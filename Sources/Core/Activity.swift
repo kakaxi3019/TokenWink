@@ -48,6 +48,8 @@ package final class Activity {
   private var checked = Date.distantPast
   package init() {}
 
+  func existingReader(for url: URL) -> UsageReader? { readers[url] }
+
   // Share one incremental cursor per log across foreground and background roles.
   // The next snapshot evicts everything outside the tracked group.
   package func reader(for url: URL) -> UsageReader {
@@ -108,13 +110,19 @@ package final class Activity {
     guard observed.isEmpty, !previous.isEmpty, done.count == previous.count else {
       return (observed, done)
     }
+    let check = verifyRecent(catalog: catalog, currentID: currentID, now: now)
+    return (check.running, check.reliable ? done : [])
+  }
+
+  // Also called once after the index has had time to catch up with a new log.
+  package func verifyRecent(catalog: Catalog, currentID: String?, now: Date = Date())
+    -> (running: [URL: RunningChat], reliable: Bool)
+  {
     _ = catalog.lookup(currentID, now: now, refreshRecent: true)
     let urls = catalog.recent.filter { !$0.isAgent }.map(\.url)
-    guard !catalog.busy, !urls.isEmpty else { return (observed, []) }
+    guard !catalog.busy, !urls.isEmpty else { return ([:], false) }
     let running = snapshot(urls, selected: nil, active: false, usage: nil, now: now, force: true)
-    // A log that's too deep to classify is not proof that every chat is idle.
-    if urls.contains(where: { readers[$0]?.limited == true }) { return (running, []) }
-    return (running, done)
+    return (running, urls.allSatisfy { readers[$0]?.activityUncertain == false })
   }
 
   package static func label(_ count: Int) -> String {
@@ -146,6 +154,7 @@ package final class Activity {
 // A disappearing, cancelled or stale log cannot certify an all-done batch.
 package struct BackgroundBatch {
   private var incomplete = false
+  package private(set) var verifying = false
   package private(set) var completed = false
   package init() {}
 
@@ -156,6 +165,12 @@ package struct BackgroundBatch {
     for (url, chat) in previous where !confirmed.contains(url) {
       if running[url] == nil || running[url]?.turnID != chat.turnID { incomplete = true }
     }
-    if !previous.isEmpty && running.isEmpty { completed = !incomplete }
+    if !previous.isEmpty && running.isEmpty { verifying = !incomplete }
+  }
+
+  package mutating func verify(idle: Bool) {
+    guard verifying else { return }
+    verifying = false
+    completed = idle
   }
 }

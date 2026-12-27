@@ -1,4 +1,5 @@
 import XCTest
+import SQLite3
 @testable import Core
 
 extension CoreTests {
@@ -70,6 +71,9 @@ extension CoreTests {
     batch.update(previous: both, running: remaining, confirmed: [log])
     XCTAssertFalse(batch.completed)
     batch.update(previous: remaining, running: [:], confirmed: [other])
+    XCTAssertTrue(batch.verifying)
+    XCTAssertFalse(batch.completed)
+    batch.verify(idle: true)
     XCTAssertTrue(batch.completed)
     batch.update(previous: [:], running: [:], confirmed: [])
     XCTAssertTrue(batch.completed)
@@ -104,7 +108,51 @@ extension CoreTests {
     let last = tracker.recheck(Array(next.running.keys), at: Date())
     let final = tracker.backgroundResult(last, previous: next.running, catalog: catalog, currentID: id)
     batch.update(previous: next.running, running: final.running, confirmed: final.completed)
+    XCTAssertFalse(batch.completed)
+    let check = tracker.verifyRecent(catalog: catalog, currentID: id)
+    batch.verify(idle: check.reliable && check.running.isEmpty)
     XCTAssertTrue(batch.completed)
+  }
+
+  func testDelayedIndexAndLockCannotLightCompletionIndicator() throws {
+    let folder = dir.appendingPathComponent("sessions")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    var db: OpaquePointer?
+    defer { sqlite3_close(db) }
+    XCTAssertEqual(sqlite3_open(dir.appendingPathComponent("state_5.sqlite").path, &db), SQLITE_OK)
+    func sql(_ text: String) {
+      XCTAssertEqual(sqlite3_exec(db, text, nil, nil, nil), SQLITE_OK)
+    }
+    sql("CREATE TABLE threads(id TEXT,rollout_path TEXT,archived INTEGER,updated_at INTEGER)")
+    let other = UUID().uuidString
+    let a = folder.appendingPathComponent("rollout-2026-12-26T17-39-50-\(id).jsonl")
+    let b = folder.appendingPathComponent("rollout-2026-12-26T17-39-51-\(other).jsonl")
+    try marker("task_started", "a").write(to: a)
+    sql("INSERT INTO threads VALUES ('\(id)','\(a.path)',0,1)")
+    let catalog = Catalog(home: dir), tracker = Activity()
+    let first = tracker.recheck([a], at: Date())
+    try marker("task_started", "b").write(to: b)
+    try (marker("task_started", "a") + marker("task_complete", "a")).write(to: a)
+    let last = tracker.recheck([a], at: Date())
+    let initial = tracker.backgroundResult(last, previous: first, catalog: catalog, currentID: id)
+    XCTAssertTrue(initial.running.isEmpty)
+    var batch = BackgroundBatch()
+    batch.update(previous: first, running: initial.running, confirmed: initial.completed)
+    XCTAssertTrue(batch.verifying)
+    XCTAssertFalse(batch.completed)
+    var locked = batch
+    sql("INSERT INTO threads VALUES ('\(other)','\(b.path)',0,2)")
+    let check = tracker.verifyRecent(catalog: catalog, currentID: id)
+    XCTAssertEqual(check.running.values.first?.turnID, "b")
+    batch.update(previous: [:], running: check.running, confirmed: [])
+    batch.verify(idle: true) // A delayed callback cannot finish a new batch.
+    XCTAssertFalse(batch.completed)
+    sql("BEGIN EXCLUSIVE")
+    let blocked = tracker.verifyRecent(catalog: catalog, currentID: id)
+    sql("ROLLBACK")
+    locked.verify(idle: blocked.reliable && blocked.running.isEmpty)
+    XCTAssertFalse(locked.completed)
+    XCTAssertFalse(locked.verifying)
   }
 
   func testNoGreenDotWhenRecentChatsCannotBeVerified() throws {

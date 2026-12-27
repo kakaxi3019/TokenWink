@@ -15,8 +15,9 @@ final class Store {
   let routes = Routes(cacheURL: FileManager.default.temporaryDirectory
     .appendingPathComponent("io.github.kakaxi3019.TokenWink.windows"))
   let activity = Activity()
-  let prices = ValueReader(root: home.appendingPathComponent("sessions"))
-  let pricingQueue: OperationQueue = {
+  // First accessed on the main thread, only when an estimate is requested.
+  lazy var prices = ValueReader(root: Self.home.appendingPathComponent("sessions"))
+  lazy var pricingQueue: OperationQueue = {
     let queue = OperationQueue()
     queue.qualityOfService = .utility
     queue.maxConcurrentOperationCount = 1
@@ -55,7 +56,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var changingStartup = false, checkingRelease = false
   let resetMenu = ResetMenu()
   var waiting = Waiting.loading
-  var overflow = [String]()
+  var expandedStripLabel: String?
   var cardExtras = [String]()
   var stripShowsPrice = false
   var stripLimit: CGFloat = 850
@@ -71,6 +72,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   private var cadence = FollowCadence()
   var busy = false, showing = false
   private var pricing: BlockOperation?
+  private var usageRevision = 0
   private var pricedRevision = 0
   private var pricedAt = Date.distantPast
   var pricingPending: Bool { pricing != nil }
@@ -634,7 +636,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       } else {
         status = active ? .working : .firstCall
       }
-      let chosen = record?.resolvingSource(raw?.source)
+      let chosen = record?.resolvingSource(reader?.confirmedSource ?? .unknown)
       let revision = reader?.revision ?? 0
       let list = store.catalog.recent.map { $0.id == chosen?.id ? chosen ?? $0 : $0 }
       let observed = store.activity.snapshot(
@@ -645,7 +647,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         ? store.activity.backgroundResult(observed, previous: previousChats,
           catalog: store.catalog, currentID: selected)
         : (observed, Set<URL>())
-      let report = store.feed.latest(list, current: chosen?.url, sample: raw?.quota)
+      let report = store.feed.latest(list, current: chosen?.url, sample: raw?.quota, activity: store.activity)
       // A navigation can arrive while SQLite is busy or a branch is being read.
       // Recheck the incremental cursor before revealing a switched window.
       if handoff, !token.isCancelled, fixed == nil, selected != nil,
@@ -675,6 +677,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         let countChanged = self.runningChats.count != running.count
         let oldClock = self.currentClock
         self.acceptChats(running, completed: completed)
+        self.usageRevision = revision
         let values = self.price(raw, for: chosen, revision: revision)
         let unchanged =
           self.current == chosen && self.data == values && self.quota == report
@@ -682,6 +685,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
         self.idleCount = unchanged ? min(10, self.idleCount + 1) : 0
         self.nextRefresh = resumeRead ? .distantPast
           : Date().addingTimeInterval(self.idleCount >= 10 ? 1.5 : 0.65)
+        if !preview, !self.watch.hidden, !self.watch.active, !self.showing {
+          self.resetMenu.onStartup(chosen?.resetOwner)
+        }
         let minute = Int(Date().timeIntervalSince1970 / 60)
         guard
           switching || !unchanged || self.titles != index
@@ -692,7 +698,6 @@ final class Monitor: NSObject, NSApplicationDelegate {
         self.quota = report
         self.milestones = stats
         self.current = chosen
-        if !preview { self.resetMenu.onStartup(chosen?.resetOwner) }
         self.data = values
         self.titles = index
         self.update()
@@ -705,8 +710,14 @@ final class Monitor: NSObject, NSApplicationDelegate {
     if panel.isVisible || watch.active { refresh(force: true) }
   }
 
+  // The strip and the hover card can become visible without another file event.
+  func requestEstimate() {
+    guard !preview, !tracking.paused, !pricingPending, data?.api == nil else { return }
+    data = price(data, for: current, revision: usageRevision, requested: true)
+  }
+
   // Publish counters first. Never let an old tab's pricing completion update a new tab.
-  private func price(_ raw: Usage?, for record: Record?, revision: Int) -> Usage? {
+  private func price(_ raw: Usage?, for record: Record?, revision: Int, requested: Bool = false) -> Usage? {
     guard let record, record.source == .openAI, var usage = raw else {
       pricing?.cancel()
       pricing = nil
@@ -714,9 +725,10 @@ final class Monitor: NSObject, NSApplicationDelegate {
     }
     let same =
       current == record && data?.total == usage.total && data?.turn == usage.turn
-      && data?.last == usage.last && pricedRevision == revision
+      && data?.last == usage.last && data?.turnID == usage.turnID && pricedRevision == revision
     if same
-      && (pricing != nil || data?.api?.session != nil || Date().timeIntervalSince(pricedAt) < 60)
+      && (pricing != nil || data?.api?.session != nil
+        || (data?.api != nil && Date().timeIntervalSince(pricedAt) < 60))
     {
       usage.api = data?.api
       return usage
@@ -724,6 +736,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
     // An append during a long scan should reuse that scan, not restart it.
     if pricing != nil, current == record, pricedRevision == revision { return usage }
     pricing?.cancel()
+    pricing = nil
+    guard requested || details.isVisible || (stripShowsPrice && panel.isVisible) else { return usage }
     pricedRevision = revision
     let job = BlockOperation()
     let snapshot = usage
@@ -735,7 +749,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         guard let self, self.pricing === job, self.current == record else { return }
         self.pricing = nil
         if self.data?.total != snapshot.total || self.data?.turn != snapshot.turn
-          || self.data?.last != snapshot.last
+          || self.data?.last != snapshot.last || self.data?.turnID != snapshot.turnID
         {
           self.pricedAt = .distantPast
           self.data = self.price(self.data, for: record, revision: revision)
@@ -779,8 +793,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
     label.attributedStringValue = s
     if traceUntil != nil { traceFollow() }
     let spoken = (showsPin && data != nil ? tr("已锁定会话，", "Pinned chat, ") : "")
-      + s.string.replacingOccurrences(of: "\u{FFFC}", with: "")
-    label.setAccessibilityLabel(([spoken] + overflow).joined(separator: ", "))
+      + (expandedStripLabel ?? s.string).replacingOccurrences(of: "\u{FFFC}", with: "")
+    label.setAccessibilityLabel(spoken)
     if details.isVisible { drawDetails() }
     if preview {
       drawDetails()

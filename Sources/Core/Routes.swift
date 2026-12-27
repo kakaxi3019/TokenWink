@@ -41,10 +41,10 @@ package final class Routes {
   private var solo: (id: CGWindowID, since: Date, through: Date)?
   private var routeWindow: Int?
   private var windowConflict = false
-  private var priorTail: (url: URL, end: UInt64)?
+  private var priorTail: (url: URL, end: UInt64?)?
 
   // Only competing windows need history. Use the same complete lines as the
-  // regular cursor, including the prior segment when a newer log has no route.
+  // regular cursor. A minimized sibling may own the newest segment's only route.
   package func poll(focus: WindowFocus?, home: URL, since: Date = .distantFuture, observedAt: Date = Date()) -> String? {
     let latest = poll()
     guard let focus else { return latest }
@@ -69,14 +69,24 @@ package final class Routes {
       }
       // One *visible* window does not rule out a minimized sibling. Check the
       // inventory only on first entry, never on a steady single-window poll.
-      if focus.count == 1, solo == nil, !windowConflict,
-        routes.bindings[focus.id].map({ $0 == routeWindow }) ?? true, allVisible([focus.id]) {
+      if focus.count == 1, solo == nil, !windowConflict, routes.bindings.isEmpty,
+        allVisible([focus.id]) {
         solo = (focus.id, since, observedAt)
         return selected
       }
       windows = routes
-      if let priorTail { seed(priorTail.url, through: priorTail.end) }
-      if let file { seed(file, through: offset) }
+      if let priorTail, priorTail.end == nil, let file {
+        var seen = Set<Int>()
+        seed(file, through: offset) { seen.insert($0); return true }
+        // Only fill gaps. Newer closes and non-chat routes are evidence too.
+        if routes.bindings[focus.id] == nil || focus.peers.contains(where: { routes.bindings[$0] == nil })
+          || !routes.bindings.values.allSatisfy(seen.contains) {
+          seed(priorTail.url, through: nil) { !seen.contains($0) }
+        }
+      } else {
+        if let priorTail { seed(priorTail.url, through: priorTail.end) }
+        if let file { seed(file, through: offset) }
+      }
       priorTail = nil
     }
     // A single visible window can mean full screen, a different Space or
@@ -90,13 +100,15 @@ package final class Routes {
     return result
   }
 
-  private func seed(_ url: URL, through end: UInt64) {
+  private func seed(_ url: URL, through cursor: UInt64?, accept: (Int) -> Bool = { _ in true }) {
     guard let h = try? FileHandle(forReadingFrom: url) else { return }
     defer { try? h.close() }
+    guard let end = cursor ?? (try? h.seekToEnd()) else { return }
     // Inactive siblings can go a whole log segment without another route.
     // Stream older sync/close blocks, retaining only the recent focus history.
     let size = min(end, 10 * 1024 * 1024)
-    let tail = min(size, 2 * 1024 * 1024)
+    // A historical segment added only to recover missing owners needs no focus events.
+    let tail = cursor == nil ? 0 : min(size, 2 * 1024 * 1024)
     guard (try? h.seek(toOffset: end - size)) != nil else { return }
     var prefix = size - tail
     var skip = size < end
@@ -108,7 +120,7 @@ package final class Routes {
       if let cut = buffer.lastIndex(of: 10) {
         let complete = buffer[..<cut]
         if complete.containsRouteMarker || complete.hasClose {
-          windows?.consume(complete.logLines().dropFirst(skip ? 1 : 0))
+          windows?.consume(complete.logLines().dropFirst(skip ? 1 : 0), routesOnly: true, accept: accept)
         }
         buffer = Data(buffer[(cut + 1)...].prefix(8192))
         skip = false
@@ -117,11 +129,11 @@ package final class Routes {
         skip = true
       }
     }
-    guard let bytes = try? h.read(upToCount: Int(tail)) else { return }
+    guard tail > 0, let bytes = try? h.read(upToCount: Int(tail)) else { return }
     buffer.append(bytes)
     let lines = buffer.logLines().dropFirst(skip ? 1 : 0).dropLast()
     if let solo { windows?.restoreSolo(solo.id, since: solo.since, through: solo.through, from: lines) }
-    windows?.consume(lines)
+    windows?.consume(lines, accept: accept)
   }
 
   private func resetWindows() {
@@ -213,7 +225,8 @@ package final class Routes {
 
   @discardableResult
   func bootstrap(_ files: [URL]) -> Bool {
-    for url in files.reversed() {
+    for i in files.indices.reversed() {
+      let url = files[i]
       let reader = file == nil ? self : Routes()
       if reader.consume(url) {
         selected = reader.selected
@@ -221,6 +234,9 @@ package final class Routes {
           routeWindow = reader.routeWindow
           windowConflict = windowConflict || reader.windowConflict
           priorTail = (url, reader.offset)
+        } else if i > 0 {
+          // Remember a path, not an open file. Single-window startup never reads it.
+          priorTail = (files[i - 1], nil)
         }
         return true
       }

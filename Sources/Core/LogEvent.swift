@@ -1,5 +1,23 @@
 import Foundation
 
+// URL resource values can be cached across appends. Check the file itself so
+// a quota withdrawal (or an atomic replacement) invalidates both readers.
+struct LogFileStamp: Equatable {
+  let inode, size: UInt64
+  let modified: Date
+
+  init?(_ url: URL) {
+    var info = stat()
+    guard url.withUnsafeFileSystemRepresentation({ path in
+      path.map { lstat($0, &info) == 0 } ?? false
+    }), (info.st_mode & S_IFMT) == S_IFREG, info.st_size >= 0 else { return nil }
+    inode = info.st_ino
+    size = UInt64(info.st_size)
+    modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec)
+      + Double(info.st_mtimespec.tv_nsec) / 1e9)
+  }
+}
+
 extension Data {
   private static let markers = [
     "token_count", "turn_context", "session_meta", "thread_settings_applied", "task_started",

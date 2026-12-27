@@ -77,6 +77,14 @@ extension CoreTests {
     XCTAssertEqual(bytes, reader.bytesRead)
   }
 
+  func testOverflowKeepsScopeWarningsAndSelectedCountersFirst() {
+    let fields: [Metric?] = [nil, .membership, nil, .model, .input, .output, .context, .contextPercent, .quota]
+    let order = StripLayout.compactOrder(fields, contextWarning: true, quotaWarning: true)
+    XCTAssertEqual(order, [0, 2, 7, 8, 4, 5, 1, 3, 6])
+    let custom: [Metric?] = [.rate, .model, .context, .output]
+    XCTAssertEqual(StripLayout.compactOrder(custom, contextWarning: true, quotaWarning: false), [2, 3, 0, 1])
+  }
+
   func testLayoutBalancesOrphanedLastField() {
     let layout = StripLayout(widths: [100, 100, 100, 100], gap: 12, limit: 340, more: 26)
     XCTAssertEqual(layout.wrap, 2)

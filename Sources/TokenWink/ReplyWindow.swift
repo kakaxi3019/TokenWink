@@ -3,37 +3,12 @@ import Core
 import SwiftUI
 import UniformTypeIdentifiers
 
-extension Store {
-  func resolveExport(pinned: String?, window: WindowFocus?,
-    completion: @escaping @MainActor (Record?, String?) -> Void)
-  {
-    let sample = Date()
-    sessionQueue.async(qos: .userInitiated) {
-      let chat = self.catalog.exportRecord(pinned: pinned) {
-        guard let window else { return nil }
-        return self.routes.poll(focus: window, home: Store.home, observedAt: sample)
-      }
-      let title = chat.flatMap { self.catalog.titles[$0.id] }
-      DispatchQueue.main.async { completion(chat, title) }
-    }
-  }
-}
-
 extension Monitor {
-  @MainActor private func exportFocus() -> WindowFocus? {
-    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: codexID).first else { return nil }
-    var probe = WindowProbe()
-    _ = probe.target(Int(app.processIdentifier))
-    return probe.snapshot.focus
-  }
-
   @MainActor @objc func openExport(_ sender: NSMenuItem) {
     guard !tracking.paused else { return }
-    let fixed = pin
-    let window = fixed == nil ? exportFocus() : nil
-    store.resolveExport(pinned: fixed, window: window) { [weak self] chat, title in
-      guard let self, !self.tracking.paused, self.pin == fixed else { return }
-      guard let chat, fixed != nil || self.exportFocus() == window else {
+    resolveTarget { [weak self] chat, title, _ in
+      guard let self else { return }
+      guard let chat else {
         self.notice(tr("暂时无法确认导出的对话", "Couldn’t confirm the chat to export"),
           tr("请在 Codex 中打开目标对话，或在「会话」中选定并锁定后重试。",
              "Open the chat in Codex or pin it in the Chat menu, then try again."))
@@ -165,6 +140,8 @@ final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
         return
       } catch Transcript.Failure.ambiguousBranch {
         self?.errorText = tr("无法确认分叉位置，已停止导出。", "Cannot verify the fork point. Export stopped.")
+      } catch Transcript.Failure.ambiguousAnswer {
+        self?.errorText = tr("同一轮的回复记录不一致，已停止导出。", "Conflicting replies for the same turn. Export stopped.")
       } catch Transcript.Failure.tooLarge {
         self?.errorText = tr("记录过大，无法完整导出。", "The log exceeds the safe export size.")
       } catch {

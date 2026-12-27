@@ -10,12 +10,31 @@ final class ChatWatch {
   private var pending: DispatchWorkItem?
   private var expiry: Timer?
   private var retry: DispatchWorkItem?
+  private var confirmation: DispatchWorkItem?
+  private(set) var verifyNow = false
   private(set) var generation = 0
   private(set) var hidden = false
   var refreshRecent = false
   var changed: (() -> Void)?
   var active = false
   var batch = BackgroundBatch()
+
+  // Clear the count immediately. Only the all-done indicator waits for SQLite.
+  func scheduleConfirmation() {
+    guard active && batch.verifying else {
+      confirmation?.cancel()
+      confirmation = nil
+      verifyNow = false
+      return
+    }
+    guard confirmation == nil else { return }
+    let work = DispatchWorkItem { [weak self] in
+      self?.verifyNow = true
+      self?.changed?()
+    }
+    confirmation = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+  }
 
   func stop() {
     generation += 1
@@ -29,6 +48,9 @@ final class ChatWatch {
     }
     retry?.cancel()
     retry = nil
+    confirmation?.cancel()
+    confirmation = nil
+    verifyNow = false
     pending?.cancel()
     pending = nil
     expiry?.invalidate()
@@ -136,6 +158,7 @@ extension Monitor {
       if hidden { watch.observeSessions() }
     }
     if active || hidden { watch.follow(runningChats) }
+    watch.scheduleConfirmation()
     if active && changed { refresh(force: true) }
     // Hidden changes only redraw the status item. Refresh the strip before showing it.
     if !active && !hidden { update() }
@@ -143,22 +166,30 @@ extension Monitor {
   }
 
   func checkBackground() {
-    guard !tracking.paused, watch.hidden || (watch.active && !runningChats.isEmpty) else { return }
+    guard !tracking.paused, watch.hidden || (watch.active && (!runningChats.isEmpty || watch.verifyNow)) else { return }
     guard !busy else { watch.enqueue(); return }
     busy = true
     let previous = runningChats
     let store = self.store, generation = watch.generation
     let hidden = watch.hidden, discover = watch.refreshRecent
+    let verifying = watch.verifyNow
     watch.refreshRecent = false
     let id = pin ?? current?.id
     store.sessionQueue.async {
       let chats: [URL: RunningChat]
-      if hidden {
+      let verified: Bool?
+      if verifying {
+        let result = store.activity.verifyRecent(catalog: store.catalog, currentID: id)
+        chats = result.running
+        verified = result.reliable && chats.isEmpty
+      } else if hidden {
+        verified = nil
         _ = store.catalog.lookup(id, refreshRecent: discover)
         let urls = store.catalog.recent.filter { !$0.isAgent }.map(\.url)
         chats = store.activity.snapshot(urls, selected: nil, active: false,
           usage: nil, now: Date(), force: true)
       } else {
+        verified = nil
         chats = store.activity.recheck(Array(previous.keys), at: Date())
       }
       let checked = store.activity.backgroundResult(chats, previous: previous,
@@ -174,20 +205,25 @@ extension Monitor {
           self.recent = recent
           self.titles = titles
         }
-        self.acceptChats(checked.running, completed: checked.completed)
+        self.acceptChats(checked.running, completed: checked.completed, verified: verified)
       }
     }
   }
 
-  func acceptChats(_ chats: [URL: RunningChat], completed: Set<URL>) {
+  func acceptChats(_ chats: [URL: RunningChat], completed: Set<URL>, verified: Bool? = nil) {
     let previous = runningChats
     runningChats = chats
     if let menu = openChats { syncChats(menu) }
     guard !tracking.paused else { return }
-    if watch.active { watch.batch.update(previous: previous, running: chats, confirmed: completed) }
+    if watch.active {
+      watch.batch.update(previous: previous, running: chats, confirmed: completed)
+      if let verified { watch.batch.verify(idle: verified) }
+      watch.scheduleConfirmation()
+    }
     if watch.active || watch.hidden { watch.follow(chats) }
-    if previous.count != chats.count { displayStatus() }
-    if watch.active && !completed.isEmpty && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    if previous.count != chats.count || verified != nil { displayStatus() }
+    let finished = (verified == true && watch.batch.completed) || (!chats.isEmpty && !completed.isEmpty)
+    if watch.active && finished && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
       blinkMark()
     }
   }
@@ -205,7 +241,7 @@ extension Monitor {
       .baselineOffset: done ? 2 : 0,
       .foregroundColor: done ? NSColor.systemGreen : NSColor.labelColor,
     ])
-    let label = count > 0 ? Activity.label(count) : (done ? tr("对话已全部完成", "All chats finished") : "")
+    let label = count > 0 ? Activity.label(count) : (done ? tr("已跟踪的对话已完成", "Tracked chats finished") : "")
     button.setAccessibilityLabel(label.isEmpty ? "TokenWink" : "TokenWink · " + label)
     updateStatusTip()
   }

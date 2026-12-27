@@ -67,6 +67,58 @@ extension CoreTests {
       feed.latest([active, other], current: active.url, sample: newest, now: now)?.primary?.left, 10
     )
   }
+  func testClearedPeerQuotaCannotSurviveInCacheOrReappearAfterSwitching() throws {
+    let now = Date()
+    let owner = Owner("a", "u")
+    let a = Record(id: "a", url: dir.appendingPathComponent("a"), source: .openAI, owner: owner)
+    let b = Record(id: "b", url: log, source: .openAI, owner: owner)
+    let sample = try XCTUnwrap(Quota(snapshot(now.addingTimeInterval(-30), used: 10)))
+    let low = try JSONSerialization.data(withJSONObject: snapshot(now, used: 98)) + Data([10])
+    let clear = Data(#"{"payload":{"type":"token_count","rate_limits":null}}"#.utf8) + Data([10])
+    for withdrawal in [clear, event(50)] {
+      let feed = QuotaFeed()
+      func latest(_ f: QuotaFeed, seconds: Double) -> Quota? {
+        f.latest([a, b], current: a.url, sample: sample, now: now.addingTimeInterval(seconds))
+      }
+      try (event() + low).write(to: log)
+      XCTAssertEqual(latest(feed, seconds: 0)?.primary?.left, 2)
+      try append(withdrawal)
+      XCTAssertEqual(latest(QuotaFeed(), seconds: 1), sample)
+      XCTAssertEqual(latest(feed, seconds: 16), sample)
+      XCTAssertEqual(latest(feed, seconds: 32), sample)
+      try append(low)
+      XCTAssertEqual(latest(feed, seconds: 48)?.primary?.left, 2)
+      try append(withdrawal)
+      XCTAssertNil(feed.latest([a, b], current: b.url, sample: UsageReader().read(log)?.quota,
+        now: now.addingTimeInterval(49)))
+      XCTAssertEqual(latest(feed, seconds: 50), sample)
+    }
+  }
+
+  func testSiblingActivityInvalidatesCachedQuotaWithoutAnotherTailRead() throws {
+    let now = Date()
+    let owner = Owner("a", "u")
+    let a = Record(id: "a", url: dir.appendingPathComponent("a"), source: .openAI, owner: owner)
+    let b = Record(id: "b", url: log, source: .openAI, owner: owner)
+    let sample = try XCTUnwrap(Quota(snapshot(now.addingTimeInterval(-30), used: 10)))
+    let header = Data(#"{"type":"session_meta","payload":{"model_provider":"openai"}}"#.utf8)
+    let low = try JSONSerialization.data(withJSONObject: snapshot(now, used: 98)) + Data([10])
+    try (header + Data([10]) + event() + low).write(to: log)
+    let feed = QuotaFeed(), activity = Activity()
+    let reader = activity.reader(for: log)
+    XCTAssertNotNil(reader.read(log, activeAt: now)?.quota)
+    XCTAssertEqual(feed.latest([a, b], current: a.url, sample: sample, activity: activity,
+      now: now)?.primary?.left, 2)
+    try append(event(30))
+    XCTAssertNil(reader.read(log, activeAt: now)?.quota)
+    let scanned = reader.bytesRead
+    let result = feed.latest([a, b], current: a.url, sample: sample, activity: activity,
+      now: now.addingTimeInterval(1))
+    XCTAssertEqual(reader.bytesRead, scanned)
+    XCTAssertEqual(result, sample)
+    XCTAssertNil(Guidance(context: nil, quota: result, source: .openAI, now: now).quota)
+    XCTAssertEqual(feed.latest([a, b], current: a.url, sample: sample, now: now), sample)
+  }
   func testOfflineSnapshotIsHistoricalOnly() throws {
     let now = Date()
     let q = try XCTUnwrap(Quota(snapshot(now, used: 98)))
