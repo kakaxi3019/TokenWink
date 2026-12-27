@@ -1,7 +1,7 @@
 <h1 align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/icon.png"><img src="docs/icon.gif" width="40" height="40" align="absmiddle" alt=""></picture> TokenWink</h1>
 <p align="center">
   <strong>为 Codex 桌面版设计的轻量 Token 浮条</strong><br>
-  macOS 13+ · 安装包不到 1 MB · 本地统计 · 无需 API Key
+  macOS 13+ · 安装包 661&nbsp;KB 起 · 本地统计 · 无需 API Key
 </p>
 
 <p align="center">
@@ -10,13 +10,13 @@
 </p>
 
 <p align="center">
-  <strong>下载 v0.6.0</strong>　<a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg">Apple&nbsp;芯片&nbsp;·&nbsp;547&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg">Intel&nbsp;·&nbsp;626&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg">通用版&nbsp;·&nbsp;998&nbsp;KB</a><br>
+  <strong>下载 v0.7.0</strong>　<a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg">Apple&nbsp;芯片&nbsp;·&nbsp;661&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg">Intel&nbsp;·&nbsp;762&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg">通用版&nbsp;·&nbsp;1.26&nbsp;MB</a><br>
   <a href="GUIDE.zh-CN.md#homebrew">Homebrew</a> · <a href="GUIDE.zh-CN.md">使用指南</a> · <a href="README.md">English</a>
 </p>
 
 ## 在 Codex 里看用量
 
-浮条跟随当前对话。窗口下方空间不足时，它会自动移到顶部，避开输入框。
+多窗口、多屏幕共用一条浮条，跟随当前 Codex 窗口。默认在下方，空间不足时自动上移。菜单栏显示进行中的对话数。
 
 - **单击**切换本轮用量和会话累计。
 - **悬停**查看调用次数、上下文占用、剩余额度和 API 估价。
