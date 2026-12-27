@@ -296,7 +296,7 @@ extension Monitor {
       return
     }
     hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] _ in
-      guard let self, self.panel.isVisible, !self.showing, NSEvent.pressedMouseButtons == 0,
+      guard let self, self.panel.isVisible, !self.panel.ignoresMouseEvents, !self.showing, NSEvent.pressedMouseButtons == 0,
         self.panel.frame.contains(NSEvent.mouseLocation)
       else { return }
       self.drawDetails()
@@ -349,6 +349,6 @@ extension Monitor {
         x: max(screen.minX, min(screen.maxX - size.width, r.midX - size.width / 2)),
         y: max(screen.minY, min(screen.maxY - size.height, y))))
     card.needsDisplay = true
-    if !preview { details.orderFrontRegardless() }
+    if !preview && !obstructsDialog(details.frame) { details.orderFrontRegardless() }
   }
 }

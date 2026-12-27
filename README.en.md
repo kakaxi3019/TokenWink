@@ -127,6 +127,10 @@ Context-only compaction records update the context gauge without replacing the l
 
 The app reads window geometry and local files. It takes no screenshots, sends no telemetry and does not modify Codex. Local files can contain prompts and tool responses. Titles appear in the menu. Preferences store position, display options and a pinned thread ID.
 
+When you open an export or preview from Codex, the strip stays with Codex. It hides temporarily if the dialog overlaps it.
+
+When Codex is minimized or in the background, the menu bar shows the number of tracked chats still running. The T blinks once on confirmed completion and shows a green dot when all tracked chats finish. Returning to Codex clears the dot. Reduce Motion disables the blink. Interruptions and timeouts never trigger completion alerts.
+
 The strip shows the number of running chats. Token totals still apply only to the selected or pinned chat. Right-click → Chat for per-turn calls and tokens. TokenWink checks up to 12 recent chats in addition to the tracked chat and caches background results for about two seconds. Running chats take priority over idle rows. A started turn counts if its log changed within five minutes and no completion or interruption was recorded. Each scan reads up to 16 MiB per file. Long tasks may lack an indicator. Saved logs can remain readable after sign-out. Plan snapshots do not confirm current sign-in.
 
 Navigation detection relies on undocumented events in `~/Library/Logs/com.openai.codex/`. It can miss focus changes across windows. Reopen a conversation or pin it from the menu if the bar does not follow. Live usage comes from uncompressed session JSONL, a read-only state database and the title index in `~/.codex` or the app process's CODEX_HOME. Remote-only sessions and changed log formats may have no data. This project is unaffiliated with OpenAI.

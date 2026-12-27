@@ -118,6 +118,13 @@ package final class UsageReader {
   private var lastProvider, lastModel: String?
   private var baseline: Counts?
   private var running = false
+  private var completedID: String?
+  var activeID: String? { running ? startedID : nil }
+  var confirmedCompletion: String? {
+    guard !unavailable, deferredURL == nil, !running, completedID == startedID else { return nil }
+    return completedID
+  }
+  var activityDeadline: Date? { modified?.addingTimeInterval(300) }
   package func active(at now: Date) -> Bool {
     guard running, !unavailable, deferredURL == nil, let modified else { return false }
     return (-5..<300).contains(now.timeIntervalSince(modified))
@@ -177,6 +184,7 @@ package final class UsageReader {
       var providerBoundary = false
       var start = false
       var activity: Bool?
+      var finished: String?
       var latestTurnID: String?
       var latestStartedID: String?
       var latestStart: Int?
@@ -266,6 +274,8 @@ package final class UsageReader {
           case "task_complete", "turn_aborted":
             if activity == nil {
               activity = false
+              if event.type == "event_msg", p.type == "task_complete",
+                let id = p.turn_id, !id.isEmpty { finished = id }
               if event.type == "event_msg", let id = p.turn_id, !id.isEmpty,
                 let ms = p.duration_ms, ms > 0
               {
@@ -393,6 +403,7 @@ package final class UsageReader {
       result?.turnCalls = calls
       result?.turn = turn
       result?.quota = report
+      if !append || activity != nil { completedID = finished }
       running = activity ?? (append && running)
       path = url
       size = n

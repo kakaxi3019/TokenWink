@@ -36,10 +36,7 @@ struct WindowProbe {
     return r
   }
 
-  mutating func target() -> NSRect? {
-    guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == codexID
-    else { return nil }
-    let pid = Int(app.processIdentifier)
+  mutating func target(_ pid: Int) -> NSRect? {
     if anchor != kCGNullWindowID, let rect = find(pid, above: anchor) { return rect }
     anchor = kCGNullWindowID
     return find(pid, above: kCGNullWindowID)

@@ -73,15 +73,22 @@ extension Monitor: NSMenuDelegate {
       button.image = Self.brandMark
       return
     }
+    blinkMark(delay: 0.52)
+  }
+
+  func blinkMark(delay: Double = 0) {
+    guard let button = item.button else { return }
+    blinkGeneration += 1
+    let generation = blinkGeneration
     // One 600 ms blink. Only the small status item animates, never the app icon.
     let openEye = Self.makeMark(0)
     button.image = openEye
-    let start = DispatchTime.now() + 0.52
+    let start = DispatchTime.now() + delay
     let poses = [1, 3, 5, 6, 7, 8, 7, 6, 5, 4, 2, 1, 0]
     var offset = 0
     for pose in poses {
-      DispatchQueue.main.asyncAfter(deadline: start + .milliseconds(offset)) { [weak button] in
-        guard let button else { return }
+      DispatchQueue.main.asyncAfter(deadline: start + .milliseconds(offset)) { [weak self, weak button] in
+        guard let button, self?.blinkGeneration == generation else { return }
         if pose == 8 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
           button.image = Self.brandMark
         } else {

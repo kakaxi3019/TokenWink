@@ -29,7 +29,11 @@ package struct RunningChat: Equatable {
   package let summary: String
   package let clock: TurnClock?
 
-  package init(summary: String, clock: TurnClock?) {
+  let turnID: String?
+  package let deadline: Date?
+  package init(summary: String, clock: TurnClock?, turnID: String? = nil, deadline: Date? = nil) {
+    self.turnID = turnID
+    self.deadline = deadline
     self.summary = summary
     self.clock = clock
   }
@@ -53,11 +57,11 @@ package final class Activity {
     return reader
   }
 
-  package func snapshot(_ urls: [URL], selected: URL?, active: Bool, usage: Usage?, now: Date)
+  package func snapshot(_ urls: [URL], selected: URL?, active: Bool, usage: Usage?, now: Date, force: Bool = false)
     -> [URL: RunningChat]
   {
     let siblings = urls.filter { $0 != selected }
-    if siblings != previous || selected != previousSelection
+    if force || siblings != previous || selected != previousSelection
       || !(0..<2).contains(now.timeIntervalSince(checked))
     {
       previousSelection = selected
@@ -71,9 +75,27 @@ package final class Activity {
     var result = cached
     if active, let selected {
       result[selected] = RunningChat(
-        summary: Self.description(usage), clock: readers[selected]?.clock(at: now))
+        summary: Self.description(usage), clock: readers[selected]?.clock(at: now),
+        turnID: readers[selected]?.activeID, deadline: readers[selected]?.activityDeadline)
     }
     return result
+  }
+
+  // Only revisit already running logs. Leave the foreground and pricing cursors intact.
+  package func recheck(_ urls: [URL], at now: Date) -> [URL: RunningChat] {
+    checked = .distantPast
+    var result = [URL: RunningChat]()
+    for url in urls {
+      result[url] = Self.summary(url, now: now, reader: reader(for: url))
+    }
+    return result
+  }
+
+  package func completions(for previous: [URL: RunningChat]) -> Set<URL> {
+    Set(previous.compactMap { url, chat in
+      guard let id = chat.turnID, readers[url]?.confirmedCompletion == id else { return nil }
+      return url
+    })
   }
 
   package static func label(_ count: Int) -> String {
@@ -93,7 +115,8 @@ package final class Activity {
       usage = reader.read(url, activeAt: now, cancelled: cancel)
     }
     guard reader.active(at: now) else { return nil }
-    return RunningChat(summary: description(usage), clock: reader.clock(at: now))
+    return RunningChat(summary: description(usage), clock: reader.clock(at: now),
+      turnID: reader.activeID, deadline: reader.activityDeadline)
   }
   private static func description(_ usage: Usage?) -> String {
     guard let turn = usage?.turn, let calls = usage?.turnCalls, calls > 0 else {
@@ -104,5 +127,22 @@ package final class Activity {
       "本轮 \(calls) 次调用 · \(tokens) Token",
       "Turn · \(calls) \(calls == 1 ? "call" : "calls") · \(tokens) \(turn.sum == 1 ? "token" : "tokens")"
     )
+  }
+}
+
+// A disappearing, cancelled or stale log cannot certify an all-done batch.
+package struct BackgroundBatch {
+  private var incomplete = false
+  package private(set) var completed = false
+  package init() {}
+
+  package mutating func update(previous: [URL: RunningChat], running: [URL: RunningChat],
+    confirmed: Set<URL>)
+  {
+    if previous.isEmpty && !running.isEmpty { self = Self() }
+    for (url, chat) in previous where !confirmed.contains(url) {
+      if running[url] == nil || running[url]?.turnID != chat.turnID { incomplete = true }
+    }
+    if !previous.isEmpty && running.isEmpty { completed = !incomplete }
   }
 }

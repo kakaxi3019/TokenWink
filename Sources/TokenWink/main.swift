@@ -31,6 +31,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
   weak var openChats: ChatMenu?
   var runningChats = [URL: RunningChat]()
   var currentClock: TurnClock? { current.flatMap { runningChats[$0.url]?.clock } }
+  let watch = ChatWatch()
+  var blinkGeneration = 0
   var stripShowsTime = false
   private var lastClockSecond: Int?
 
@@ -57,6 +59,10 @@ final class Monitor: NSObject, NSApplicationDelegate {
   private var nextRefresh = Date.distantPast
   private var idleCount = 0
   let tracking = TrackingGate()
+  private var focusDelay: Timer?
+  private var visibility = StripVisibility()
+  private var transition = 0
+  private var wantsPanel = false
   private var positionTimer: Timer?
   var busy = false, showing = false
   private var pricing: BlockOperation?
@@ -146,13 +152,14 @@ final class Monitor: NSObject, NSApplicationDelegate {
       update()
       return
     }
+    watch.changed = { [weak self] in self?.checkBackground() }
     tracking.onChange = { [weak self] in self?.trackingChanged() }
     tracking.observe()
     update()
     refresh(force: true)
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-    ) { [weak self] _ in self?.scheduleTracking() }
+    ) { [weak self] _ in self?.focusChanged() }
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
     ) { [weak self] _ in self?.updateQuotaBorder(at: Date()) }
@@ -161,6 +168,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
 
   private func trackingChanged() {
     if tracking.paused {
+      watch.stop()
+      displayStatus()
       scan?.cancel()
       if pricing != nil {
         pricing?.cancel()
@@ -175,22 +184,38 @@ final class Monitor: NSObject, NSApplicationDelegate {
       idleCount = 0
       nextRefresh = .distantPast
       windowProbe = WindowProbe()
+      if watch.active {
+        watch.follow(runningChats)
+        displayStatus()
+      }
       if let menu = openChats { syncChats(menu) }
     }
     scheduleTracking()
   }
 
+  private func focusChanged() {
+    let front = NSWorkspace.shared.frontmostApplication
+    guard wantsPanel, front?.bundleIdentifier != codexID, front?.processIdentifier != getpid()
+    else { scheduleTracking(); return }
+    // A transient activation should neither hide the strip nor start a background batch.
+    focusDelay?.invalidate()
+    focusDelay = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: false) {
+      [weak self] _ in self?.scheduleTracking()
+    }
+  }
+
   func scheduleTracking() {
+    focusDelay?.invalidate()
+    focusDelay = nil
+    let front = NSWorkspace.shared.frontmostApplication
+    visibility.focus(codex: front?.bundleIdentifier == codexID ? front?.processIdentifier : nil,
+      own: front?.processIdentifier == getpid())
     positionTimer?.invalidate()
     positionTimer = nil
     guard !tracking.paused else { return }
     position()
-    guard !defaults.bool(forKey: "hidden"),
-      NSWorkspace.shared.frontmostApplication?.bundleIdentifier == codexID
-    else {
-      scan?.cancel()
-      return
-    }
+    guard !defaults.bool(forKey: "hidden"), visibility.pid != nil
+    else { return }
     positionTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) {
       [weak self] timer in
       guard let self else { return }
@@ -198,23 +223,60 @@ final class Monitor: NSObject, NSApplicationDelegate {
       self.refreshClock()
       self.refresh()
       // While idle, coalesce window probes. Activation and hover still use AppKit events.
-      if self.idleCount >= 10 && !self.details.isVisible && NSEvent.pressedMouseButtons == 0 {
+      if (self.watch.active || self.idleCount >= 10) && !self.details.isVisible && NSEvent.pressedMouseButtons == 0 {
         timer.fireDate = Date().addingTimeInterval(0.8)
       }
     }
     positionTimer?.tolerance = 0.08
   }
-  private func hidePanel() {
-    guard panel.isVisible else { return }
-    hover(false)
-    panel.orderOut(nil)
-    updateQuotaBorder(at: Date())
+  private func hidePanel() { setPanel(false, immediate: true) }
+
+  private func setPanel(_ show: Bool, immediate: Bool = false) {
+    guard show != wantsPanel || (immediate && !show && panel.isVisible) else { return }
+    wantsPanel = show
+    transition += 1
+    let ticket = transition
+    panel.ignoresMouseEvents = !show
+    let animate = !immediate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    if show {
+      if !panel.isVisible {
+        panel.alphaValue = animate ? 0 : 1
+        panel.orderFrontRegardless()
+      }
+      updateQuotaBorder(at: Date())
+      refresh(force: true)
+    } else { hover(false) }
+    let finish = { [weak self] in
+      guard let self, self.transition == ticket, !show else { return }
+      self.panel.orderOut(nil)
+      self.updateQuotaBorder(at: Date())
+    }
+    if animate {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = show ? 0.12 : 0.10
+        panel.animator().alphaValue = show ? 1 : 0
+      } completionHandler: { finish() }
+    } else {
+      panel.alphaValue = show ? 1 : 0
+      finish()
+    }
+  }
+
+  func obstructsDialog(_ frame: NSRect) -> Bool {
+    guard NSApp.isActive else { return false }
+    return NSApp.windows.contains { w in
+      w !== panel && w !== details && w.isVisible && !w.isMiniaturized
+        && (w.canBecomeKey || w.isSheet) && w.frame.intersects(frame)
+    }
   }
 
   func position() {
-    guard !showing, !tracking.paused else { return }
-    guard !defaults.bool(forKey: "hidden"), let r = windowProbe.target() else {
-      hidePanel()
+    guard !showing, !tracking.paused, focusDelay == nil else { return }
+    let hidden = defaults.bool(forKey: "hidden")
+    let target = hidden ? nil : visibility.pid.flatMap { windowProbe.target(Int($0)) }
+    setBackground(visibility.background(hidden: hidden, hasWindow: target != nil))
+    guard let r = target else {
+      setPanel(false, immediate: hidden)
       return
     }
     if NSEvent.pressedMouseButtons != 0 { return }
@@ -246,11 +308,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
       hover(false)
       panel.setFrameOrigin(p)
     }
-    if !panel.isVisible {
-      panel.orderFrontRegardless()
-      updateQuotaBorder(at: Date())
-      refresh(force: true)
-    }
+    if obstructsDialog(panel.frame) { hidePanel(); return }
+    setPanel(true)
+    if details.isVisible && obstructsDialog(details.frame) { hover(false) }
     // A resize or Space change can put a stationary pointer on the strip
     // without delivering a tracking-area enter or exit event.
     let inside = panel.frame.contains(NSEvent.mouseLocation)
@@ -262,6 +322,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
     let token = Progress(totalUnitCount: 1)
     scan = token
     busy = true
+    let previousChats = runningChats
+    let background = watch.active
     let fixed = pin
     let store = self.store
     DispatchQueue.global(qos: .utility).async {
@@ -316,7 +378,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
       let running = store.activity.snapshot(
         list.filter { !$0.isAgent }.map { $0.url }, selected: chosen?.url,
         active: active && chosen?.isAgent == false, usage: raw,
-        now: Date())
+        now: Date(), force: background)
+      let completed = store.activity.completions(for: previousChats)
       let report = store.feed.latest(list, current: chosen?.url, sample: raw?.quota)
       let index = store.catalog.titles
       let stats = store.catalog.milestones
@@ -330,8 +393,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         self.recent = list
         let countChanged = self.runningChats.count != running.count
         let oldClock = self.currentClock
-        self.runningChats = running
-        if let menu = self.openChats { self.syncChats(menu) }
+        self.acceptChats(running, completed: completed)
         let values = self.price(raw, for: chosen, revision: revision)
         let unchanged =
           self.current == chosen && self.data == values && self.quota == report
@@ -358,7 +420,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   private func finishCancelledScan() {
     busy = false
     scan = nil
-    if panel.isVisible { refresh(force: true) }
+    if panel.isVisible || watch.active { refresh(force: true) }
   }
 
   // Publish counters first. Never let an old tab's pricing completion update a new tab.
