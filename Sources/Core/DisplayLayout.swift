@@ -205,6 +205,7 @@ package struct FollowCadence {
   private var windowUntil: TimeInterval = 0
   private var spaceUntil: TimeInterval = 0
   private var resumeUntil: TimeInterval = 0
+  private var motionUntil: TimeInterval = 0
   private var nearControls = false
 
   package init() {}
@@ -232,10 +233,29 @@ package struct FollowCadence {
     spaceUntil = now + 0.7
   }
 
-  package func interval(at now: TimeInterval, idle: Bool) -> TimeInterval {
+  // Actual frame changes, not a held mouse button, sustain the short burst.
+  // Selecting text or dragging the strip itself must not start it.
+  package mutating func moved(at now: TimeInterval) {
+    motionUntil = now + 0.20
+  }
+
+  package func interval(at now: TimeInterval, idle: Bool, conserving: Bool = false) -> TimeInterval {
     if now < spaceUntil { return 0.06 }
+    if now < motionUntil { return conserving ? 0.08 : 0.05 }
     if now < windowUntil || resuming(at: now) { return 0.12 }
+    if idle && conserving { return 1.6 }
     return idle ? 0.8 : 0.4
+  }
+
+  // Skip only the redundant geometry tick between two full usage checks.
+  // Time jumps and a missing idle signal must fall back to a fresh probe.
+  package func reuseGeometry(at now: TimeInterval, age: TimeInterval,
+    nextReadIn: TimeInterval, idleSeconds: @autoclosure () -> TimeInterval) -> Bool {
+    guard (0..<1.5).contains(age), nextReadIn > 0, now >= motionUntil, now >= spaceUntil,
+      !probing(at: now), !resuming(at: now)
+    else { return false }
+    let quiet = idleSeconds()
+    return quiet.isFinite && quiet >= 3
   }
 
   package func probing(at now: TimeInterval) -> Bool { now < windowUntil }

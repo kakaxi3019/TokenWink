@@ -113,15 +113,17 @@ final class ChatWatch {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
   }
 
-  func follow(_ chats: [URL: RunningChat]) {
+  func follow(_ chats: [URL: RunningChat], quiet: Set<URL>, until quietDeadline: Date?) {
     expiry?.invalidate()
     expiry = nil
-    for url in sources.keys where chats[url] == nil {
+    for url in sources.keys where chats[url] == nil && !quiet.contains(url) {
       sources.removeValue(forKey: url)?.cancel()
     }
-    guard !chats.isEmpty else { return }
+    guard !chats.isEmpty || !quiet.isEmpty else { return }
     var added = false
-    for url in chats.keys where stream == nil && sources[url] == nil {
+    // Keep the original descriptor across a quiet period. A write can
+    // resume tracking without a recurring timer or a speculative count.
+    for url in Set(chats.keys).union(quiet) where stream == nil && sources[url] == nil {
       let fd = open(url.path, O_EVTONLY | O_CLOEXEC | O_NOFOLLOW)
       guard fd >= 0 else { continue }
       let source = DispatchSource.makeFileSystemObjectSource(
@@ -139,7 +141,8 @@ final class ChatWatch {
       added = true
     }
     if added { enqueue() } // Close the race between the last read and attaching the watcher.
-    let deadline = chats.values.compactMap(\.deadline).min() ?? Date().addingTimeInterval(300)
+    let runningDeadline = chats.values.compactMap(\.deadline).min()
+    guard let deadline = [runningDeadline, quietDeadline].compactMap({ $0 }).min() else { return }
     expiry = Timer.scheduledTimer(withTimeInterval: max(1, deadline.timeIntervalSinceNow),
       repeats: false) { [weak self] _ in self?.enqueue() }
   }
@@ -157,7 +160,7 @@ extension Monitor {
       watch.stop()
       if hidden { watch.observeSessions() }
     }
-    if active || hidden { watch.follow(runningChats) }
+    if active || hidden { watch.follow(runningChats, quiet: quietChats, until: quietDeadline) }
     watch.scheduleConfirmation()
     if active && changed { refresh(force: true) }
     // Hidden changes only redraw the status item. Refresh the strip before showing it.
@@ -166,10 +169,12 @@ extension Monitor {
   }
 
   func checkBackground() {
-    guard !tracking.paused, watch.hidden || (watch.active && (!runningChats.isEmpty || watch.verifyNow)) else { return }
+    guard !tracking.paused, watch.hidden || (watch.active &&
+      (!runningChats.isEmpty || !quietChats.isEmpty || watch.verifyNow)) else { return }
     guard !busy else { watch.enqueue(); return }
     busy = true
     let previous = runningChats
+    let quiet = quietChats
     let store = self.store, generation = watch.generation
     let hidden = watch.hidden, discover = watch.refreshRecent
     let verifying = watch.verifyNow
@@ -190,11 +195,12 @@ extension Monitor {
           usage: nil, now: Date(), force: true)
       } else {
         verified = nil
-        chats = store.activity.recheck(Array(previous.keys), at: Date())
+        chats = store.activity.recheck(Array(previous.keys) + quiet, at: Date())
       }
       let checked = store.activity.backgroundResult(chats, previous: previous,
         catalog: store.catalog, currentID: id)
       let recent = store.catalog.recent, titles = store.catalog.titles
+      let pending = store.activity.quiet, deadline = store.activity.quietDeadline
       DispatchQueue.main.async {
         self.busy = false
         guard generation == self.watch.generation, !self.tracking.paused else {
@@ -205,22 +211,26 @@ extension Monitor {
           self.recent = recent
           self.titles = titles
         }
-        self.acceptChats(checked.running, completed: checked.completed, verified: verified)
+        self.acceptChats(checked.running, quiet: pending, deadline: deadline,
+          completed: checked.completed, verified: verified)
       }
     }
   }
 
-  func acceptChats(_ chats: [URL: RunningChat], completed: Set<URL>, verified: Bool? = nil) {
+  func acceptChats(_ chats: [URL: RunningChat], quiet: Set<URL>, deadline: Date?,
+    completed: Set<URL>, verified: Bool? = nil) {
     let previous = runningChats
     runningChats = chats
+    quietChats = quiet
+    quietDeadline = deadline
     if let menu = openChats { syncChats(menu) }
     guard !tracking.paused else { return }
     if watch.active {
       watch.batch.update(previous: previous, running: chats, confirmed: completed)
-      if let verified { watch.batch.verify(idle: verified) }
+      if let verified { watch.batch.verify(idle: verified && quiet.isEmpty) }
       watch.scheduleConfirmation()
     }
-    if watch.active || watch.hidden { watch.follow(chats) }
+    if watch.active || watch.hidden { watch.follow(chats, quiet: quiet, until: deadline) }
     if previous.count != chats.count || verified != nil { displayStatus() }
     let finished = (verified == true && watch.batch.completed) || (!chats.isEmpty && !completed.isEmpty)
     if watch.active && finished && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {

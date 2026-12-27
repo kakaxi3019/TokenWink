@@ -288,10 +288,31 @@ package final class UsageReader {
     guard !unavailable, deferredURL == nil, !running, completedID == startedID else { return nil }
     return completedID
   }
-  var activityDeadline: Date? { modified?.addingTimeInterval(300) }
+  var activityDeadline: Date? { modified?.addingTimeInterval(TurnClock.freshness) }
   package func active(at now: Date) -> Bool {
-    guard running, !unavailable, deferredURL == nil, let modified else { return false }
-    return (-5..<300).contains(now.timeIntervalSince(modified))
+    guard running, !needsProgress, !unavailable, deferredURL == nil, let modified else { return false }
+    return (-5..<TurnClock.freshness).contains(now.timeIntervalSince(modified))
+  }
+
+  // Only a turn we actually counted can become quiet. Stale files discovered
+  // at startup remain unopened. A quiet watch expires even if metadata changes.
+  private var observedWrite: Date?
+  private var needsProgress = false
+  private static let itemCompleted = Data(#""item_completed""#.utf8)
+  func observeActivity(running counted: Bool, at now: Date) -> Date? {
+    if counted {
+      observedWrite = activeID?.isEmpty == false ? modified : nil
+      return nil
+    }
+    guard let write = observedWrite, running, !unavailable || expired, deferredURL == nil,
+      now.timeIntervalSince(write) >= TurnClock.freshness else {
+      observedWrite = nil
+      return nil
+    }
+    needsProgress = true
+    let until = write.addingTimeInterval(30 * 60)
+    guard now < until else { observedWrite = nil; return nil }
+    return until
   }
   private var hasStart = false
   private var turnID: String?
@@ -320,8 +341,9 @@ package final class UsageReader {
       // The background activity check shares this lstat with the incremental reader.
       if let now {
         let age = now.timeIntervalSince(date)
-        expired = age >= 300
-        guard (-5..<300).contains(age) else { return nil }
+        expired = age >= TurnClock.freshness
+        if expired && (url != path || stamp != lastStamp) { observedWrite = nil }
+        guard (-5..<TurnClock.freshness).contains(age) else { return nil }
       }
       let same = url == path && id == lastStamp?.inode && (now != nil || !backgroundOnly)
       if same && stamp == lastStamp {
@@ -329,6 +351,11 @@ package final class UsageReader {
         return visibleValue
       }
       let append = same && n > (lastStamp?.size ?? 0)
+      // A write can race the expiry timer. Neither touching a file nor
+      // changing session settings is evidence that an old turn resumed.
+      let checkProgress = needsProgress
+        || observedWrite.map { date.timeIntervalSince($0) >= TurnClock.freshness } == true
+      var progressed = false
       let file = try FileHandle(forReadingFrom: url)
       defer { try? file.close() }
       let floor = append ? boundary : 0
@@ -409,7 +436,8 @@ package final class UsageReader {
         for line in lines.dropFirst(end > floor ? 1 : 0).reversed() {
           let tail = atEnd
           atEnd = false
-          guard line.mayAffectUsage else { continue }
+          guard line.mayAffectUsage || (checkProgress && append && !progressed
+            && line.prefix(512).range(of: Self.itemCompleted) != nil) else { continue }
           guard let event = try? JSONDecoder().decode(LogEvent.self, from: line) else {
             if line.hasSettingsHeader {
               // Revisit an unfinished settings write on append. Keep the last
@@ -423,6 +451,14 @@ package final class UsageReader {
             continue
           }
           let p = event.payload
+          // The cursor revisits a last line without a newline. Its JSON
+          // object must actually finish in the newly appended bytes.
+          if checkProgress, append, event.type == "event_msg", p.type == "item_completed",
+            p.turn_id == startedID, startedID?.isEmpty == false,
+            let close = line.lastIndex(of: UInt8(ascii: "}")),
+            end + UInt64(close) >= (lastStamp?.size ?? n) {
+            progressed = true
+          }
           hints.consume(event)
           quota.consume(event, line: line)
           if metadataOnly {
@@ -451,6 +487,11 @@ package final class UsageReader {
           default: continue
           }
           guard let u = Usage(event) else { continue }
+          if checkProgress, append, u.last != nil, event.type == nil || event.type == "event_msg",
+            p.turn_id == nil || p.turn_id == startedID,
+            value.map({ u.total.sum > $0.total.sum && u.total.minus($0.total) != nil }) ?? true {
+            progressed = true
+          }
           if found == nil { found = u }
           if found?.last == nil && found?.total == u.total { found?.last = u.last }
           if start {
@@ -494,6 +535,7 @@ package final class UsageReader {
         found?.scope = scope
       }
       backgroundOnly = truncated || (append && backgroundOnly)
+      let previousID = startedID
       if !append || truncated {
         revision += 1
         // Do not carry a baseline across replacement, truncation or a skipped gap.
@@ -575,6 +617,8 @@ package final class UsageReader {
         completedID = completion?.turn_id
         running = !ended
       }
+      needsProgress = checkProgress && running && startedID == previousID && !progressed
+      if !same || !running || startedID != previousID { observedWrite = nil }
       path = url
       boundary = next ?? (truncated ? n : floor)
       unavailable = false

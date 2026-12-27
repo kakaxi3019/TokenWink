@@ -79,16 +79,13 @@ package final class Catalog {
     // that same file, or walk the entire session tree at every refresh.
     let database = dbName.map { home.appendingPathComponent($0) }
     let hasWAL = dbName.map { files.contains($0 + "-wal") } ?? false
-    if let pending = waitingForWAL {
-      if hasWAL || pending.file != database || pending.modified != database.flatMap(modified) {
-        waitingForWAL = nil
-        fallbackAt = .distantPast
-      } else if now < fallbackAt, stamp == indexDate, folderDates(now) == fallbackDates,
-        current.map({ FileManager.default.fileExists(atPath: $0.url.path) }) ?? true
-      {
-        return current
-      }
+    if let pending = waitingForWAL,
+      hasWAL || pending.file != database || pending.modified != database.flatMap(modified)
+    {
+      waitingForWAL = nil
+      fallbackAt = .distantPast
     }
+    var scanned = false
     busy = false
     if let database, waitingForWAL == nil,
       let list = query(database, hasWAL: hasWAL, id: id, now: now)
@@ -97,6 +94,7 @@ package final class Catalog {
       lockAttempts = 0
       fallbackAt = .distantPast
     } else if busy {
+      if lockAttempts == 0 { fallbackAt = .distantPast }
       lockAttempts = min(6, lockAttempts + 1)
       retryAt = now.addingTimeInterval(min(10, 0.5 * Double(1 << (lockAttempts - 1))))
       // Only walk the tree for an uncached chat after sustained contention.
@@ -111,16 +109,30 @@ package final class Catalog {
         milestones = nil
       }
     } else {
+      // Only reuse a log-only result after checking for a recovered index.
+      // Structural events and explicit verification must still see old folders.
+      if !refreshRecent, lockAttempts == 0, now < fallbackAt, stamp == indexDate,
+        folderDates(now) == fallbackDates,
+        current.map({ FileManager.default.fileExists(atPath: $0.url.path) }) ?? true
+      {
+        return current
+      }
       milestones = nil
       statsID = nil
       lockAttempts = 0
       recent = fallback(id)
+      scanned = true
     }
     current = recent.first { $0.id == id }
-    if waitingForWAL != nil {
+    if scanned {
       fallbackDates = folderDates(now)
-      let missing = current == nil && id != nil
-      fallbackAt = now.addingTimeInterval(missing ? (fallbackAt == .distantPast ? 0.5 : 5) : 120)
+      if current == nil, id != nil {
+        // Retry a first miss promptly in case the log arrived during the scan.
+        let retry = waitingForWAL == nil ? 10.0 : 5.0
+        fallbackAt = now.addingTimeInterval(fallbackAt == .distantPast ? 0.5 : retry)
+      } else {
+        fallbackAt = now.addingTimeInterval(waitingForWAL == nil ? 30 : 120)
+      }
     }
     if current == nil {
       statsID = nil
@@ -166,7 +178,7 @@ package final class Catalog {
     let calendar = Calendar(identifier: .gregorian)
     let day = String(format: "sessions/%04d/%02d/%02d", calendar.component(.year, from: now),
       calendar.component(.month, from: now), calendar.component(.day, from: now))
-    return [modified(home.appendingPathComponent(day)),
+    return [modified(home.appendingPathComponent("sessions")), modified(home.appendingPathComponent(day)),
       current.flatMap { modified($0.url.deletingLastPathComponent()) }]
   }
 

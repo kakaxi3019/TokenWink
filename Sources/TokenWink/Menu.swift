@@ -5,13 +5,13 @@ final class ChatMenu: NSMenu {
   var rows = [(item: NSMenuItem, url: URL, title: String)]()
   var ticker: Timer?
 
-  func render(_ chats: [URL: RunningChat], at now: Date) {
+  func render(_ chats: [URL: RunningChat], quiet: Set<URL>, at now: Date) {
     for (item, url, title) in rows {
       let running = chats[url]
       let elapsed = running?.clock?.seconds(at: now).map(TurnClock.format)
       let text = running.map {
         "● " + (elapsed.map { $0 + "  " } ?? "") + title + "  ·  " + $0.summary
-      } ?? title
+      } ?? (quiet.contains(url) ? title + tr("  ·  状态待确认", "  ·  Status unconfirmed") : title)
       guard item.title != text else { continue }
       item.title = text
       guard let elapsed else {
@@ -115,7 +115,7 @@ extension Monitor: NSMenuDelegate {
   }
 
   func syncChats(_ menu: ChatMenu) {
-    menu.render(runningChats, at: Date())
+    menu.render(runningChats, quiet: quietChats, at: Date())
     guard !tracking.paused, menu.rows.contains(where: { runningChats[$0.url] != nil }) else {
       menu.ticker?.invalidate()
       menu.ticker = nil
@@ -128,7 +128,7 @@ extension Monitor: NSMenuDelegate {
         timer.invalidate()
         return
       }
-      menu.render(self.runningChats, at: Date())
+      menu.render(self.runningChats, quiet: self.quietChats, at: Date())
       if !preview { self.refresh(force: !self.panel.isVisible) }
     }
     ticker.fireDate = Date().addingTimeInterval(1)
@@ -250,13 +250,12 @@ extension Monitor: NSMenuDelegate {
         row(sessions, hint)
       }
     }
-    // Keep every running chat accessible while limiting idle rows.
-    let priority = recent.filter { $0.id == current?.id || runningChats[$0.url] != nil }
-    let idle = recent.filter { $0.id != current?.id && runningChats[$0.url] == nil }
-    for r in priority + idle.prefix(max(0, 6 - priority.count)) {
+    let choices = ChatChoices(recent, current: current?.id, running: runningChats,
+      quiet: quietChats, waiting: waiting)
+    func addChat(_ r: Record, to parent: NSMenu) {
       let title = titles[r.id] ?? String(r.id.suffix(10))
-      row(sessions, title, r.id, pin == r.id)
-      guard let item = sessions.items.last else { continue }
+      row(parent, title, r.id, pin == r.id)
+      guard let item = parent.items.last else { return }
       sessions.rows.append((item, r.url, title))
       if current?.id == r.id {
         let icon = pin == r.id ? "lock.fill" : "location.fill"
@@ -266,6 +265,13 @@ extension Monitor: NSMenuDelegate {
       item.toolTip =
         pin == r.id
         ? tr("已锁定此会话", "Pinned chat") : tr("点击锁定此会话的用量", "Click to pin usage for this chat")
+    }
+    for chat in choices.visible { addChat(chat, to: sessions) }
+    if !choices.more.isEmpty {
+      let more = NSMenu()
+      sessions.addItem(.separator())
+      sessions.addItem(withTitle: tr("更多会话", "More chats"), action: nil, keyEquivalent: "").submenu = more
+      for chat in choices.more { addChat(chat, to: more) }
     }
     menu.addItem(.separator())
     let export = menu.addItem(

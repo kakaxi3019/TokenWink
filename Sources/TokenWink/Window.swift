@@ -66,9 +66,11 @@ class Strip: NSView {
   var dropped: (() -> Void)?
   var origin = NSPoint.zero, start = NSPoint.zero
   var dragged = false
+  private(set) var pressed = false
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func mouseDown(with event: NSEvent) {
     guard let window else { return }
+    pressed = true
     hover?(false)
     origin = window.frame.origin
     start = NSEvent.mouseLocation
@@ -84,6 +86,8 @@ class Strip: NSView {
     }
   }
   override func mouseUp(with event: NSEvent) {
+    pressed = false
+    defer { dragged = false }
     if dragged {
       dropped?()
     } else if event.modifierFlags.contains(.control) {

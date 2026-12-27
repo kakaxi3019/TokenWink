@@ -57,6 +57,12 @@ package final class ValueReader {
   private(set) var bytesRead = 0
   package init(root: URL) { self.root = root }
 
+  // Called on the same serial queue as read(). Other tabs can be rebuilt
+  // from the local ledger without dropping the selected tab's progress.
+  package func trimCache(keeping file: URL?) {
+    recent.removeAll { $0.0 != file }
+  }
+
   package func read(_ file: URL, usage: Usage, cancelled: () -> Bool = { false }) -> APIValue? {
     do {
       let attr = try FileManager.default.attributesOfItem(atPath: file.path)

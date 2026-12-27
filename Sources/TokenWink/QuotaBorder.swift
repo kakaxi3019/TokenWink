@@ -113,6 +113,6 @@ extension Monitor {
       if visible { windows = periods }
     }
     quotaBorder.update(on: layer, windows: windows, at: now, palette: palette,
-      reduceMotion: preview || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+      reduceMotion: preview || conserving || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
   }
 }

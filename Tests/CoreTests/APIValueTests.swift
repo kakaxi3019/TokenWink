@@ -45,6 +45,23 @@ extension CoreTests {
     XCTAssertEqual(ValueReader(root: dir).read(log, usage: b), result)
   }
 
+  func testPressureTrimRetainsSelectedCursorAndRebuildsOtherPrices() throws {
+    let reader = ValueReader(root: dir)
+    let second = dir.appendingPathComponent("other.jsonl")
+    try pricedTurn("gpt-6.3-astra", index: 1).write(to: log)
+    try pricedTurn("gpt-6.2-sol", index: 1).write(to: second)
+    let a = try XCTUnwrap(UsageReader().read(log))
+    let b = try XCTUnwrap(UsageReader().read(second))
+    let priceA = try XCTUnwrap(reader.read(log, usage: a))
+    let priceB = try XCTUnwrap(reader.read(second, usage: b))
+    let bytes = reader.bytesRead
+    reader.trimCache(keeping: log)
+    XCTAssertEqual(reader.read(log, usage: a), priceA)
+    XCTAssertEqual(reader.bytesRead, bytes)
+    XCTAssertEqual(reader.read(second, usage: b), priceB)
+    XCTAssertGreaterThan(reader.bytesRead, bytes)
+  }
+
   func testUnpricedHistoryDoesNotLeakIntoNewTurn() throws {
     let first = pricedTurn("gpt-6.3-astra", provider: "proxy", index: 1)
     try (first + pricedTurn("gpt-6.3-astra", index: 2)).write(to: log)

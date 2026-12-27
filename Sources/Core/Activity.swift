@@ -2,6 +2,7 @@ import Foundation
 
 // A snapshot of the logged start, not a stopwatch tied to window focus.
 package struct TurnClock: Equatable {
+  static let freshness: TimeInterval = 5 * 60
   package let start: Date
   private let expires: Date
 
@@ -10,7 +11,7 @@ package struct TurnClock: Equatable {
     // Reject missing, millisecond-scale or implausible timestamps.
     guard startedAt >= 1_600_000_000, start <= modified.addingTimeInterval(5) else { return nil }
     self.start = start
-    expires = modified.addingTimeInterval(300)
+    expires = modified.addingTimeInterval(Self.freshness)
   }
 
   package func seconds(at now: Date) -> Int? {
@@ -41,6 +42,10 @@ package struct RunningChat: Equatable {
 
 // Background refresh owns all cursors. Reuse the selected chat’s existing sample.
 package final class Activity {
+  // Keep file watches separate from running counts, clocks and completion alerts.
+  private var quietUntil = [URL: Date]()
+  package var quiet: Set<URL> { Set(quietUntil.keys) }
+  package var quietDeadline: Date? { quietUntil.values.min() }
   private var readers = [URL: UsageReader]()
   private var cached = [URL: RunningChat]()
   private var previous = [URL]()
@@ -64,6 +69,8 @@ package final class Activity {
   {
     let siblings = urls.filter { $0 != selected }
     if force || siblings != previous || selected != previousSelection
+      || cached.values.contains(where: { ($0.deadline ?? .distantFuture) <= now })
+      || (quietDeadline ?? .distantFuture) <= now
       || !(0..<2).contains(now.timeIntervalSince(checked))
     {
       previousSelection = selected
@@ -75,20 +82,38 @@ package final class Activity {
       }
     }
     var result = cached
-    if active, let selected {
-      result[selected] = RunningChat(
-        summary: Self.description(usage), clock: readers[selected]?.clock(at: now),
-        turnID: readers[selected]?.activeID, deadline: readers[selected]?.activityDeadline)
+    if let selected {
+      let reader = readers[selected]
+      if active {
+        result[selected] = RunningChat(
+          summary: Self.description(usage), clock: reader?.clock(at: now),
+          turnID: reader?.activeID, deadline: reader?.activityDeadline)
+      }
+      if let until = reader?.observeActivity(running: active, at: now), urls.contains(selected) {
+        quietUntil[selected] = until
+      } else if !quietUntil.isEmpty {
+        quietUntil[selected] = nil
+      }
     }
     return result
   }
 
-  // Only revisit already running logs. Leave the foreground and pricing cursors intact.
+  private func watchedSummary(_ url: URL, now: Date) -> RunningChat? {
+    let reader = reader(for: url)
+    let chat = Self.summary(url, now: now, reader: reader)
+    if let until = reader.observeActivity(running: chat != nil, at: now) {
+      quietUntil[url] = until
+    }
+    return chat
+  }
+
+  // Only revisit watched logs. Leave the foreground and pricing cursors intact.
   package func recheck(_ urls: [URL], at now: Date) -> [URL: RunningChat] {
     checked = .distantPast
+    quietUntil.removeAll(keepingCapacity: true)
     var result = [URL: RunningChat]()
     for url in urls {
-      result[url] = Self.summary(url, now: now, reader: reader(for: url))
+      result[url] = watchedSummary(url, now: now)
     }
     return result
   }
@@ -123,9 +148,11 @@ package final class Activity {
   {
     _ = catalog.lookup(currentID, now: now, refreshRecent: true)
     let urls = catalog.recent.filter { !$0.isAgent }.map(\.url)
-    guard !catalog.busy, !urls.isEmpty else { return ([:], false) }
+    guard !catalog.busy else { return ([:], false) }
+    let retained = !urls.isEmpty && quietUntil.keys.allSatisfy(urls.contains)
     let running = snapshot(urls, selected: nil, active: false, usage: nil, now: now, force: true)
-    return (running, urls.allSatisfy { readers[$0]?.activityUncertain == false })
+    return (running, retained && quietUntil.isEmpty
+      && urls.allSatisfy { readers[$0]?.activityUncertain == false })
   }
 
   package static func label(_ count: Int) -> String {
@@ -133,7 +160,8 @@ package final class Activity {
   }
   func summaries(_ urls: [URL], now: Date, keeping selected: URL? = nil) -> [RunningChat?] {
     readers = readers.filter { $0.key == selected || urls.contains($0.key) }
-    return urls.map { Self.summary($0, now: now, reader: reader(for: $0)) }
+    quietUntil.removeAll(keepingCapacity: true)
+    return urls.map { watchedSummary($0, now: now) }
   }
   package static func summary(_ url: URL, now: Date, reader: UsageReader = UsageReader()) -> RunningChat?
   {

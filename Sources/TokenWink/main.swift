@@ -35,6 +35,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var exportWindow: ReplyWindow?
   weak var openChats: ChatMenu?
   var runningChats = [URL: RunningChat]()
+  var quietChats = Set<URL>()
+  var quietDeadline: Date?
   var currentClock: TurnClock? { current.flatMap { runningChats[$0.url]?.clock } }
   let watch = ChatWatch()
   var blinkGeneration = 0
@@ -70,6 +72,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
   private var wantsPanel = false
   private var positionTimer: Timer?
   private var cadence = FollowCadence()
+  private(set) var conserving = false
+  private var pressure: DispatchSourceMemoryPressure?
   var busy = false, showing = false
   private var pricing: BlockOperation?
   private var usageRevision = 0
@@ -187,6 +191,12 @@ final class Monitor: NSObject, NSApplicationDelegate {
     watch.changed = { [weak self] in self?.checkBackground() }
     tracking.onChange = { [weak self] in self?.trackingChanged() }
     tracking.observe()
+    powerChanged()
+    for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) {
+        [weak self] _ in self?.powerChanged()
+      }
+    }
     NotificationCenter.default.addObserver(
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
     ) { [weak self] _ in self?.displaysChanged() }
@@ -213,6 +223,30 @@ final class Monitor: NSObject, NSApplicationDelegate {
     scheduleTracking()
   }
 
+  private func powerChanged() {
+    let process = ProcessInfo.processInfo
+    let hot = process.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+    let next = hot || process.isLowPowerModeEnabled
+    guard next != conserving else { return }
+    conserving = next
+    updateQuotaBorder(at: Date())
+    if !next { positionTimer?.fireDate = Date() }
+  }
+
+  // Install only once an estimate is actually requested. Don't initialize
+  // pricing or touch the export preview just to handle a pressure signal.
+  private func observePriceCache() {
+    guard pressure == nil else { return }
+    let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+    source.setEventHandler { [weak self] in
+      guard let self else { return }
+      let file = self.current?.url, reader = self.store.prices
+      self.store.pricingQueue.addOperation { reader.trimCache(keeping: file) }
+    }
+    pressure = source
+    source.resume()
+  }
+
   private func displaysChanged() {
     multipleDisplays = NSScreen.screens.count > 1
     windowProbe = WindowProbe()
@@ -235,6 +269,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
       watch.stop()
       watch.batch = BackgroundBatch()
       runningChats.removeAll()
+      quietChats.removeAll()
+      quietDeadline = nil
       displayStatus()
       scan?.cancel()
       if pricing != nil {
@@ -298,19 +334,37 @@ final class Monitor: NSObject, NSApplicationDelegate {
     let timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) {
       [weak self] timer in
       guard let self else { return }
-      self.position()
+      let date = Date()
+      let reuse = self.mayCoalesce && !self.busy && self.cadence.reuseGeometry(
+        at: ProcessInfo.processInfo.systemUptime, age: date.timeIntervalSince(self.observedAt),
+        nextReadIn: self.nextRefresh.timeIntervalSince(date), idleSeconds: self.inputIdleSeconds)
+      if !reuse { self.position() }
       self.refreshClock()
-      self.refresh()
+      if !reuse { self.refresh() }
       self.scheduleNextProbe(timer)
     }
     positionTimer = timer
     scheduleNextProbe(timer)
   }
 
+  // Query only elapsed system idle time. No event tap, key data or permissions.
+  private var inputIdleSeconds: TimeInterval {
+    guard let anyInput = CGEventType(rawValue: UInt32.max) else { return 0 }
+    return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+  }
+
+  private var mayCoalesce: Bool {
+    !multipleDisplays && focus?.count == 1 && wantsPanel && !watch.active && !watch.hidden
+      && !showing && !details.isVisible && !bar.pressed && !NSApp.isActive
+      && handoffUntil == nil && data != nil && NSEvent.pressedMouseButtons == 0
+  }
+
   private func scheduleNextProbe(_ timer: Timer) {
     guard timer.isValid else { return }
     let idle = (watch.active || idleCount >= 10) && !details.isVisible && NSEvent.pressedMouseButtons == 0
-    let delay = cadence.interval(at: ProcessInfo.processInfo.systemUptime, idle: idle)
+    let conserve = conserving && (!idle || (mayCoalesce && runningChats.isEmpty && inputIdleSeconds >= 3))
+    let delay = cadence.interval(at: ProcessInfo.processInfo.systemUptime,
+      idle: idle, conserving: conserve)
     timer.tolerance = delay < 0.4 ? 0.01 : 0.08
     if delay != 0.4 { timer.fireDate = Date().addingTimeInterval(delay) }
   }
@@ -451,7 +505,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   // Apply width and anchor together so asynchronous usage updates cannot leave
   // a resized strip hanging off its previous left edge for a full tracking tick.
   private func alignPanel(_ size: CGSize) {
-    guard let (window, screen) = layoutArea, !bar.dragged || NSEvent.pressedMouseButtons == 0 else {
+    guard let (window, screen) = layoutArea, !bar.pressed || NSEvent.pressedMouseButtons == 0 else {
       if panel.frame.size != size { panel.setContentSize(size) }
       return
     }
@@ -516,6 +570,10 @@ final class Monitor: NSObject, NSApplicationDelegate {
     }
     displayFrame = display.frame
     let screen = display.visibleFrame
+    if let previous = layoutArea?.window, previous != r, windowProbe.snapshot.sameWindow,
+      otherApp == nil, !bar.pressed {
+      cadence.moved(at: now)
+    }
     layoutArea = (r, screen)
     // Background tracking only checks completion. Even the same window can
     // have navigated or received more tokens before it becomes visible again.
@@ -528,7 +586,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
     checkWindows(windowProbe.snapshot.focus, sampledAt: sampledAt)
     let pointer = NSEvent.mouseLocation
     if otherApp == nil { cadence.trackControls(pointer: pointer, window: r, at: now) }
-    if NSEvent.pressedMouseButtons != 0 { return }
+    // Move with the host during a drag, but never fight a manual strip drag.
+    if bar.pressed && NSEvent.pressedMouseButtons != 0 { return }
     let small = r.width < 754 || CommandLine.arguments.contains("--narrow")
     let available = min(small ? 352 : 850, max(300, min(screen.width, r.width) - 40))
     if small != narrow || stripLimit != available {
@@ -549,6 +608,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     if watch.hidden { setBackground(false) }
     setPanel(true)
     if details.isVisible && obstructsDialog(details.frame) { hover(false) }
+    if NSEvent.pressedMouseButtons != 0 { return }
     // A resize or Space change can put a stationary pointer on the strip
     // without delivering a tracking-area enter or exit event.
     let inside = panel.frame.contains(pointer)
@@ -656,6 +716,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
       }
       let index = store.catalog.titles
       let stats = store.catalog.milestones
+      let quiet = store.activity.quiet
+      let deadline = store.activity.quietDeadline
       let recent = background && observed.isEmpty ? store.catalog.recent : list
       DispatchQueue.main.async {
         if fixed != self.pin || token.isCancelled {
@@ -676,7 +738,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         self.recent = recent
         let countChanged = self.runningChats.count != running.count
         let oldClock = self.currentClock
-        self.acceptChats(running, completed: completed)
+        self.acceptChats(running, quiet: quiet, deadline: deadline, completed: completed)
         self.usageRevision = revision
         let values = self.price(raw, for: chosen, revision: revision)
         let unchanged =
@@ -742,6 +804,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     let job = BlockOperation()
     let snapshot = usage
     let reader = store.prices
+    observePriceCache()
     job.addExecutionBlock { [weak self, weak job] in
       guard let job, !job.isCancelled else { return }
       let result = reader.read(record.url, usage: snapshot, cancelled: { job.isCancelled })
