@@ -111,11 +111,85 @@ extension Data {
   }
 }
 
+// Read patches newest first. A model found *before* an effort-only patch
+// can only fill the gap if its own provider matches the newer one.
+private struct SettingsScan {
+  struct State {
+    var provider, model, effort, cwd: String?
+    var patched = false
+
+    func apply(to usage: inout Usage?) {
+      if model != nil || patched {
+        usage?.settings = SessionSettings(model: model, effort: effort, cwd: cwd)
+      } else {
+        usage?.settings = nil
+      }
+      let hint = Source(provider: provider, model: model)
+      if patched && model == nil && provider == "openai" {
+        usage?.source = .unknown
+      } else {
+        usage?.source = provider == nil && hint == .unknown ? nil : hint
+      }
+    }
+  }
+  var state = State()
+  private var anchor: State?
+  private(set) var resolved = false
+
+  mutating func consume(_ event: LogEvent) {
+    guard !resolved else { return }
+    let p = event.payload
+    if event.type == "session_meta" {
+      finish(with: State(provider: p.model_provider))
+    } else if event.type == "turn_context", state.model == nil, let model = p.model {
+      state.model = model
+      state.effort = state.effort ?? p.effort
+      state.cwd = state.cwd ?? p.cwd
+    } else if p.type == "thread_settings_applied", let patch = p.thread_settings {
+      if state.model == nil {
+        state.patched = true
+        state.model = patch.model
+        state.effort = state.effort ?? patch.reasoning_effort
+        state.cwd = state.cwd ?? patch.cwd
+      }
+      guard let provider = patch.model_provider_id else { return }
+      if let anchor, anchor.provider != provider {
+        state = anchor
+        resolved = true
+      } else {
+        state.provider = provider
+        if state.model != nil { resolved = true }
+        else if anchor == nil { anchor = state }
+      }
+    }
+  }
+
+  mutating func finish(with prior: State) {
+    guard !resolved else { return }
+    resolved = true
+    if let anchor, anchor.provider != prior.provider {
+      state = anchor
+      return
+    }
+    state.provider = state.provider ?? prior.provider
+    if state.model == nil {
+      state.model = prior.model
+      state.effort = state.effort ?? prior.effort
+      state.patched = state.patched || prior.patched
+    }
+    state.cwd = state.cwd ?? prior.cwd
+  }
+}
+
 // One cursor per monitored file. Revisit an unterminated last line on append.
 package final class UsageReader {
   private var path: URL?, inode: UInt64 = 0, size: UInt64 = 0, modified: Date?, boundary: UInt64 = 0
   private var value: Usage?
-  private var lastProvider, lastModel: String?
+  private var settings = SettingsScan.State()
+  // A partial background read can follow appends but never seed the selected chat.
+  private var backgroundOnly = false
+  private var unknownActivity = false
+  var limited: Bool { !unavailable && unknownActivity }
   private var baseline: Counts?
   private var running = false
   private var completedID: String?
@@ -167,7 +241,7 @@ package final class UsageReader {
           (-5..<300).contains(now.timeIntervalSince(date))
         else { return nil }
       }
-      let same = url == path && id == inode
+      let same = url == path && id == inode && (now != nil || !backgroundOnly)
       if same && n == size && date == modified {
         unavailable = false
         return value
@@ -176,12 +250,8 @@ package final class UsageReader {
       let file = try FileHandle(forReadingFrom: url)
       defer { try? file.close() }
       let floor = append ? boundary : 0
-      var provider: String?
-      var rawModel: String?
-      var effort, cwd: String?
-      var partialSettings = false
+      var hints = SettingsScan()
       var modelOnly = false
-      var providerBoundary = false
       var start = false
       var activity: Bool?
       var finished: String?
@@ -202,20 +272,23 @@ package final class UsageReader {
       var carryBytes = 0
       var found: Usage?
       var next: UInt64?
-      // A cold read seeks back to the last turn boundary. Bound that extra
-      // work for very long tasks or older clients without task markers.
+      // Cap background work, not the selected chat. The foreground caller
+      // checks cancellation each block and revalidates the route every 4 MiB.
+      let budget = now == nil ? Int.max : bytesRead + 16 * 1024 * 1024
+      var truncated = false
       scan: while end > floor {
         if cancelled() { return nil }
-        if !append {
-          if found != nil && n - end >= 16 * 1024 * 1024 { break }
-          if !resume && found == nil && n - end >= 2 * 1024 * 1024 {
-            // Yield before a deep search so navigation can supersede it.
-            deferredURL = url
-            unavailable = false
-            return nil
-          }
+        if bytesRead >= budget {
+          truncated = true
+          break
         }
-        let count = Int(min(end - floor, UInt64(chunk)))
+        if !append && now == nil && !resume && found == nil && n - end >= 2 * 1024 * 1024 {
+          // Yield before a deep search so navigation can supersede it.
+          deferredURL = url
+          unavailable = false
+          return nil
+        }
+        let count = Int(min(end - floor, UInt64(min(chunk, budget - bytesRead))))
         end -= UInt64(count)
         try file.seek(toOffset: end)
         guard let block = try autoreleasepool(invoking: { try file.read(upToCount: count) }),
@@ -231,7 +304,7 @@ package final class UsageReader {
         if !carry.isEmpty { lines[last].append(carry) }
         // Re-read only a confirmed long context, never buffer a whole tool result.
         if (last > 0 || end == floor), length > lines[last].count,
-          length <= History.headerLimit, lines[last].hasContextHeader
+          length <= History.headerLimit, length <= budget - bytesRead, lines[last].hasContextHeader
         {
           let offset = end + UInt64(count + carryBytes - length)
           try file.seek(toOffset: offset)
@@ -246,28 +319,9 @@ package final class UsageReader {
         for line in lines.dropFirst(end > floor ? 1 : 0).reversed() {
           guard let event = LogEvent.read(line) else { continue }
           let p = event.payload
-          // Settings patches can omit the model. Resolve fields newest first,
-          // stopping at a provider change even if an older model is available.
-          if event.type == "turn_context", rawModel == nil, !providerBoundary, let model = p.model {
-            rawModel = model
-            effort = effort ?? p.effort
-            cwd = cwd ?? p.cwd
-          }
-          if event.type == "session_meta" { provider = provider ?? p.model_provider }
-          if p.type == "thread_settings_applied", let d = p.thread_settings {
-            if let current = provider, let older = d.model_provider_id, current != older {
-              providerBoundary = true
-            }
-            provider = provider ?? d.model_provider_id
-            if rawModel == nil && !providerBoundary {
-              partialSettings = true
-              rawModel = d.model
-              effort = effort ?? d.reasoning_effort
-              cwd = cwd ?? d.cwd
-            }
-          }
+          hints.consume(event)
           if modelOnly {
-            if rawModel != nil || providerBoundary || event.type == "session_meta" { break scan }
+            if hints.resolved { break scan }
             continue
           }
           switch p.type {
@@ -306,9 +360,10 @@ package final class UsageReader {
             if before == nil { before = u.total }
             // Look past a context-only boundary for the previous real call.
             if found?.last != nil || found?.total != u.total {
-              // Cold reads only. Never count events before the turn baseline.
-              guard !append, partialSettings, rawModel == nil, !providerBoundary,
-                provider == nil || provider == "openai" else { break scan }
+              // Only seek earlier provider evidence. Do not count any older calls.
+              guard !hints.resolved,
+                hints.state.patched || hints.state.model != nil || url.lastPathComponent.hasPrefix("rollout-")
+              else { break scan }
               modelOnly = true
             }
             continue
@@ -320,18 +375,25 @@ package final class UsageReader {
           earliest = u
         }
       }
-      if found != nil {
+      var headerProvider: String?
+      if found != nil && !truncated {
         let scope: History.Scope
         if append, let value { scope = value.scope }
         else {
           scope = try History.scope(of: url, file: file, provider: { name in
-            provider = provider ?? name
+            headerProvider = name
           }, cancelled: cancelled)
         }
         found?.scope = scope
       }
-      if !append {
+      backgroundOnly = truncated || (append && backgroundOnly)
+      unknownActivity = activity == nil && (truncated || (append && unknownActivity))
+      if !append || truncated {
         revision += 1
+        // Do not carry a baseline across replacement, truncation or a skipped gap.
+        value = nil
+        completedID = nil
+        running = false
         baseline = nil
         hasStart = false
         turnID = nil
@@ -379,27 +441,16 @@ package final class UsageReader {
       if turn != nil, let prior, let priorCalls {
         calls = priorCalls + transitions + ((earliest?.total.sum ?? prior.sum) > prior.sum ? 1 : 0)
       }
-      let resolved = provider ?? (append ? lastProvider : nil)
-      let inherit = append && !providerBoundary && resolved == lastProvider
-      if rawModel != nil || partialSettings || (inherit && value == nil && lastModel != nil) {
-        let model = rawModel ?? (inherit ? lastModel : nil)
-        result?.settings = SessionSettings(model: model, effort: effort,
-          cwd: cwd ?? (inherit ? value?.settings?.directory?.path : nil))
-        let hint = Source(provider: resolved, model: model)
-        if partialSettings && model == nil && resolved == "openai" {
-          result?.source = .unknown
-        } else {
-          result?.source = resolved == nil && hint == .unknown ? nil : hint
-        }
-        lastModel = model
-      } else if inherit {
+      if append && !truncated && !hints.resolved && !hints.state.patched
+        && hints.state.model == nil && value != nil
+      {
         result?.settings = value?.settings
         result?.source = value?.source
       } else {
-        lastModel = nil
-        result?.source = resolved.map { Source(provider: $0, model: nil) }
+        hints.finish(with: append && !truncated ? settings : .init(provider: headerProvider))
+        settings = hints.state
+        settings.apply(to: &result)
       }
-      lastProvider = resolved
       result?.turnCalls = calls
       result?.turn = turn
       result?.quota = report
@@ -409,7 +460,7 @@ package final class UsageReader {
       size = n
       inode = id
       modified = date
-      boundary = next ?? floor
+      boundary = next ?? (truncated ? n : floor)
       unavailable = false
       value = result
       return value

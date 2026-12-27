@@ -151,7 +151,7 @@ extension Monitor {
     let hidden = watch.hidden, discover = watch.refreshRecent
     watch.refreshRecent = false
     let id = pin ?? current?.id
-    DispatchQueue.global(qos: .utility).async {
+    store.sessionQueue.async {
       let chats: [URL: RunningChat]
       if hidden {
         _ = store.catalog.lookup(id, refreshRecent: discover)
@@ -161,18 +161,20 @@ extension Monitor {
       } else {
         chats = store.activity.recheck(Array(previous.keys), at: Date())
       }
-      let done = store.activity.completions(for: previous)
+      let checked = store.activity.backgroundResult(chats, previous: previous,
+        catalog: store.catalog, currentID: id)
+      let recent = store.catalog.recent, titles = store.catalog.titles
       DispatchQueue.main.async {
         self.busy = false
         guard generation == self.watch.generation, !self.tracking.paused else {
           if self.panel.isVisible || self.watch.active { self.refresh(force: true) }
           return
         }
-        if hidden {
-          self.recent = store.catalog.recent
-          self.titles = store.catalog.titles
+        if hidden || chats.isEmpty {
+          self.recent = recent
+          self.titles = titles
         }
-        self.acceptChats(chats, completed: done)
+        self.acceptChats(checked.running, completed: checked.completed)
       }
     }
   }

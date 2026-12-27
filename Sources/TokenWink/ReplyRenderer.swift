@@ -16,7 +16,7 @@ enum ExportFormat: String, CaseIterable {
 
 @MainActor
 enum ReplyRenderer {
-  enum Failure: Error { case render, imageTooLarge }
+  enum Failure: Error { case render, imageTooLarge, tooWide }
   nonisolated private static func markdown(_ replies: [Reply], questions: Bool) async throws -> Data
   {
     var result = Data()
@@ -83,6 +83,7 @@ enum ReplyRenderer {
         if first > 0 && format == .txt { output.append(contentsOf: "\n\n────────\n\n".utf8) }
         output.append(Data(text.utf8))
       } else {
+        if value as? String == "tooWide" { throw Failure.tooWide }
         guard var batch = value as? [String],
           let size = batch.popLast(), let h = Int(size), h > 0
         else { throw Failure.render }

@@ -76,4 +76,45 @@ extension CoreTests {
     batch.update(previous: [:], running: both, confirmed: [])
     XCTAssertFalse(batch.completed)
   }
+
+  func testLastCompletionRediscoversChatsBeforeShowingGreenDot() throws {
+    let folder = dir.appendingPathComponent("sessions")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let a = folder.appendingPathComponent("rollout-2026-12-26T17-39-50-\(id).jsonl")
+    let b = folder.appendingPathComponent("rollout-2026-12-26T17-39-51-\(UUID()).jsonl")
+    let catalog = Catalog(home: dir)
+    let tracker = Activity()
+    var batch = BackgroundBatch()
+    try marker("task_started", "a").write(to: a)
+    _ = catalog.lookup(id)
+    XCTAssertEqual(catalog.recent.count, 1)
+    let first = tracker.recheck([a], at: Date())
+    try marker("task_started", "b").write(to: b)
+    let unchanged = tracker.backgroundResult(first, previous: first, catalog: catalog, currentID: id)
+    XCTAssertEqual(unchanged.running.count, 1)
+    XCTAssertEqual(catalog.recent.count, 1, "No rediscovery on ordinary writes")
+    try (marker("task_started", "a") + marker("task_complete", "a")).write(to: a)
+    let seen = tracker.recheck([a], at: Date())
+    XCTAssertTrue(seen.isEmpty)
+    let next = tracker.backgroundResult(seen, previous: first, catalog: catalog, currentID: id)
+    XCTAssertEqual(next.running.keys.map(\.lastPathComponent), [b.lastPathComponent])
+    batch.update(previous: first, running: next.running, confirmed: next.completed)
+    XCTAssertFalse(batch.completed)
+    try (marker("task_started", "b") + marker("task_complete", "b")).write(to: b)
+    let last = tracker.recheck(Array(next.running.keys), at: Date())
+    let final = tracker.backgroundResult(last, previous: next.running, catalog: catalog, currentID: id)
+    batch.update(previous: next.running, running: final.running, confirmed: final.completed)
+    XCTAssertTrue(batch.completed)
+  }
+
+  func testNoGreenDotWhenRecentChatsCannotBeVerified() throws {
+    let tracker = Activity()
+    try marker("task_started", "a").write(to: log)
+    let first = tracker.recheck([log], at: Date())
+    try append(marker("task_complete", "a"))
+    let last = tracker.recheck([log], at: Date())
+    XCTAssertEqual(tracker.completions(for: first), [log])
+    let checked = tracker.backgroundResult(last, previous: first, catalog: Catalog(home: dir), currentID: nil)
+    XCTAssertTrue(checked.completed.isEmpty)
+  }
 }

@@ -157,4 +157,115 @@ extension CoreTests {
     XCTAssertEqual(result.replies.map(\.answer), ["keep", "after"])
     XCTAssertEqual(result.replies.map(\.question), ["Qa", "Qc"])
   }
+
+  func testAttachmentHeadersNeverExportPastedPathsOrStripOrdinaryProse() throws {
+    let path = "/Users/example/.codex/attachments/sample/private.txt"
+    let pasted =
+      "\n# Files pasted by the user:\n\n## Note: \(path)\n\nPasted text contains the user's request.\n"
+    let mentioned =
+      "# Files mentioned by the user:\n\n## Photo: /tmp/example.png\nImage attachment: true\n"
+    let body = "Please compare /tmp/me.txt with this sample.\n\n## My request:\nKeep this line."
+    let quoted = "Example\n\n```text\n\(mentioned)\n## My request:\nend\n```"
+    let ordinary =
+      "# Files mentioned by the user:\nThis is documentation.\n## My request:\nKeep all of it."
+    var data = try entry("session_meta", ["id": id])
+    let code = "    print(42)  \n    print(7)"
+    let prompts = [
+      pasted + "\n## My request:\n" + body,
+      mentioned + pasted + "\n## My request:\n", quoted, ordinary, path,
+      pasted + "\n## My request:\r\n" + code,
+    ]
+    for (i, q) in prompts.enumerated() {
+      data += try entry("event_msg", ["type": "task_started", "turn_id": String(i)])
+      data += try entry("event_msg", ["type": "user_message", "message": q])
+      data += try entry(
+        "event_msg", ["type": "task_complete", "turn_id": String(i), "last_agent_message": "done"])
+    }
+    try data.write(to: log)
+    let rows = try Transcript.read(log, root: dir).replies
+    XCTAssertEqual(rows.map(\.question), [body, "", quoted, ordinary, path, code])
+    for row in rows.prefix(2) {
+      XCTAssertFalse(row.markdown(includeQuestion: true).contains(path))
+      XCTAssertEqual(row.markdown(includeQuestion: false), "done")
+    }
+  }
+
+  func testLatestExpandsTheOriginalSnapshotAfterAppend() throws {
+    var data =
+      try entry("session_meta", ["id": id]) + exchange("old", String(repeating: "x", count: 90_000))
+    data += try exchange("next", "recent")
+    data += try entry("event_msg", ["type": "task_started", "turn_id": "pending"])
+    data += try entry("event_msg", ["type": "user_message", "message": "not completed"])
+    let completion = try entry(
+      "event_msg", ["type": "task_complete", "turn_id": "pending", "last_agent_message": "later"])
+    try (data + completion.dropLast(16)).write(to: log)
+    let t = try Transcript.latest(log, root: dir)
+    XCTAssertTrue(t.isPartial)
+    XCTAssertEqual(t.replies.map(\.answer), ["recent"])
+    XCTAssertEqual(t.replies.map(\.question), ["Qnext"])
+    try append(Data(completion.suffix(16)))
+    let expanded = try t.expanded(log, root: dir)
+    XCTAssertFalse(expanded.isPartial)
+    XCTAssertEqual(expanded.replies.map(\.id), [0, 1])
+    XCTAssertEqual(expanded.replies.last?.answer, "recent")
+    XCTAssertEqual(try Transcript.latest(log, root: dir).replies.last?.answer, "later")
+    try data.write(to: log, options: .atomic)
+    XCTAssertThrowsError(try t.expanded(log, root: dir))
+  }
+
+  func testLatestDoesNotUseRolledBackOrDelayedAnswers() throws {
+    var data =
+      try entry("session_meta", ["id": id]) + exchange("old", String(repeating: "x", count: 90_000))
+    data += try entry("event_msg", ["type": "task_started", "turn_id": "next"])
+    data += try entry("event_msg", ["type": "user_message", "message": "Qnext"])
+    data += try entry(
+      "response_item",
+      [
+        "type": "message", "role": "assistant", "turn_id": "old",
+        "phase": "final_answer", "content": [["type": "output_text", "text": "delayed"]],
+      ])
+    data += try entry(
+      "event_msg", ["type": "task_complete", "turn_id": "next", "last_agent_message": "kept"])
+    try data.write(to: log)
+    XCTAssertEqual(try Transcript.latest(log, root: dir).replies.last?.answer, "kept")
+    try append(exchange("undo", "remove me"))
+    try append(entry("event_msg", ["type": "thread_rolled_back", "num_turns": 1]))
+    let result = try Transcript.latest(log, root: dir)
+    XCTAssertFalse(result.isPartial)
+    XCTAssertEqual(result.replies.last?.answer, "kept")
+  }
+
+  func testLatestValidatesForkAcrossPagesBeforeShowingAnswer() throws {
+    let original = dir.appendingPathComponent("rollout-2026-01-01T00-00-00-" + id + ".jsonl")
+    let page = dir.appendingPathComponent(
+      "rollout-2026-01-01T01-00-00-" + id + "_" + UUID().uuidString + ".jsonl")
+    let parent = UUID().uuidString
+    let first =
+      try entry(
+        "session_meta",
+        [
+          "id": id, "forked_from_id": parent,
+          "history_base": ["thread_id": parent, "end_byte_offset": 123] as [String: Any],
+        ]) + exchange("a", "first")
+    try first.write(to: original)
+    let head = try entry(
+      "session_meta",
+      [
+        "id": id, "forked_from_id": parent,
+        "history_base": ["thread_id": id, "end_byte_offset": first.count] as [String: Any],
+      ])
+    let filler = try entry(
+      "response_item",
+      ["type": "function_call_output", "output": String(repeating: "x", count: 90_000)])
+    try (head + filler + exchange("b", "second")).write(to: page)
+    let tail = try Transcript.latest(page, root: dir)
+    XCTAssertTrue(tail.isPartial)
+    XCTAssertTrue(tail.branch)
+    XCTAssertEqual(tail.replies.map(\.answer), ["second"])
+    XCTAssertEqual(try tail.expanded(page, root: dir).replies.map(\.answer), ["first", "second"])
+    try first.dropLast().write(to: original)
+    XCTAssertThrowsError(try Transcript.latest(page, root: dir))
+    try FileManager.default.removeItem(at: original)
+    XCTAssertThrowsError(try Transcript.latest(page, root: dir))
+  }
 }

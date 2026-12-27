@@ -3,12 +3,15 @@ import Core
 
 let defaults = UserDefaults.standard
 let preview = CommandLine.arguments.contains("--preview")
-// Only one outstanding refresh accesses these cursors, always off the main thread.
+// Session cursors and the pricing ledger each have a dedicated serial queue.
 final class Store {
   static let home =
     ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
     ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
   let catalog = Catalog(home: home)
+  // Share the incremental cursors with explicit export lookups. Capture results
+  // on this queue before handing them back to the UI.
+  let sessionQueue = DispatchQueue(label: "TokenWink.sessions", qos: .utility)
   let routes = Routes(cacheURL: FileManager.default.temporaryDirectory
     .appendingPathComponent("io.github.kakaxi3019.TokenWink.windows"))
   let activity = Activity()
@@ -570,7 +573,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     let store = self.store
     let previousID = current?.id
     let handoff = handoffUntil != nil || (!background && fixed == nil && (resuming || identifying))
-    DispatchQueue.global(qos: handoff ? .userInitiated : .utility).async {
+    store.sessionQueue.async(qos: handoff ? .userInitiated : .utility) {
       let selected = fixed ?? store.routes.poll(focus: focus, home: Store.home, since: since, observedAt: sample)
       // A brief route check that finds no navigation never needs SQLite,
       // activity, pricing or quota work, even when titles are unavailable.
@@ -631,20 +634,17 @@ final class Monitor: NSObject, NSApplicationDelegate {
       } else {
         status = active ? .working : .firstCall
       }
-      let chosen = record.map { r -> Record in
-        var updated = r
-        if let hint = raw?.source, r.source == .unknown || hint != .openAI {
-          updated.source = hint
-        }
-        return updated
-      }
+      let chosen = record?.resolvingSource(raw?.source)
       let revision = reader?.revision ?? 0
       let list = store.catalog.recent.map { $0.id == chosen?.id ? chosen ?? $0 : $0 }
-      let running = store.activity.snapshot(
+      let observed = store.activity.snapshot(
         list.filter { !$0.isAgent }.map { $0.url }, selected: chosen?.url,
         active: active && chosen?.isAgent == false, usage: raw,
         now: Date(), force: background || (force && previousChats.isEmpty))
-      let completed = store.activity.completions(for: previousChats)
+      let (running, completed) = background
+        ? store.activity.backgroundResult(observed, previous: previousChats,
+          catalog: store.catalog, currentID: selected)
+        : (observed, Set<URL>())
       let report = store.feed.latest(list, current: chosen?.url, sample: raw?.quota)
       // A navigation can arrive while SQLite is busy or a branch is being read.
       // Recheck the incremental cursor before revealing a switched window.
@@ -654,6 +654,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       }
       let index = store.catalog.titles
       let stats = store.catalog.milestones
+      let recent = background && observed.isEmpty ? store.catalog.recent : list
       DispatchQueue.main.async {
         if fixed != self.pin || token.isCancelled {
           self.finishCancelledScan()
@@ -664,7 +665,13 @@ final class Monitor: NSObject, NSApplicationDelegate {
         let switching = self.handoffUntil != nil
         if switching { self.finishHandoff() }
         if chosen != nil { self.openingWindow = false }
-        self.recent = list
+        // A foreground scan can finish after the user minimizes Codex.
+        // Let the watcher confirm a pending last completion before clearing it.
+        if !background, self.watch.active, !previousChats.isEmpty, running.isEmpty {
+          self.checkBackground()
+          return
+        }
+        self.recent = recent
         let countChanged = self.runningChats.count != running.count
         let oldClock = self.currentClock
         self.acceptChats(running, completed: completed)

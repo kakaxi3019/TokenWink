@@ -89,7 +89,35 @@ if (kind==='txt') {
   }
   return Array.from(main.children, a=>a.innerText.trim()).join('\n\n────────\n\n')
 }
-// Only system fonts are used.
+// Fixed-width formats can't scroll sideways. Keep normal tables intact. For wide
+// tables, repeat the row identifier and balance the other columns across groups.
+const tables=Array.from(main.querySelectorAll('table'), table=>{
+  const parent=table.parentElement, style=getComputedStyle(parent)
+  const width=parent.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)
+  return {table, width, count:table.rows[0]?.cells.length||0}
+})
+for(const {table,width,count} of tables) {
+  const capacity=Math.max(2,Math.floor(width/56))
+  if(count<=capacity) continue
+  const step=Math.ceil((count-1)/Math.ceil((count-1)/(capacity-1)))
+  const groups=document.createDocumentFragment()
+  for(let start=1;start<count;start+=step) {
+    const part=table.cloneNode(false)
+    for(const section of table.children) {
+      const target=section.cloneNode(false)
+      for(const row of section.rows) {
+        const line=target.insertRow()
+        line.append(row.cells[0].cloneNode(true))
+        for(let j=start;j<Math.min(start+step,count);j++) line.append(row.cells[j].cloneNode(true))
+      }
+      part.append(target)
+    }
+    groups.append(part)
+  }
+  table.replaceWith(groups)
+}
+// Check before building the page list. Never return a successfully clipped export.
+if (main.scrollWidth>main.clientWidth) return 'tooWide'
 const height=Math.ceil(main.getBoundingClientRect().height)
 if (kind==='png' && height>250000) return [String(height)]
 // Collect line fragments once. Keep the original UTF-16 ranges, even at soft wraps.

@@ -98,6 +98,25 @@ package final class Activity {
     })
   }
 
+  // File watchers only know about chats that were already running. Before
+  // announcing the last completion, check for work started in the meantime.
+  package func backgroundResult(
+    _ observed: [URL: RunningChat], previous: [URL: RunningChat], catalog: Catalog,
+    currentID: String?, now: Date = Date()
+  ) -> (running: [URL: RunningChat], completed: Set<URL>) {
+    let done = completions(for: previous)
+    guard observed.isEmpty, !previous.isEmpty, done.count == previous.count else {
+      return (observed, done)
+    }
+    _ = catalog.lookup(currentID, now: now, refreshRecent: true)
+    let urls = catalog.recent.filter { !$0.isAgent }.map(\.url)
+    guard !catalog.busy, !urls.isEmpty else { return (observed, []) }
+    let running = snapshot(urls, selected: nil, active: false, usage: nil, now: now, force: true)
+    // A log that's too deep to classify is not proof that every chat is idle.
+    if urls.contains(where: { readers[$0]?.limited == true }) { return (running, []) }
+    return (running, done)
+  }
+
   package static func label(_ count: Int) -> String {
     tr("\(count) 个对话进行中", "\(count) chat\(count == 1 ? "" : "s") running")
   }
@@ -107,13 +126,7 @@ package final class Activity {
   }
   package static func summary(_ url: URL, now: Date, reader: UsageReader = UsageReader()) -> RunningChat?
   {
-    let initial = reader.bytesRead
-    let limit = 16 * 1024 * 1024
-    let cancel = { reader.bytesRead - initial >= limit }
-    var usage = reader.read(url, activeAt: now, cancelled: cancel)
-    if reader.deferredURL != nil {
-      usage = reader.read(url, activeAt: now, cancelled: cancel)
-    }
+    let usage = reader.read(url, activeAt: now)
     guard reader.active(at: now) else { return nil }
     return RunningChat(summary: description(usage), clock: reader.clock(at: now),
       turnID: reader.activeID, deadline: reader.activityDeadline)

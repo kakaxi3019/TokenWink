@@ -19,13 +19,22 @@ package struct Record: Equatable {
   var owner: Owner?
   package var resetOwner: Owner? { source == .openAI ? owner : nil }
   package var settings: SessionSettings?
+
+  // A third-party route can reuse an OpenAI model name. Do not enable plan
+  // lookups over contrary evidence from either the index or the log.
+  package func resolvingSource(_ hint: Source?) -> Self {
+    guard let hint, source == .unknown || hint != .openAI else { return self }
+    var resolved = self
+    resolved.source = hint
+    return resolved
+  }
 }
 package final class Catalog {
   private let home: URL
   private var previous = Date.distantPast, cachedID: String?
   package private(set) var recent = [Record](), titles = [String: String]()
   private var current: Record?
-  private var busy = false
+  private(set) var busy = false
   private var lockAttempts = 0
   private var retryAt = Date.distantPast
   private var fallbackAt = Date.distantPast
@@ -38,6 +47,15 @@ package final class Catalog {
   private var titleIDs = Set<String>()
   private var indexDate: Date?
   package init(home: URL) { self.home = home }
+  // Resolve at click time. A menu item may have been built with the previous
+  // chat while the strip was hidden, or before a window switch was observed.
+  package func exportRecord(pinned: String?, route: () -> String?) -> Record? {
+    guard let target = pinned ?? route(),
+      let record = lookup(target, refreshRecent: true), record.id == target, !busy,
+      pinned != nil || route() == target else { return nil }
+    return record
+  }
+
   package func lookup(_ id: String?, now: Date = Date(), refreshRecent: Bool = false) -> Record? {
     if cachedID != id {
       lockAttempts = 0

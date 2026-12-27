@@ -3,9 +3,47 @@ import Core
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension Store {
+  func resolveExport(pinned: String?, window: WindowFocus?,
+    completion: @escaping @MainActor (Record?, String?) -> Void)
+  {
+    let sample = Date()
+    sessionQueue.async(qos: .userInitiated) {
+      let chat = self.catalog.exportRecord(pinned: pinned) {
+        guard let window else { return nil }
+        return self.routes.poll(focus: window, home: Store.home, observedAt: sample)
+      }
+      let title = chat.flatMap { self.catalog.titles[$0.id] }
+      DispatchQueue.main.async { completion(chat, title) }
+    }
+  }
+}
+
 extension Monitor {
+  @MainActor private func exportFocus() -> WindowFocus? {
+    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: codexID).first else { return nil }
+    var probe = WindowProbe()
+    _ = probe.target(Int(app.processIdentifier))
+    return probe.snapshot.focus
+  }
+
   @MainActor @objc func openExport(_ sender: NSMenuItem) {
-    guard let chat = sender.representedObject as? Record else { return }
+    guard !tracking.paused else { return }
+    let fixed = pin
+    let window = fixed == nil ? exportFocus() : nil
+    store.resolveExport(pinned: fixed, window: window) { [weak self] chat, title in
+      guard let self, !self.tracking.paused, self.pin == fixed else { return }
+      guard let chat, fixed != nil || self.exportFocus() == window else {
+        self.notice(tr("暂时无法确认导出的对话", "Couldn’t confirm the chat to export"),
+          tr("请在 Codex 中打开目标对话，或在「会话」中选定并锁定后重试。",
+             "Open the chat in Codex or pin it in the Chat menu, then try again."))
+        return
+      }
+      self.presentExport(chat, title: title)
+    }
+  }
+
+  @MainActor private func presentExport(_ chat: Record, title: String?) {
     func place(_ window: NSWindow) {
       guard panel.isVisible, NSScreen.screens.count > 1, let screen = stripScreen else { return }
       if window.screen != screen || !window.isVisible {
@@ -29,7 +67,7 @@ extension Monitor {
       NSApp.activate(ignoringOtherApps: true)
       return
     }
-    let dialog = ReplyWindow(file: chat.url, title: titles[chat.id] ?? String(chat.id.suffix(10)))
+    let dialog = ReplyWindow(file: chat.url, title: title ?? String(chat.id.suffix(10)))
     dialog.onClose = { [weak self] in self?.exportWindow = nil }
     exportWindow = dialog
     dialog.window.center()
@@ -57,6 +95,7 @@ final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
   @Published var fraction: Double?
   @Published var writing = false
   var latest = true
+  private(set) var partial: Transcript?
   @Published private(set) var preview: ExportFile?
   private var cached: ExportFile?
   private(set) var preparingPreview = false
@@ -88,15 +127,31 @@ final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
     reload()
   }
 
-  func reload() {
+  func changeScope(latest: Bool) {
+    self.latest = latest
+    if !latest, let transcript, transcript.isPartial {
+      reload(expanding: transcript)
+    } else if latest, let partial {
+      job?.cancel()
+      errorText = nil
+      transcript = partial
+      self.partial = nil
+    }
+  }
+
+  func reload(expanding partial: Transcript? = nil) {
     job?.cancel()
     invalidatePreview()
+    self.partial = partial
     transcript = nil
     errorText = nil
     let file = self.file
     let root = Store.home.appendingPathComponent("sessions")
     job = Task { [weak self] in
-      let reader = Task.detached(priority: .userInitiated) { try Transcript.read(file, root: root) }
+      let reader = Task.detached(priority: .userInitiated) {
+        if let partial { return try partial.expanded(file, root: root) }
+        return try Transcript.latest(file, root: root)
+      }
       do {
         let result = try await withTaskCancellationHandler {
           try await reader.value
@@ -104,6 +159,7 @@ final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
           reader.cancel()
         }
         try Task.checkCancellation()
+        self?.partial = nil
         self?.transcript = result
       } catch  where Task.isCancelled {
         return
@@ -244,6 +300,9 @@ final class ReplyWindow: NSObject, NSWindowDelegate, ObservableObject {
     if case ReplyRenderer.Failure.imageTooLarge = error {
       alert.informativeText = tr(
         "长图过大，请减少所选回复或改用 PDF。", "Image too large. Select fewer replies or use PDF.")
+    } else if case ReplyRenderer.Failure.tooWide = error {
+      alert.informativeText = tr(
+        "内容超出页面宽度，请改用 Markdown 或 HTML。", "Content exceeds the page width. Choose Markdown or HTML.")
     } else {
       alert.informativeText = tr(
         "请检查保存位置，或尝试导出为 Markdown。", "Check the save location or try Markdown.")
@@ -314,7 +373,11 @@ private struct ReplyPicker: View {
         VStack(alignment: .leading, spacing: 3) {
           Text(verbatim: model.title).font(.headline).lineLimit(1).truncationMode(.middle).help(
             model.title)
-          if !rows.isEmpty {
+          if model.transcript?.isPartial == true {
+            Text(branch ? tr("分叉后的最新回复", "Latest reply after fork")
+                        : tr("最近完成的回复", "Last completed reply"))
+              .font(.caption).foregroundStyle(.secondary)
+          } else if !rows.isEmpty {
             let count = tr(
               "\(rows.count) 条回复", rows.count == 1 ? "1 reply" : "\(rows.count) replies")
             Text(branch ? count + tr(" · 仅分叉后", " · After fork only") : count)
@@ -439,6 +502,14 @@ private struct ReplyPicker: View {
       }
     }
     .onChange(of: selection) { _ in model.invalidatePreview() }
+    .onChange(of: model.transcript == nil) { loading in
+      if loading {
+        selection = []
+        expanded = nil
+        results = []
+        lastQuery = ""
+      }
+    }
     .onChange(of: scope) { _ in model.invalidatePreview() }
     .onChange(of: format) { _ in model.invalidatePreview() }
     .onChange(of: questions) { _ in model.invalidatePreview() }
@@ -455,12 +526,13 @@ private struct ReplyPicker: View {
         set: {
           query = ""
           scope = $0
-          model.latest = $0 == .latest
+          model.changeScope(latest: $0 == .latest)
         })
     ) {
       Text(tr("最新回复", "Latest reply")).tag(Scope.latest)
       Text(tr("选择回复", "Select replies")).tag(Scope.selected)
-    }.labelsHidden().pickerStyle(.segmented).disabled(rows.isEmpty).fixedSize()
+    }.labelsHidden().pickerStyle(.segmented)
+      .disabled(rows.isEmpty && model.partial == nil).fixedSize()
 
   }
 

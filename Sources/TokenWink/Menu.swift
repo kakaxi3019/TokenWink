@@ -266,9 +266,8 @@ extension Monitor: NSMenuDelegate {
     menu.addItem(.separator())
     let export = menu.addItem(
       withTitle: ReplyWindow.exportTitle + "…",
-      action: current == nil ? nil : #selector(openExport), keyEquivalent: "")
+      action: current != nil || hidden ? #selector(openExport) : nil, keyEquivalent: "")
     export.target = self
-    export.representedObject = current
     let toolboxTitle = tr("Codex 工具箱", "Codex tools")
     let toolbox = group(toolboxTitle)
     toolbox.identifier = NSUserInterfaceItemIdentifier("tools")

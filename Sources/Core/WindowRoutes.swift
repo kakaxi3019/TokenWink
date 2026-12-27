@@ -4,7 +4,7 @@ extension Data {
   var containsRouteMarker: Bool {
     containsBytes("received browser sidebar owner sync ")
   }
-  fileprivate func windowNumber(_ field: StaticString) -> Int? {
+  func windowNumber(_ field: StaticString) -> Int? {
     withUnsafeBytes { bytes in
       let n = field.utf8CodeUnitCount
       guard let base = bytes.baseAddress,
@@ -25,7 +25,14 @@ extension Data {
   }
   var hasClose: Bool { containsBytes("[browser-session-registry] IAB_LIFECYCLE removed browser session window ") }
   var hasCreation: Bool { containsBytes("[window-manager] window ready-to-show appearance=primary ") }
-  var hasFocusEvent: Bool { containsBytes("rendererWindowFocused=true") }
+  fileprivate var rendererWindow: Int? {
+    guard containsBytes("rendererWindowFocused="), containsBytes("[electron-message-handler]"),
+      containsBytes("rendererWindowAppearance=primary") else { return nil }
+    return windowNumber("rendererWindowId=")
+  }
+  fileprivate var visibleFocus: Bool {
+    containsBytes("rendererWindowFocused=true") && containsBytes("rendererWindowVisible=true")
+  }
   func containsBytes(_ marker: StaticString) -> Bool {
     return withUnsafeBytes { bytes in
       guard bytes.count >= marker.utf8CodeUnitCount, let base = bytes.baseAddress else { return false }
@@ -106,36 +113,34 @@ struct WindowRoutes {
   // On the first transition to multiple windows, recover the previous window
   // only from a foreground event observed within its verified time interval.
   mutating func restoreSolo(_ id: CGWindowID, since: Date, through: Date, from lines: ArraySlice<Data>) {
-    guard id != kCGNullWindowID, since <= through else { return }
-    for line in lines.reversed() where line.hasFocusEvent && line.count < 8192 {
-      guard let event = foreground(line), event.date <= through else { continue }
-      if event.date >= since { bind(id, to: event.window) }
+    guard id != kCGNullWindowID, bindings[id] == nil, since <= through else { return }
+    var lost = Set<Int>()
+    for line in lines.reversed() where line.count < 8192 {
+      guard let w = line.rendererWindow, let date = timestamp(line), date <= through else { continue }
+      guard date >= since else { return }
+      if !line.visibleFocus { lost.insert(w); continue }
+      if !lost.contains(w) { bind(id, to: w) }
       return
     }
-  }
-
-  private mutating func foreground(_ line: Data) -> (window: Int, date: Date)? {
-    let parts = String(decoding: line, as: UTF8.self).split(whereSeparator: \.isWhitespace)
-    if parts.contains("[electron-message-handler]"), parts.contains("rendererWindowFocused=true"),
-      parts.contains("rendererWindowVisible=true"), parts.contains("rendererWindowAppearance=primary"),
-      let field = parts.first(where: { $0.hasPrefix("rendererWindowId=") }),
-      let id = Int(field.dropFirst("rendererWindowId=".count)),
-      let date = clock.date(from: String(parts[0])) {
-      return (id, date)
-    }
-    return nil
   }
 
   mutating func consume(_ lines: ArraySlice<Data>) {
     // Retain only the last renderer state per window in a batch. In particular a
     // late "visible" from a background chat must never become a focus event.
     var latest = [Int: Data]()
+    var candidate: Int?
     for line in lines where line.count < 8192 {
-      if line.hasFocusEvent || line.containsBytes("rendererWindowFocused=false") {
-        guard line.containsBytes("[electron-message-handler]"),
-          line.containsBytes("rendererWindowAppearance=primary"),
-          let w = line.windowNumber("rendererWindowId=") else { continue }
+      if let w = line.rendererWindow {
         latest[w] = line
+        // An event may have arrived just after the OS snapshot. A loss of
+        // focus must revoke it even when the two lines fall in different reads.
+        if line.visibleFocus {
+          candidate = w
+          focused = nil
+        } else {
+          if candidate == w { candidate = nil }
+          if focused?.window == w { focused = nil }
+        }
       }
       guard line.containsRouteMarker || line.hasClose || line.hasCreation,
         let window = line.windowNumber("windowId=") else { continue }
@@ -168,7 +173,7 @@ struct WindowRoutes {
       if let date = timestamp(line), line.containsBytes("rendererWindowVisible=true") {
         if visible.count >= 64 && visible[w] == nil { visible.removeAll() }
         visible[w] = date
-        if line.hasFocusEvent, date > (focused?.date ?? .distantPast) { focused = (w, date) }
+        if candidate == w { focused = (w, date) }
       } else {
         visible[w] = nil
       }

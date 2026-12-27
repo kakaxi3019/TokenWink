@@ -4,6 +4,22 @@ import XCTest
 @testable import Core
 
 extension CoreTests {
+  func testExportRechecksTheRouteAfterMenuOpensAndRespectsPin() throws {
+    let sessions = dir.appendingPathComponent("sessions")
+    try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+    let other = UUID().uuidString
+    for key in [id, other] {
+      try event().write(to: sessions.appendingPathComponent("rollout-2026-12-26T17-39-50-\(key).jsonl"))
+    }
+    let catalog = Catalog(home: dir)
+    XCTAssertEqual(catalog.lookup(id)?.id, id)
+    XCTAssertEqual(catalog.exportRecord(pinned: nil) { other }?.id, other)
+    XCTAssertNil(catalog.exportRecord(pinned: nil) { nil })
+    var routes = [id, other].makeIterator()
+    XCTAssertNil(catalog.exportRecord(pinned: nil) { routes.next() })
+    XCTAssertEqual(catalog.exportRecord(pinned: id) { XCTFail("Polling a pinned chat"); return other }?.id, id)
+  }
+
   func testNewLogCanRefreshRecentChatsWithoutChangingTheSelection() throws {
     let folder = dir.appendingPathComponent("sessions")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

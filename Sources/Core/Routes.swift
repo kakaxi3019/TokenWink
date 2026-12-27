@@ -39,35 +39,45 @@ package final class Routes {
   private var windows: WindowRoutes?
   private var previous: (window: WindowFocus, at: Date)?
   private var solo: (id: CGWindowID, since: Date, through: Date)?
+  private var routeWindow: Int?
+  private var windowConflict = false
+  private var priorTail: (url: URL, end: UInt64)?
 
-  // Only multi-window use needs the per-window history. Seed it once from a
-  // bounded tail, then feed it the same complete lines as the regular cursor.
+  // Only competing windows need history. Use the same complete lines as the
+  // regular cursor, including the prior segment when a newer log has no route.
   package func poll(focus: WindowFocus?, home: URL, since: Date = .distantFuture, observedAt: Date = Date()) -> String? {
     let latest = poll()
     guard let focus else { return latest }
+    guard let app = running else { return nil }
+    return resolve(focus, home: home, since: since, observedAt: observedAt,
+      launch: app.launchDate) { [pid] ids in
+        DesktopSnapshot.allWindowsVisible(pid: Int(pid), ids: ids)
+      }
+  }
+
+  func resolve(_ focus: WindowFocus, home: URL, since: Date, observedAt: Date,
+    launch: @autoclosure () -> Date?, allVisible: (Set<CGWindowID>) -> Bool) -> String? {
     defer { previous = (focus, observedAt) }
-    if focus.count == 1 && windows == nil {
-      // Save only a time interval. Parse no extra log records on the single-window path.
+    if windows == nil, !windowConflict, focus.count == 1, solo?.id == focus.id {
       solo = (focus.id, since, observedAt)
-      return latest
+      return selected
     }
     if windows == nil {
-      windows = WindowRoutes()
-      if let cacheURL, let launch = running?.launchDate {
-        windows?.restoreCache(cacheURL, pid: pid, launch: launch)
+      var routes = WindowRoutes()
+      if let cacheURL, let launch = launch() {
+        routes.restoreCache(cacheURL, pid: pid, launch: launch)
       }
-      if let file, let h = try? FileHandle(forReadingFrom: file) {
-        defer { try? h.close() }
-        let size = min(offset, 2 * 1024 * 1024)
-        if (try? h.seek(toOffset: offset - size)) != nil,
-          let tail = try? h.read(upToCount: Int(size)) {
-          let lines = tail.logLines().dropFirst(size < offset ? 1 : 0).dropLast()
-          if let solo {
-            windows?.restoreSolo(solo.id, since: solo.since, through: solo.through, from: lines)
-          }
-          windows?.consume(lines)
-        }
+      // One *visible* window does not rule out a minimized sibling. Check the
+      // inventory only on first entry, never on a steady single-window poll.
+      if focus.count == 1, solo == nil, !windowConflict,
+        routes.bindings[focus.id].map({ $0 == routeWindow }) ?? true, allVisible([focus.id]) {
+        solo = (focus.id, since, observedAt)
+        return selected
       }
+      windows = routes
+      if let priorTail { seed(priorTail.url, through: priorTail.end) }
+      if let file { seed(file, through: offset) }
+      priorTail = nil
     }
     // A single visible window can mean full screen, a different Space or
     // minimized siblings. Retain the process-scoped bindings across all three.
@@ -75,11 +85,52 @@ package final class Routes {
       windows?.learnNewWindow(focus, after: previous.window, from: previous.at, to: observedAt)
     }
     let result = windows?.resolve(focus, since: since, through: observedAt,
-      index: home.appendingPathComponent("session_index.jsonl")) { [pid] ids in
-        DesktopSnapshot.allWindowsVisible(pid: Int(pid), ids: ids)
-      }
+      index: home.appendingPathComponent("session_index.jsonl"), allVisible: allVisible)
     windows?.saveIfChanged()
     return result
+  }
+
+  private func seed(_ url: URL, through end: UInt64) {
+    guard let h = try? FileHandle(forReadingFrom: url) else { return }
+    defer { try? h.close() }
+    // Inactive siblings can go a whole log segment without another route.
+    // Stream older sync/close blocks, retaining only the recent focus history.
+    let size = min(end, 10 * 1024 * 1024)
+    let tail = min(size, 2 * 1024 * 1024)
+    guard (try? h.seek(toOffset: end - size)) != nil else { return }
+    var prefix = size - tail
+    var skip = size < end
+    var buffer = Data()
+    while prefix > 0 {
+      guard let chunk = try? h.read(upToCount: Int(min(prefix, 65536))), !chunk.isEmpty else { return }
+      prefix -= UInt64(chunk.count)
+      buffer.append(chunk)
+      if let cut = buffer.lastIndex(of: 10) {
+        let complete = buffer[..<cut]
+        if complete.containsRouteMarker || complete.hasClose {
+          windows?.consume(complete.logLines().dropFirst(skip ? 1 : 0))
+        }
+        buffer = Data(buffer[(cut + 1)...].prefix(8192))
+        skip = false
+      } else if buffer.count > 8192 {
+        buffer.removeAll()
+        skip = true
+      }
+    }
+    guard let bytes = try? h.read(upToCount: Int(tail)) else { return }
+    buffer.append(bytes)
+    let lines = buffer.logLines().dropFirst(skip ? 1 : 0).dropLast()
+    if let solo { windows?.restoreSolo(solo.id, since: solo.since, through: solo.through, from: lines) }
+    windows?.consume(lines)
+  }
+
+  private func resetWindows() {
+    windows = nil
+    solo = nil
+    previous = nil
+    routeWindow = nil
+    windowConflict = false
+    priorTail = nil
   }
 
   package func poll() -> String? {
@@ -88,9 +139,7 @@ package final class Routes {
     }
     guard let app = running else { return nil }
     if pid != app.processIdentifier {
-      windows = nil
-      solo = nil
-      previous = nil
+      resetWindows()
       pid = app.processIdentifier
       searchedHistory = false
       file = nil
@@ -155,7 +204,10 @@ package final class Routes {
   // Keep the live cursor on the newest readable file, including partial lines.
   // A complete non-chat route is authoritative and must stop the search too.
   func rotate(to next: URL) {
-    if let old = file { consume(old) }
+    if let old = file {
+      consume(old)
+      if windows == nil, file == old { priorTail = (old, offset) }
+    }
     consume(next)
   }
 
@@ -165,6 +217,11 @@ package final class Routes {
       let reader = file == nil ? self : Routes()
       if reader.consume(url) {
         selected = reader.selected
+        if reader !== self {
+          routeWindow = reader.routeWindow
+          windowConflict = windowConflict || reader.windowConflict
+          priorTail = (url, reader.offset)
+        }
         return true
       }
     }
@@ -178,8 +235,7 @@ package final class Routes {
       guard url.withUnsafeFileSystemRepresentation({ p in p.map { stat($0, &info) == 0 } ?? false })
       else {
         file = nil
-        windows = nil
-        solo = nil
+        resetWindows()
         selected = nil
         checked = .distantPast
         searchedHistory = false
@@ -223,7 +279,7 @@ package final class Routes {
       pending.append(part)
       // Most blocks contain no navigation. Only split a block with a possible
       // match, keeping the incomplete last line for the next append.
-      if pending.containsRouteMarker || (windows != nil && pending.hasWindowEvent) {
+      if pending.containsRouteMarker || (windows != nil ? pending.hasWindowEvent : pending.hasClose) {
         var lines = pending.logLines()
         pending = Data(lines.removeLast().prefix(8192))
         if selectLatest(lines[...]) { matched = true }
@@ -237,9 +293,15 @@ package final class Routes {
 
   private func selectLatest(_ lines: ArraySlice<Data>) -> Bool {
     windows?.consume(lines)
-    for line in lines.reversed() where line.containsRouteMarker {
+    for line in lines.reversed() {
+      if windows == nil, line.hasClose { windowConflict = true }
+      guard line.containsRouteMarker else { continue }
       let s = String(decoding: line, as: UTF8.self)
       guard let range = s.range(of: "ownerRoutePath=") else { continue }
+      if windows == nil, let owner = line.windowNumber("windowId=") {
+        if let routeWindow, routeWindow != owner { windowConflict = true }
+        routeWindow = owner
+      }
       let path = s[range.upperBound...].prefix { $0 != " " }
       let id = String(path.dropFirst(7).prefix(36))
       selected = path.hasPrefix("/local/") && UUID(uuidString: id) != nil ? id : nil

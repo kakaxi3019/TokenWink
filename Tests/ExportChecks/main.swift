@@ -46,6 +46,47 @@ func fixture() throws -> URL {
   return file
 }
 
+// Changing a same-width glyph in the final column must change the actual
+// rasterized page too. Searchable PDF text can exist outside the clip rect.
+@MainActor func checkWideTable() async throws {
+  let url = scratch.appendingPathComponent("wide.jsonl")
+  func rows(_ last: String) throws -> [Reply] {
+    let table = [
+      (1...24).map { "列\($0)" }.joined(separator: "|"),
+      Array(repeating: "---", count: 24).joined(separator: "|"),
+      (["行名"] + Array(repeating: "中", count: 22) + [last]).joined(separator: "|"),
+    ].joined(separator: "\n")
+    let end = try JSONSerialization.data(withJSONObject: [
+      "type": "event_msg", "payload": ["type": "task_complete", "last_agent_message": table],
+    ])
+    var data = Data("""
+      {"type":"session_meta","payload":{"id":"wide"}}
+      {"type":"event_msg","payload":{"type":"task_started"}}
+
+      """.utf8)
+    data.append(end)
+    data.append(10)
+    try data.write(to: url)
+    return try Transcript.read(url, root: scratch).replies
+  }
+  for format in [ExportFormat.png, .pdf] {
+    var images = [Data]()
+    for symbol in ["田", "口"] {
+      let data = try await ReplyRenderer.render(rows(symbol), questions: false, format: format)
+      if format == .pdf {
+        let doc = PDFDocument(data: data)!
+        precondition(doc.pageCount == 1 && doc.string?.contains(symbol) == true)
+        let page = doc.page(at: 0)!
+        images.append(page.thumbnail(of: NSSize(width: 1190, height: 1684), for: .mediaBox).tiffRepresentation!)
+      } else {
+        images.append(NSBitmapImageRep(data: data)!.tiffRepresentation!)
+      }
+    }
+    precondition(images[0] != images[1], "Final column missing in \(format)")
+  }
+  print("Wide table visible in PDF and PNG")
+}
+
 @MainActor func check() async throws {
   let reset = ResetMenu()
   precondition(reset.enabled)
@@ -158,6 +199,7 @@ func fixture() throws -> URL {
   } catch is CancellationError {}
   let residue = try manager.contentsOfDirectory(atPath: work.path)
   precondition(residue.isEmpty, "Cancelled export left a temporary file")
+  if !real { try await checkWideTable() }
   print("PASS")
 }
 let app = NSApplication.shared

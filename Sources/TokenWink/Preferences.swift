@@ -76,7 +76,7 @@ enum Startup {
 }
 
 extension Monitor {
-  private func notice(_ title: String, _ detail: String, release: Bool = false) {
+  func notice(_ title: String, _ detail: String, release: Bool = false) {
     let alert = NSAlert()
     alert.messageText = title
     alert.informativeText = detail

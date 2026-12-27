@@ -30,7 +30,7 @@ struct History {
   // The first JSON record can contain a long instruction block. Never treat a
   // truncated header as proof that this segment has no parent.
   static let headerLimit = 16 * 1024 * 1024
-  private static func readHeader(_ file: FileHandle, cancelled: () -> Bool = { false }) throws
+  static func readHeader(_ file: FileHandle, cancelled: () -> Bool = { false }) throws
     -> Data
   {
     var data = Data()
@@ -130,7 +130,7 @@ struct History {
 
   static func load(
     before file: URL, root: URL, recordLimit: Int = 262144, skip: ((Data) -> Bool)? = nil,
-    onContinuation: () -> Void = {}, consume: (Data) throws -> Void
+    headersOnly: Bool = false, onContinuation: () -> Void = {}, consume: (Data) throws -> Void
   ) throws {
     let name = file.lastPathComponent
     guard name.hasPrefix("rollout-") else { return }
@@ -166,27 +166,50 @@ struct History {
         let url = paths[link.thread], url != file
       else { throw Failure.incomplete }
       try withStream(url) { stream in
+        func begin(_ line: Data) throws {
+          guard let p = metadata(line), matches(p, id) else { throw Failure.incomplete }
+          if let parent = try Link(p) {
+            try visit(parent)
+            onContinuation()
+          }
+          try consume(line)
+        }
+        // A self-contained latest turn needs proof of ancestry, not every older message.
+        // Verify the declared boundary as well. Compressed streams cannot seek.
+        if headersOnly, url.pathExtension != "zst" {
+          let head = try readHeader(stream)
+          guard let end = head.firstIndex(of: 10), UInt64(end) < link.limit else {
+            throw Failure.incomplete
+          }
+          try stream.seek(toOffset: link.limit - 1)
+          guard try stream.read(upToCount: 1)?.first == 10 else { throw Failure.incomplete }
+          try begin(head[..<end])
+          return
+        }
         var left = link.limit
         var fragment = Data()
         var first = true
         while left > 0 {
+          try Task.checkCancellation()
           try autoreleasepool {
             guard let block = try stream.read(upToCount: Int(min(left, 262144))), !block.isEmpty
             else { throw Failure.incomplete }
             left -= UInt64(block.count)
+            if headersOnly && !first {
+              if left == 0 && block.last != 10 { throw Failure.incomplete }
+              fragment = Data()
+              return
+            }
             try block.forEachRecord(
               fragment: &fragment, limit: first ? max(recordLimit, headerLimit) : recordLimit,
               skip: first ? nil : skip
             ) { line in
               if first {
                 first = false
-                guard let p = metadata(line), matches(p, id) else { throw Failure.incomplete }
-                if let parent = try Link(p) {
-                  try visit(parent)
-                  onContinuation()
-                }
+                try begin(line)
+              } else if !headersOnly {
+                try consume(line)
               }
-              try consume(line)
             }
           }
         }
