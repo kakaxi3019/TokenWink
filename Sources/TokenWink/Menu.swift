@@ -188,7 +188,7 @@ extension Monitor: NSMenuDelegate {
       row(menu, tr("显示浮条", "Show bar"), "hide")
       menu.addItem(.separator())
     }
-    if data == nil {
+    if data == nil && !needsChatPin && waiting != .identifying {
       let help = group(tr("用量帮助", "Usage help"))
       row(help, waiting.message)
       if waiting == .missingHome {
@@ -213,6 +213,10 @@ extension Monitor: NSMenuDelegate {
       row(appearance, choice.title, "theme." + choice.rawValue, theme == choice)
     }
     appearance.addItem(.separator())
+    row(appearance, tr("浮条显示在窗口上方", "Show bar above window"), "preferTop", preferTop)
+    appearance.items.last?.toolTip = tr(
+      "取消勾选后，浮条默认显示在窗口下方，空间不足时自动上移。",
+      "When unchecked, the bar sits below Codex unless there isn’t enough room.")
     row(appearance, tr("额度进度边框", "Quota progress border"), "quotaBorder", quotaBorderEnabled)
     appearance.items.last?.toolTip = tr(
       "边框显示订阅剩余额度，额度较低时轻微呼吸提醒。",
@@ -233,8 +237,8 @@ extension Monitor: NSMenuDelegate {
     }
     if !recent.isEmpty {
       sessions.addItem(.separator())
-      let hint = pin == nil && WindowProbe.multipleWindows()
-        ? tr("多窗口时，建议锁定会话", "Multiple windows · Pin a chat for accuracy")
+      let hint = needsChatPin
+        ? tr("暂未识别，选择要锁定的会话", "Chat unconfirmed. Select a chat to pin")
         : tr("选择要锁定的会话", "Pin a chat")
       if #available(macOS 14.0, *) {
         sessions.addItem(.sectionHeader(title: hint))
@@ -296,6 +300,11 @@ extension Monitor: NSMenuDelegate {
       applyTheme()
       update()
       return
+    case "preferTop":
+      preferTop.toggle()
+      defaults.set(preferTop, forKey: "preferTop")
+      // Closing the menu already repositions the strip without a usage refresh.
+      return
     case "quotaBorder":
       quotaBorderEnabled.toggle()
       defaults.set(!quotaBorderEnabled, forKey: "hideQuotaBorder")
@@ -317,10 +326,7 @@ extension Monitor: NSMenuDelegate {
         dismissRestoreHint()
       }
     case "reset":
-      defaults.removeObject(forKey: "x")
-      defaults.removeObject(forKey: "y")
-      defaults.removeObject(forKey: "topX")
-      defaults.removeObject(forKey: "topY")
+      Placement.resetOffsets(in: defaults)
     case "turn", "last", "total": defaults.set(k, forKey: "mode")
     case "standard": defaults.set(Metric.standard.map(\.rawValue), forKey: "fields")
     case "pro": defaults.set(Metric.pro.map(\.rawValue), forKey: "fields")

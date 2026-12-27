@@ -2,7 +2,8 @@ import Cocoa
 
 package let codexID = "com.openai.codex"
 package final class Routes {
-  package init() {}
+  private let cacheURL: URL?
+  package init(cacheURL: URL? = nil) { self.cacheURL = cacheURL }
   var pid: pid_t = 0, offset: UInt64 = 0, file: URL?, selected: String?, pending = Data(),
     checked = Date.distantPast
   private lazy var formatter: DateFormatter = {
@@ -35,12 +36,61 @@ package final class Routes {
   }
 
   private var running: NSRunningApplication?
+  private var windows: WindowRoutes?
+  private var previous: (window: WindowFocus, at: Date)?
+  private var solo: (id: CGWindowID, since: Date, through: Date)?
+
+  // Only multi-window use needs the per-window history. Seed it once from a
+  // bounded tail, then feed it the same complete lines as the regular cursor.
+  package func poll(focus: WindowFocus?, home: URL, since: Date = .distantFuture, observedAt: Date = Date()) -> String? {
+    let latest = poll()
+    guard let focus else { return latest }
+    defer { previous = (focus, observedAt) }
+    if focus.count == 1 && windows == nil {
+      // Save only a time interval. Parse no extra log records on the single-window path.
+      solo = (focus.id, since, observedAt)
+      return latest
+    }
+    if windows == nil {
+      windows = WindowRoutes()
+      if let cacheURL, let launch = running?.launchDate {
+        windows?.restoreCache(cacheURL, pid: pid, launch: launch)
+      }
+      if let file, let h = try? FileHandle(forReadingFrom: file) {
+        defer { try? h.close() }
+        let size = min(offset, 2 * 1024 * 1024)
+        if (try? h.seek(toOffset: offset - size)) != nil,
+          let tail = try? h.read(upToCount: Int(size)) {
+          let lines = tail.logLines().dropFirst(size < offset ? 1 : 0).dropLast()
+          if let solo {
+            windows?.restoreSolo(solo.id, since: solo.since, through: solo.through, from: lines)
+          }
+          windows?.consume(lines)
+        }
+      }
+    }
+    // A single visible window can mean full screen, a different Space or
+    // minimized siblings. Retain the process-scoped bindings across all three.
+    if let previous, since != .distantFuture {
+      windows?.learnNewWindow(focus, after: previous.window, from: previous.at, to: observedAt)
+    }
+    let result = windows?.resolve(focus, since: since, through: observedAt,
+      index: home.appendingPathComponent("session_index.jsonl")) { [pid] ids in
+        DesktopSnapshot.allWindowsVisible(pid: Int(pid), ids: ids)
+      }
+    windows?.saveIfChanged()
+    return result
+  }
+
   package func poll() -> String? {
     if running?.isTerminated != false {
       running = NSRunningApplication.runningApplications(withBundleIdentifier: codexID).first
     }
     guard let app = running else { return nil }
     if pid != app.processIdentifier {
+      windows = nil
+      solo = nil
+      previous = nil
       pid = app.processIdentifier
       searchedHistory = false
       file = nil
@@ -128,6 +178,8 @@ package final class Routes {
       guard url.withUnsafeFileSystemRepresentation({ p in p.map { stat($0, &info) == 0 } ?? false })
       else {
         file = nil
+        windows = nil
+        solo = nil
         selected = nil
         checked = .distantPast
         searchedHistory = false
@@ -141,7 +193,7 @@ package final class Routes {
     guard fstat(h.fileDescriptor, &opened) == 0, opened.st_size >= 0 else { return false }
     let end = UInt64(opened.st_size)
     if url != file || end < offset || opened.st_ino != inode {
-      if file == url { selected = nil }
+      if file == url { selected = nil; windows?.resetRoutes() }
       inode = opened.st_ino
       offset = 0
       pending.removeAll()
@@ -150,7 +202,7 @@ package final class Routes {
     if end == offset { return false }
     // Only the newest complete route matters. Try the tail first on startup
     // and after rotation, then fall back to streaming if the route is older.
-    if offset == 0, end > 65536, (try? h.seek(toOffset: end - 65536)) != nil,
+    if windows == nil, offset == 0, end > 65536, (try? h.seek(toOffset: end - 65536)) != nil,
       let tail = try? h.read(upToCount: 65536), tail.count == 65536
     {
       let lines = tail.logLines()
@@ -171,7 +223,7 @@ package final class Routes {
       pending.append(part)
       // Most blocks contain no navigation. Only split a block with a possible
       // match, keeping the incomplete last line for the next append.
-      if pending.containsRouteMarker {
+      if pending.containsRouteMarker || (windows != nil && pending.hasWindowEvent) {
         var lines = pending.logLines()
         pending = Data(lines.removeLast().prefix(8192))
         if selectLatest(lines[...]) { matched = true }
@@ -184,6 +236,7 @@ package final class Routes {
   }
 
   private func selectLatest(_ lines: ArraySlice<Data>) -> Bool {
+    windows?.consume(lines)
     for line in lines.reversed() where line.containsRouteMarker {
       let s = String(decoding: line, as: UTF8.self)
       guard let range = s.range(of: "ownerRoutePath=") else { continue }
@@ -193,15 +246,5 @@ package final class Routes {
       return true
     }
     return false
-  }
-}
-
-private extension Data {
-  var containsRouteMarker: Bool {
-    let marker: StaticString = "received browser sidebar owner sync "
-    return withUnsafeBytes { bytes in
-      guard bytes.count >= marker.utf8CodeUnitCount, let base = bytes.baseAddress else { return false }
-      return memmem(base, bytes.count, marker.utf8Start, marker.utf8CodeUnitCount) != nil
-    }
   }
 }

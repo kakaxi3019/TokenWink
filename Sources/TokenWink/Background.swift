@@ -1,22 +1,84 @@
 import Cocoa
 import Core
+import CoreServices
 
-// Main queue only. File descriptors observe changes without holding log contents.
+// Main queue only. Background completion alerts and hidden-strip tracking
+// are independent: hiding the strip while Codex is frontmost must stay quiet.
 final class ChatWatch {
   private var sources = [URL: DispatchSourceFileSystemObject]()
+  private var stream: FSEventStreamRef?
   private var pending: DispatchWorkItem?
   private var expiry: Timer?
+  private var retry: DispatchWorkItem?
+  private(set) var generation = 0
+  private(set) var hidden = false
+  var refreshRecent = false
   var changed: (() -> Void)?
   var active = false
   var batch = BackgroundBatch()
 
   func stop() {
+    generation += 1
+    hidden = false
+    refreshRecent = false
+    if let stream {
+      FSEventStreamStop(stream)
+      FSEventStreamInvalidate(stream)
+      FSEventStreamRelease(stream)
+      self.stream = nil
+    }
+    retry?.cancel()
+    retry = nil
     pending?.cancel()
     pending = nil
     expiry?.invalidate()
     expiry = nil
     for source in sources.values { source.cancel() }
     sources.removeAll()
+  }
+
+  // With the strip hidden, its normal foreground refresh is stopped. Observe
+  // just the sessions tree, including new chats when the running count is zero.
+  // Events are wakeups only. Never read a path supplied by a filesystem event.
+  func observeSessions() {
+    hidden = true
+    refreshRecent = true
+    enqueue()
+    let root = Store.home.appendingPathComponent("sessions").resolvingSymlinksInPath().path
+    var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+      retain: nil, release: nil, copyDescription: nil)
+    let callback: FSEventStreamCallback = { stream, info, count, _, flags, _ in
+      guard let info else { return }
+      let watch = Unmanaged<ChatWatch>.fromOpaque(info).takeUnretainedValue()
+      guard watch.stream == stream else { return }
+      let structural = UInt32(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRemoved
+        | kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagMustScanSubDirs)
+      if (0..<count).contains(where: { flags[$0] & structural != 0 }) { watch.discover() }
+      watch.enqueue()
+    }
+    guard let stream = FSEventStreamCreate(nil, callback, &context, [root] as CFArray,
+      FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.35,
+      FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagIgnoreSelf))
+    else { return }
+    FSEventStreamSetDispatchQueue(stream, .main)
+    if FSEventStreamStart(stream) { self.stream = stream }
+    else {
+      FSEventStreamInvalidate(stream)
+      FSEventStreamRelease(stream)
+    }
+  }
+
+  private func discover() {
+    refreshRecent = true
+    // The rollout can appear before its row in the local index. Retry once.
+    retry?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      self?.retry = nil
+      self?.refreshRecent = true
+      self?.enqueue()
+    }
+    retry = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
   }
 
   func enqueue() {
@@ -30,12 +92,14 @@ final class ChatWatch {
   }
 
   func follow(_ chats: [URL: RunningChat]) {
-    guard !chats.isEmpty else { stop(); return }
+    expiry?.invalidate()
+    expiry = nil
     for url in sources.keys where chats[url] == nil {
       sources.removeValue(forKey: url)?.cancel()
     }
+    guard !chats.isEmpty else { return }
     var added = false
-    for url in chats.keys where sources[url] == nil {
+    for url in chats.keys where stream == nil && sources[url] == nil {
       let fd = open(url.path, O_EVTONLY | O_CLOEXEC | O_NOFOLLOW)
       guard fd >= 0 else { continue }
       let source = DispatchSource.makeFileSystemObjectSource(
@@ -53,7 +117,6 @@ final class ChatWatch {
       added = true
     }
     if added { enqueue() } // Close the race between the last read and attaching the watcher.
-    expiry?.invalidate()
     let deadline = chats.values.compactMap(\.deadline).min() ?? Date().addingTimeInterval(300)
     expiry = Timer.scheduledTimer(withTimeInterval: max(1, deadline.timeIntervalSinceNow),
       repeats: false) { [weak self] _ in self?.enqueue() }
@@ -63,35 +126,51 @@ final class ChatWatch {
 }
 
 extension Monitor {
-  func setBackground(_ active: Bool) {
-    guard active != watch.active else { return }
+  func setBackground(_ active: Bool, hidden: Bool = false) {
+    guard active != watch.active || hidden != watch.hidden else { return }
+    let changed = active != watch.active
+    if changed { watch.batch = BackgroundBatch() }
     watch.active = active
-    watch.batch = BackgroundBatch()
-    if active {
-      watch.follow(runningChats)
-      refresh(force: true)
-    } else {
+    if !hidden || !watch.hidden {
       watch.stop()
-      // Background changes only redraw the status item. Refresh the strip before showing it.
-      update()
+      if hidden { watch.observeSessions() }
     }
+    if active || hidden { watch.follow(runningChats) }
+    if active && changed { refresh(force: true) }
+    // Hidden changes only redraw the status item. Refresh the strip before showing it.
+    if !active && !hidden { update() }
     displayStatus()
   }
 
   func checkBackground() {
-    guard watch.active, !tracking.paused, !runningChats.isEmpty else { return }
+    guard !tracking.paused, watch.hidden || (watch.active && !runningChats.isEmpty) else { return }
     guard !busy else { watch.enqueue(); return }
     busy = true
     let previous = runningChats
-    let activity = store.activity
+    let store = self.store, generation = watch.generation
+    let hidden = watch.hidden, discover = watch.refreshRecent
+    watch.refreshRecent = false
+    let id = pin ?? current?.id
     DispatchQueue.global(qos: .utility).async {
-      let chats = activity.recheck(Array(previous.keys), at: Date())
-      let done = activity.completions(for: previous)
+      let chats: [URL: RunningChat]
+      if hidden {
+        _ = store.catalog.lookup(id, refreshRecent: discover)
+        let urls = store.catalog.recent.filter { !$0.isAgent }.map(\.url)
+        chats = store.activity.snapshot(urls, selected: nil, active: false,
+          usage: nil, now: Date(), force: true)
+      } else {
+        chats = store.activity.recheck(Array(previous.keys), at: Date())
+      }
+      let done = store.activity.completions(for: previous)
       DispatchQueue.main.async {
         self.busy = false
-        guard self.watch.active, !self.tracking.paused else {
-          if self.panel.isVisible { self.refresh(force: true) }
+        guard generation == self.watch.generation, !self.tracking.paused else {
+          if self.panel.isVisible || self.watch.active { self.refresh(force: true) }
           return
+        }
+        if hidden {
+          self.recent = store.catalog.recent
+          self.titles = store.catalog.titles
         }
         self.acceptChats(chats, completed: done)
       }
@@ -102,18 +181,18 @@ extension Monitor {
     let previous = runningChats
     runningChats = chats
     if let menu = openChats { syncChats(menu) }
-    guard watch.active, !tracking.paused else { return }
-    watch.batch.update(previous: previous, running: chats, confirmed: completed)
-    watch.follow(chats)
-    displayStatus()
-    if !completed.isEmpty && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+    guard !tracking.paused else { return }
+    if watch.active { watch.batch.update(previous: previous, running: chats, confirmed: completed) }
+    if watch.active || watch.hidden { watch.follow(chats) }
+    if previous.count != chats.count { displayStatus() }
+    if watch.active && !completed.isEmpty && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
       blinkMark()
     }
   }
 
   func displayStatus() {
     guard let button = item.button else { return }
-    let count = watch.active && !tracking.paused ? runningChats.count : 0
+    let count = tracking.paused ? 0 : runningChats.count
     let done = watch.active && !tracking.paused && watch.batch.completed
     let text = count > 0 ? String(count) : (done ? "●" : "")
     guard button.title != text else { return }
@@ -126,5 +205,12 @@ extension Monitor {
     ])
     let label = count > 0 ? Activity.label(count) : (done ? tr("对话已全部完成", "All chats finished") : "")
     button.setAccessibilityLabel(label.isEmpty ? "TokenWink" : "TokenWink · " + label)
+    updateStatusTip()
+  }
+
+  func updateStatusTip() {
+    let session = current.map { titles[$0.id] ?? $0.id } ?? tr("暂无会话", "No session")
+    let activity = runningChats.isEmpty ? "" : Activity.label(runningChats.count) + "\n"
+    item.button?.toolTip = activity + session + tr(" · 点击打开菜单", " · Click for menu")
   }
 }

@@ -38,13 +38,13 @@ package final class Catalog {
   private var titleIDs = Set<String>()
   private var indexDate: Date?
   package init(home: URL) { self.home = home }
-  package func lookup(_ id: String?, now: Date = Date()) -> Record? {
+  package func lookup(_ id: String?, now: Date = Date(), refreshRecent: Bool = false) -> Record? {
     if cachedID != id {
       lockAttempts = 0
       fallbackAt = .distantPast
     } else if busy {
       if now < retryAt { return current }
-    } else if now.timeIntervalSince(previous) < (current == nil && id != nil ? 0.5 : 10) {
+    } else if !refreshRecent && now.timeIntervalSince(previous) < (current == nil && id != nil ? 0.5 : 10) {
       return current
     }
     previous = now

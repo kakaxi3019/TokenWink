@@ -9,7 +9,8 @@ final class Store {
     ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
     ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
   let catalog = Catalog(home: home)
-  let routes = Routes()
+  let routes = Routes(cacheURL: FileManager.default.temporaryDirectory
+    .appendingPathComponent("io.github.kakaxi3019.TokenWink.windows"))
   let activity = Activity()
   let prices = ValueReader(root: home.appendingPathComponent("sessions"))
   let pricingQueue: OperationQueue = {
@@ -64,13 +65,35 @@ final class Monitor: NSObject, NSApplicationDelegate {
   private var transition = 0
   private var wantsPanel = false
   private var positionTimer: Timer?
+  private var cadence = FollowCadence()
   var busy = false, showing = false
   private var pricing: BlockOperation?
   private var pricedRevision = 0
   private var pricedAt = Date.distantPast
   var pricingPending: Bool { pricing != nil }
   private var windowProbe = WindowProbe()
+  var preferTop = defaults.bool(forKey: "preferTop")
   private var placement: Placement?
+  private var measuredTitle: (text: String, width: CGFloat)?
+  private var layoutArea: (window: CGRect, screen: CGRect)?
+  private var spaceTransition = SpaceTransition()
+  private let traceUntil = CommandLine.arguments.contains("--trace-follow")
+    ? ProcessInfo.processInfo.systemUptime + 300 : nil
+  private var otherApp: pid_t?
+  private var multipleDisplays = NSScreen.screens.count > 1
+  private var focus: WindowFocus?
+  private var observedAt = Date.distantPast
+  private var focusedSince = Date.distantFuture
+  private var openingWindow = false
+  private var handoffUntil: TimeInterval?
+  private var displayFrame: CGRect?
+  var needsChatPin: Bool { waiting == .unconfirmed && pin == nil && current == nil }
+  var stripScreen: NSScreen? {
+    if multipleDisplays, let displayFrame, let screen = NSScreen.screens.first(where: { $0.frame == displayFrame }) {
+      return screen
+    }
+    return panel.screen ?? NSScreen.main
+  }
   var quota: Quota?
   var milestones: Milestones?
   var source: Source {
@@ -108,6 +131,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     bar.hover = { [weak self] inside in self?.hover(inside) }
     panel.isOpaque = false
     panel.backgroundColor = .clear
+    panel.animationBehavior = .none
     panel.level = .floating
     panel.hidesOnDeactivate = false
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -134,9 +158,12 @@ final class Monitor: NSObject, NSApplicationDelegate {
     bar.contextMenu = { [weak self] event in self?.showMenu(event: event) }
     bar.dropped = { [weak self] in
       guard let self, let placement else { return }
-      let offset = placement.offset(for: panel.frame)
-      defaults.set(offset.x, forKey: placement.atTop ? "topX" : "x")
-      defaults.set(offset.y, forKey: placement.atTop ? "topY" : "y")
+      // A drop on a different monitor must not overwrite the last good offset.
+      if multipleDisplays, let display = self.displayFrame, !display.contains(CGPoint(x: panel.frame.midX, y: panel.frame.midY)) {
+        self.position()
+        return
+      }
+      placement.saveOffset(for: panel.frame, in: defaults)
     }
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
@@ -155,20 +182,54 @@ final class Monitor: NSObject, NSApplicationDelegate {
     watch.changed = { [weak self] in self?.checkBackground() }
     tracking.onChange = { [weak self] in self?.trackingChanged() }
     tracking.observe()
+    NotificationCenter.default.addObserver(
+      forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+    ) { [weak self] _ in self?.displaysChanged() }
     update()
     refresh(force: true)
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in self?.focusChanged() }
     NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      guard let self, let timer = self.positionTimer, self.otherApp == nil else { return }
+      self.windowProbe = WindowProbe()
+      let now = ProcessInfo.processInfo.systemUptime
+      self.spaceTransition.pause(at: now)
+      self.cadence.changingSpace(at: now)
+      self.hidePanel()
+      timer.tolerance = 0.01
+      timer.fireDate = Date()
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
     ) { [weak self] _ in self?.updateQuotaBorder(at: Date()) }
     scheduleTracking()
   }
 
+  private func displaysChanged() {
+    multipleDisplays = NSScreen.screens.count > 1
+    windowProbe = WindowProbe()
+    displayFrame = nil
+    placement = nil
+    layoutArea = nil
+    hover(false)
+    dismissRestoreHint()
+    scheduleTracking()
+    guard let area = stripScreen?.visibleFrame else { return }
+    for window in NSApp.windows where window.isVisible && window.canBecomeKey && !window.isSheet {
+      if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(window.frame) }) {
+        window.setFrameOrigin(DisplayLayout.centered(window.frame.size, on: area).origin)
+      }
+    }
+  }
+
   private func trackingChanged() {
     if tracking.paused {
       watch.stop()
+      watch.batch = BackgroundBatch()
+      runningChats.removeAll()
       displayStatus()
       scan?.cancel()
       if pricing != nil {
@@ -184,13 +245,11 @@ final class Monitor: NSObject, NSApplicationDelegate {
       idleCount = 0
       nextRefresh = .distantPast
       windowProbe = WindowProbe()
-      if watch.active {
-        watch.follow(runningChats)
-        displayStatus()
-      }
+      update()
       if let menu = openChats { syncChats(menu) }
     }
     scheduleTracking()
+    if !tracking.paused && watch.active { refresh(force: true) }
   }
 
   private func focusChanged() {
@@ -208,27 +267,49 @@ final class Monitor: NSObject, NSApplicationDelegate {
     focusDelay?.invalidate()
     focusDelay = nil
     let front = NSWorkspace.shared.frontmostApplication
+    let own = front?.processIdentifier == getpid()
+    otherApp = multipleDisplays && !own && front?.bundleIdentifier != codexID
+      && visibility.pid != nil && wantsPanel && !defaults.bool(forKey: "hidden")
+      ? front?.processIdentifier : nil
+    if front?.bundleIdentifier == codexID { focusedSince = Date() }
+    else { focusedSince = .distantFuture }
     visibility.focus(codex: front?.bundleIdentifier == codexID ? front?.processIdentifier : nil,
-      own: front?.processIdentifier == getpid())
+      own: own || otherApp != nil)
     positionTimer?.invalidate()
     positionTimer = nil
+    cadence = FollowCadence()
     guard !tracking.paused else { return }
-    position()
+    // Activation can precede the sidebar's new route by a frame or more.
+    // Keep the strip hidden until the first short tick samples both together.
+    if watch.active, front?.bundleIdentifier == codexID, focus != nil, pin == nil,
+      !defaults.bool(forKey: "hidden") {
+      hidePanel()
+      cadence.resumed(at: ProcessInfo.processInfo.systemUptime)
+    } else {
+      position()
+    }
     guard !defaults.bool(forKey: "hidden"), visibility.pid != nil
     else { return }
-    positionTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) {
+    let timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) {
       [weak self] timer in
       guard let self else { return }
       self.position()
       self.refreshClock()
       self.refresh()
-      // While idle, coalesce window probes. Activation and hover still use AppKit events.
-      if (self.watch.active || self.idleCount >= 10) && !self.details.isVisible && NSEvent.pressedMouseButtons == 0 {
-        timer.fireDate = Date().addingTimeInterval(0.8)
-      }
+      self.scheduleNextProbe(timer)
     }
-    positionTimer?.tolerance = 0.08
+    positionTimer = timer
+    scheduleNextProbe(timer)
   }
+
+  private func scheduleNextProbe(_ timer: Timer) {
+    guard timer.isValid else { return }
+    let idle = (watch.active || idleCount >= 10) && !details.isVisible && NSEvent.pressedMouseButtons == 0
+    let delay = cadence.interval(at: ProcessInfo.processInfo.systemUptime, idle: idle)
+    timer.tolerance = delay < 0.4 ? 0.01 : 0.08
+    if delay != 0.4 { timer.fireDate = Date().addingTimeInterval(delay) }
+  }
+
   private func hidePanel() { setPanel(false, immediate: true) }
 
   private func setPanel(_ show: Bool, immediate: Bool = false) {
@@ -236,7 +317,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     wantsPanel = show
     transition += 1
     let ticket = transition
-    panel.ignoresMouseEvents = !show
+    panel.ignoresMouseEvents = !show || handoffUntil != nil
     let animate = !immediate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     if show {
       if !panel.isVisible {
@@ -263,6 +344,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   }
 
   func obstructsDialog(_ frame: NSRect) -> Bool {
+    if otherApp != nil && windowProbe.snapshot.above.contains(where: { $0.intersects(frame) }) { return true }
     guard NSApp.isActive else { return false }
     return NSApp.windows.contains { w in
       w !== panel && w !== details && w.isVisible && !w.isMiniaturized
@@ -270,23 +352,178 @@ final class Monitor: NSObject, NSApplicationDelegate {
     }
   }
 
+  private func endIndependentDisplay() {
+    otherApp = nil
+    visibility.focus(codex: nil, own: false)
+    positionTimer?.invalidate()
+    positionTimer = nil
+    hidePanel()
+    setBackground(true)
+  }
+
+  private func checkWindows(_ next: WindowFocus?, sampledAt: Date) {
+    observedAt = sampledAt
+    let old = focus
+    guard old != next else {
+      if let handoffUntil, ProcessInfo.processInfo.systemUptime >= handoffUntil {
+        finishHandoff()
+        update()
+      }
+      return
+    }
+    focus = next
+    if old?.id != next?.id {
+      focusedSince = otherApp == nil ? sampledAt : .distantFuture
+      openingWindow = next?.appeared(after: old) == true
+    }
+    let multi = (next?.count ?? 0) > 1 || (old?.count ?? 0) > 1
+    if otherApp == nil && multi {
+      cadence.switched(at: ProcessInfo.processInfo.systemUptime, opening: openingWindow)
+    }
+    guard pin == nil else { return }
+    let switched = old?.id != next?.id || old?.title != next?.title
+    let uncertain = (next?.count ?? 0) > 1 && (old?.count == 1 || old?.copies != next?.copies)
+    scan?.cancel()
+    if (switched || uncertain) && (old != nil || (next?.count ?? 0) > 1) {
+      beginHandoff((next?.count ?? 0) > 1 ? .identifying : .loading, deferLabel: multi && otherApp == nil)
+      update()
+    }
+    nextRefresh = .distantPast
+    refresh(force: true)
+  }
+
+  // Never carry old counters into a new foreground view. Keep the panel's
+  // size while the first incremental read validates the latest route.
+  private func beginHandoff(_ state: Waiting, deferLabel: Bool) {
+    hover(false)
+    if deferLabel && data != nil {
+      handoffUntil = ProcessInfo.processInfo.systemUptime + 0.12
+      bar.isHidden = true
+      panel.ignoresMouseEvents = true
+    }
+    current = nil
+    data = nil
+    quota = nil
+    waiting = state
+  }
+
+  private func finishHandoff() {
+    handoffUntil = nil
+    bar.isHidden = false
+    panel.ignoresMouseEvents = !wantsPanel
+  }
+
+  // Opt-in local test stream only. No titles, messages, paths or persistent IDs.
+  private func traceFollow() {
+    guard let traceUntil, ProcessInfo.processInfo.systemUptime < traceUntil,
+      let focus, !preview else { return }
+    let frame = panel.frame
+    let counts = mode == "turn" ? data?.turn : mode == "last" ? data?.last : data?.sessionTotal
+    let fields = [counts?.input, counts?.output, counts?.cache, data?.context?.used, data?.context?.limit]
+    let numbers = fields.map { String($0 ?? -1) }.joined(separator: " ")
+    let line = "\(Date().timeIntervalSince1970) \(focus.id) \(focus.count) \(frame.midX) \(frame.minY) \(mode) \(numbers)\n"
+    try? FileHandle.standardError.write(contentsOf: Data(line.utf8))
+  }
+
+  // Window metadata is optional. Never size for a pinned chat in another window.
+  private var windowTitleWidth: CGFloat {
+    let text: String
+    if let title = focus?.title, !title.isEmpty, title != "Codex", title != "ChatGPT" {
+      text = title
+    } else if pin == nil, let current, let title = titles[current.id], !title.isEmpty {
+      text = title
+    } else {
+      return 192
+    }
+    if let measuredTitle, measuredTitle.text == text { return measuredTitle.width }
+    let width = ceil((String(text.prefix(64)) as NSString).size(withAttributes: [
+      .font: NSFont.systemFont(ofSize: 13, weight: .semibold)
+    ]).width)
+    measuredTitle = (text, width)
+    return width
+  }
+
+  // Apply width and anchor together so asynchronous usage updates cannot leave
+  // a resized strip hanging off its previous left edge for a full tracking tick.
+  private func alignPanel(_ size: CGSize) {
+    guard let (window, screen) = layoutArea, !bar.dragged || NSEvent.pressedMouseButtons == 0 else {
+      if panel.frame.size != size { panel.setContentSize(size) }
+      return
+    }
+    let layout = Placement(window: window, screen: screen, size: size, preferTop: preferTop)
+    placement = layout
+    let offset = layout.savedOffset(in: defaults)
+    let p = layout.safeOrigin(offset: offset, window: window, protect: multipleDisplays,
+      titleWidth: windowTitleWidth)
+    let old = panel.frame
+    if old.size != size || abs(old.minX - p.x) >= 1 || abs(old.minY - p.y) >= 1 {
+      if old.size == size { hover(false) }
+      panel.setFrame(CGRect(origin: p, size: size), display: false)
+    }
+  }
+
   func position() {
     guard !showing, !tracking.paused, focusDelay == nil else { return }
     let hidden = defaults.bool(forKey: "hidden")
-    let target = hidden ? nil : visibility.pid.flatMap { windowProbe.target(Int($0)) }
-    setBackground(visibility.background(hidden: hidden, hasWindow: target != nil))
-    guard let r = target else {
+    let screens = NSScreen.screens
+    let sampledAt = Date()
+    windowProbe.stripID = wantsPanel && panel.isVisible ? CGWindowID(clamping: panel.windowNumber) : 0
+    let target = hidden ? nil : visibility.pid.flatMap { pid in
+      multipleDisplays
+        ? windowProbe.desktop(Int(pid), other: otherApp, top: screens.first?.frame.maxY ?? 0)
+        : windowProbe.target(Int(pid))
+    }
+    // During a slide even the target can temporarily be off every screen.
+    // Hide immediately, before the missing-window path can start a fade.
+    let now = ProcessInfo.processInfo.systemUptime
+    if windowProbe.stripID != 0, visibility.pid != nil, !hidden,
+      spaceTransition.sliding(center: windowProbe.snapshot.stripCenterX, expected: panel.frame.midX,
+        dragging: NSEvent.pressedMouseButtons != 0, now: now) {
+      cadence.changingSpace(at: now)
+      hidePanel()
+      return
+    }
+    let destination = target.flatMap { r -> NSScreen? in
+      guard screens.count > 1 else { return screens.first }
+      return DisplayLayout.index(for: r, screens: screens.map(\.frame), previous: displayFrame)
+        .map { screens[$0] }
+    }
+    guard let r = target, let display = destination else {
+      if otherApp != nil { endIndependentDisplay(); return }
+      setBackground(visibility.background(hidden: hidden, hasWindow: false), hidden: hidden)
       setPanel(false, immediate: hidden)
       return
     }
+    if otherApp != nil && (!windowProbe.snapshot.sameWindow || !DisplayLayout.independent(
+      screen: display.frame, window: r, front: windowProbe.snapshot.foreground, above: windowProbe.snapshot.above)) {
+      endIndependentDisplay()
+      return
+    }
+    if let candidate = windowProbe.snapshot.focus {
+      let placeholder = spaceTransition.deferWindow(candidate.id, previous: focus?.id,
+        frame: r, screen: display.frame, now: now)
+      if placeholder { spaceTransition.pause(at: now) }
+      if placeholder || spaceTransition.settling(candidate.id, frame: r, now: now) {
+        cadence.changingSpace(at: now)
+        hidePanel()
+        return
+      }
+    }
+    displayFrame = display.frame
+    let screen = display.visibleFrame
+    layoutArea = (r, screen)
+    // Background tracking only checks completion. Even the same window can
+    // have navigated or received more tokens before it becomes visible again.
+    if watch.active {
+      scan?.cancel()
+      beginHandoff(.loading, deferLabel: true)
+      nextRefresh = .distantPast
+      setBackground(false)
+    }
+    checkWindows(windowProbe.snapshot.focus, sampledAt: sampledAt)
+    let pointer = NSEvent.mouseLocation
+    if otherApp == nil { cadence.trackControls(pointer: pointer, window: r, at: now) }
     if NSEvent.pressedMouseButtons != 0 { return }
-    guard
-      let screen = NSScreen.screens.max(by: { a, b in
-        let x = a.frame.intersection(r)
-        let y = b.frame.intersection(r)
-        return x.width * x.height < y.width * y.height
-      })?.visibleFrame
-    else { return }
     let small = r.width < 754 || CommandLine.arguments.contains("--narrow")
     let available = min(small ? 352 : 850, max(300, min(screen.width, r.width) - 40))
     if small != narrow || stripLimit != available {
@@ -294,40 +531,67 @@ final class Monitor: NSObject, NSApplicationDelegate {
       narrow = small
       update()
     }
-    let layout = Placement(window: r, screen: screen, size: panel.frame.size)
-    placement = layout
-    let yKey = layout.atTop ? "topY" : "y"
-    let offset = defaults.object(forKey: yKey).map { _ in
-      CGPoint(
-        x: defaults.double(forKey: layout.atTop ? "topX" : "x"), y: defaults.double(forKey: yKey))
+    alignPanel(panel.frame.size)
+    if otherApp != nil && obstructsDialog(panel.frame) {
+      endIndependentDisplay()
+      return
     }
-    let p = layout.origin(offset: offset)
-    // AppKit can round a half-point anchor. Avoid moving an already aligned
-    // panel on every tick, which also cancels pending hover transitions.
-    if abs(panel.frame.minX - p.x) >= 1 || abs(panel.frame.minY - p.y) >= 1 {
-      hover(false)
-      panel.setFrameOrigin(p)
+    if obstructsDialog(panel.frame) {
+      setBackground(false, hidden: true)
+      hidePanel()
+      return
     }
-    if obstructsDialog(panel.frame) { hidePanel(); return }
+    if watch.hidden { setBackground(false) }
     setPanel(true)
     if details.isVisible && obstructsDialog(details.frame) { hover(false) }
     // A resize or Space change can put a stationary pointer on the strip
     // without delivering a tracking-area enter or exit event.
-    let inside = panel.frame.contains(NSEvent.mouseLocation)
+    let inside = panel.frame.contains(pointer)
     if inside && !details.isVisible && hoverTimer?.isValid != true { hover(true) }
     if !inside && details.isVisible { hover(false) }
   }
   func refresh(force: Bool = false) {
-    guard !tracking.paused, !busy, force || (panel.isVisible && Date() >= nextRefresh) else { return }
+    guard !tracking.paused, !busy, force || panel.isVisible else { return }
+    let routeOnly = !force && Date() < nextRefresh
+    let now = ProcessInfo.processInfo.systemUptime
+    let resuming = cadence.resuming(at: now)
+    let identifying = (waiting == .identifying || waiting == .unconfirmed) && cadence.probing(at: now)
+    if routeOnly {
+      guard !watch.active, otherApp == nil, pin == nil, resuming || identifying else { return }
+    }
     let token = Progress(totalUnitCount: 1)
     scan = token
     busy = true
     let previousChats = runningChats
     let background = watch.active
     let fixed = pin
+    let focus = self.focus, since = focusedSince, sample = observedAt
+    let opening = openingWindow
     let store = self.store
-    DispatchQueue.global(qos: .utility).async {
-      let selected = fixed ?? store.routes.poll()
+    let previousID = current?.id
+    let handoff = handoffUntil != nil || (!background && fixed == nil && (resuming || identifying))
+    DispatchQueue.global(qos: handoff ? .userInitiated : .utility).async {
+      let selected = fixed ?? store.routes.poll(focus: focus, home: Store.home, since: since, observedAt: sample)
+      // A brief route check that finds no navigation never needs SQLite,
+      // activity, pricing or quota work, even when titles are unavailable.
+      if routeOnly && selected == previousID {
+        DispatchQueue.main.async {
+          if token.isCancelled { self.finishCancelledScan(); return }
+          self.busy = false
+          self.scan = nil
+        }
+        return
+      }
+      if handoff, previousID != nil, selected != previousID {
+        DispatchQueue.main.async {
+          guard !token.isCancelled, self.scan === token, self.pin == nil else { return }
+          self.beginHandoff(.loading, deferLabel: true)
+        }
+      }
+      if token.isCancelled {
+        DispatchQueue.main.async { self.finishCancelledScan() }
+        return
+      }
       let record = store.catalog.lookup(selected)
       let reader = record.map { store.activity.reader(for: $0.url) }
       let raw = reader.flatMap { reader -> Usage? in
@@ -337,7 +601,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
           if token.isCancelled { return true }
           if fixed == nil && reader.bytesRead >= checkAt {
             checkAt = reader.bytesRead + 4 * 1024 * 1024
-            if store.routes.poll() != selected {
+            if store.routes.poll(focus: focus, home: Store.home, since: since, observedAt: sample) != selected {
               token.cancel()
               return true
             }
@@ -349,17 +613,18 @@ final class Monitor: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { self.finishCancelledScan() }
         return
       }
+      let resumeRead = reader?.deferredURL != nil
       let active = reader?.active(at: Date()) == true
       let status: Waiting
       if record == nil && !FileManager.default.isReadableFile(atPath: Store.home.path) {
         status = .missingHome
       } else if selected == nil {
-        status = .openChat
+        status = focus?.unresolved(after: sample.timeIntervalSince(since), opening: opening) ?? .openChat
       } else if record == nil && store.catalog.waitingForIndex {
         status = .loading
       } else if record == nil {
         status = fixed == nil ? .unavailable : .lostPin
-      } else if reader?.deferredURL != nil {
+      } else if resumeRead {
         status = .loading
       } else if reader?.unavailable == true {
         status = .unavailable
@@ -378,9 +643,15 @@ final class Monitor: NSObject, NSApplicationDelegate {
       let running = store.activity.snapshot(
         list.filter { !$0.isAgent }.map { $0.url }, selected: chosen?.url,
         active: active && chosen?.isAgent == false, usage: raw,
-        now: Date(), force: background)
+        now: Date(), force: background || (force && previousChats.isEmpty))
       let completed = store.activity.completions(for: previousChats)
       let report = store.feed.latest(list, current: chosen?.url, sample: raw?.quota)
+      // A navigation can arrive while SQLite is busy or a branch is being read.
+      // Recheck the incremental cursor before revealing a switched window.
+      if handoff, !token.isCancelled, fixed == nil, selected != nil,
+        store.routes.poll(focus: focus, home: Store.home, since: since, observedAt: sample) != selected {
+        token.cancel()
+      }
       let index = store.catalog.titles
       let stats = store.catalog.milestones
       DispatchQueue.main.async {
@@ -390,6 +661,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
         }
         self.busy = false
         self.scan = nil
+        let switching = self.handoffUntil != nil
+        if switching { self.finishHandoff() }
+        if chosen != nil { self.openingWindow = false }
         self.recent = list
         let countChanged = self.runningChats.count != running.count
         let oldClock = self.currentClock
@@ -399,10 +673,11 @@ final class Monitor: NSObject, NSApplicationDelegate {
           self.current == chosen && self.data == values && self.quota == report
           && self.waiting == status && !countChanged && oldClock?.start == self.currentClock?.start
         self.idleCount = unchanged ? min(10, self.idleCount + 1) : 0
-        self.nextRefresh = Date().addingTimeInterval(self.idleCount >= 10 ? 1.5 : 0.65)
+        self.nextRefresh = resumeRead ? .distantPast
+          : Date().addingTimeInterval(self.idleCount >= 10 ? 1.5 : 0.65)
         let minute = Int(Date().timeIntervalSince1970 / 60)
         guard
-          !unchanged || self.titles != index
+          switching || !unchanged || self.titles != index
             || Date() >= self.borderDeadline || self.lastMinute != minute || self.milestones != stats
         else { return }
         self.waiting = status
@@ -480,6 +755,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   }
 
   func update() {
+    guard handoffUntil == nil else { return }
     let now = Date()
     lastClockSecond = currentClock?.seconds(at: now)
     let s = summary(now: now)
@@ -487,13 +763,14 @@ final class Monitor: NSObject, NSApplicationDelegate {
     let width = ceil(measured.width) + 32
     let h = ceil(measured.height) + 2
     let size = NSSize(width: width, height: max(30, h + 12))
-    if size != panel.frame.size { panel.setContentSize(size) }
+    if size != panel.frame.size { alignPanel(size) }
     updateQuotaBorder(at: now)
     label.maximumNumberOfLines = 0
     label.usesSingleLineMode = false
     label.lineBreakMode = .byClipping
     label.frame = NSRect(x: 4, y: floor((size.height - h) / 2), width: width - 8, height: h)
     label.attributedStringValue = s
+    if traceUntil != nil { traceFollow() }
     let spoken = (showsPin && data != nil ? tr("已锁定会话，", "Pinned chat, ") : "")
       + s.string.replacingOccurrences(of: "\u{FFFC}", with: "")
     label.setAccessibilityLabel(([spoken] + overflow).joined(separator: ", "))
@@ -511,9 +788,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       }
       NSApp.terminate(nil)
     }
-    item.button?.toolTip =
-      (current.map { titles[$0.id] ?? $0.id } ?? tr("暂无会话", "No session"))
-      + tr(" · 点击打开菜单", " · Click for menu")
+    updateStatusTip()
   }
   func toggleScope() {
     if data == nil {

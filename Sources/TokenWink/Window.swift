@@ -14,48 +14,34 @@ func exact(_ n: Int) -> String {
 // Keep the previous window as a search boundary, never as cached geometry.
 // Include everything above it so another Codex window can take focus immediately.
 struct WindowProbe {
-  private var anchor = kCGNullWindowID
+  var stripID: CGWindowID = 0
+  private(set) var snapshot = DesktopSnapshot()
+
+  mutating func desktop(_ pid: Int, other: pid_t?, top: CGFloat) -> CGRect? {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0)
+      as NSArray? else { snapshot = DesktopSnapshot(); return nil }
+    return snapshot.read(list, pid: pid, other: other, top: top, stripID: stripID)
+  }
 
   static func multipleWindows() -> Bool {
     guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: codexID).first?.processIdentifier,
       let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0) as NSArray?
     else { return false }
     var found = false
-    for case let w as NSDictionary in windows where bounds(w, pid: Int(pid)) != nil {
+    for case let w as NSDictionary in windows where DesktopSnapshot.bounds(w, pid: Int(pid)) != nil {
       if found { return true }
       found = true
     }
     return false
   }
 
-  private static func bounds(_ w: NSDictionary, pid: Int) -> CGRect? {
-    guard w["kCGWindowOwnerPID"] as? Int == pid, w["kCGWindowLayer"] as? Int == 0,
-      w["kCGWindowIsOnscreen"] as? Bool == true, let b = w["kCGWindowBounds"] as? [String: Any],
-      let r = CGRect(dictionaryRepresentation: b as CFDictionary), r.width > 380, r.height > 260
-    else { return nil }
-    return r
-  }
-
   mutating func target(_ pid: Int) -> NSRect? {
-    if anchor != kCGNullWindowID, let rect = find(pid, above: anchor) { return rect }
-    anchor = kCGNullWindowID
-    return find(pid, above: kCGNullWindowID)
-  }
-
-  private mutating func find(_ pid: Int, above id: CGWindowID) -> NSRect? {
-    let options: CGWindowListOption =
-      id == kCGNullWindowID
-      ? [.optionOnScreenOnly, .excludeDesktopElements]
-      : [.optionOnScreenAboveWindow, .optionIncludingWindow, .excludeDesktopElements]
-    guard let windows = CGWindowListCopyWindowInfo(options, id) as NSArray? else { return nil }
-    for case let w as NSDictionary in windows {
-      guard let r = Self.bounds(w, pid: pid) else { continue }
-      anchor = w["kCGWindowNumber"] as? CGWindowID ?? kCGNullWindowID
-      return NSRect(
-        x: r.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - r.maxY, width: r.width,
-        height: r.height)
-    }
-    return nil
+    let id = snapshot.boundary
+    let top = NSScreen.screens.first?.frame.maxY ?? 0
+    if id != kCGNullWindowID, let windows = CGWindowListCopyWindowInfo(
+      [.optionOnScreenAboveWindow, .optionIncludingWindow, .excludeDesktopElements], id) as NSArray?,
+      let r = snapshot.read(windows, pid: pid, other: nil, top: top, stripID: stripID) { return r }
+    return desktop(pid, other: nil, top: top)
   }
 }
 class Strip: NSView {

@@ -70,6 +70,9 @@ extension Monitor {
     func part(_ str: String, _ color: NSColor) -> NSAttributedString {
       NSAttributedString(string: str, attributes: [.font: font, .foregroundColor: color])
     }
+    if needsChatPin || waiting == .identifying {
+      return part(waiting.message, palette.ink)
+    }
     let activity = runningChats.isEmpty ? nil : "● " + Activity.label(runningChats.count)
     let selectedFields = fields
     stripShowsTime = selectedFields.contains(.turnDuration)
@@ -341,13 +344,9 @@ extension Monitor {
     let two = card.quota?.windows.count == 2 && card.quota?.isStale(at: now) == false
     let size = NSSize(width: 382, height: (two ? 393 : 347) + card.extraHeight + card.modelHeight + card.timingHeight + card.chatHeight)
     details.setContentSize(size)
-    guard let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
+    guard let screen = stripScreen?.visibleFrame else { return }
     let r = panel.frame
-    let y = r.minY - screen.minY >= size.height + 8 ? r.minY - size.height - 8 : r.maxY + 8
-    details.setFrameOrigin(
-      NSPoint(
-        x: max(screen.minX, min(screen.maxX - size.width, r.midX - size.width / 2)),
-        y: max(screen.minY, min(screen.maxY - size.height, y))))
+    details.setFrameOrigin(DisplayLayout.card(size, near: r, in: screen).origin)
     card.needsDisplay = true
     if !preview && !obstructsDialog(details.frame) { details.orderFrontRegardless() }
   }

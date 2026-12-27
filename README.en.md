@@ -110,7 +110,9 @@ The installer compiles and ad hoc signs the app locally, installs it in `~/Appli
 
 ## Reading the bar
 
-Open a local thread and wait for a model call to finish. The bar appears near the frontmost Codex window. When there is no room below the window, the bar moves to the top to keep the composer clear. Drag to reposition it. Top and bottom positions are saved separately. Right-click the bar or click the T icon in the menu bar. Choose Scope to view the last model call.
+Open a local thread and wait for a model call to finish. Right-click the bar or click the T icon in the menu bar. Choose Scope to view the last model call.
+
+The bar sits below Codex by default and moves up when space is tight. Choose **Appearance → Show bar above window** to keep it at the top. If it can’t fit above the window, it moves just inside the top edge and tries to avoid the title and buttons. **Reset position** clears drag offsets and keeps this setting.
 
 | Label | Meaning |
 | --- | --- |
@@ -127,12 +129,14 @@ Context-only compaction records update the context gauge without replacing the l
 
 The app reads window geometry and local files. It takes no screenshots, sends no telemetry and does not modify Codex. Local files can contain prompts and tool responses. Titles appear in the menu. Preferences store position, display options and a pinned thread ID.
 
-When you open an export or preview from Codex, the strip stays with Codex. It hides temporarily if the dialog overlaps it.
+On multiple displays, the strip can stay visible when you work on another screen if Codex and the strip remain unobstructed. When you open an export or preview from Codex, the strip stays with Codex. It hides temporarily if the dialog overlaps it.
 
-When Codex is minimized or in the background, the menu bar shows the number of tracked chats still running. The T blinks once on confirmed completion and shows a green dot when all tracked chats finish. Returning to Codex clears the dot. Reduce Motion disables the blink. Interruptions and timeouts never trigger completion alerts.
+The number next to the T in the menu bar shows how many tracked chats are running, whether Codex is in the foreground or background. The number disappears at zero. If you hide the strip, local file changes keep the count up to date without periodic polling.
+
+Completion alerts appear only when Codex is minimized or in the background. The T blinks once when a turn finishes and shows a green dot when all tracked chats finish. Returning to Codex clears the dot. Reduce Motion disables the blink. Interruptions and timeouts never trigger completion alerts.
 
 The strip shows the number of running chats. Token totals still apply only to the selected or pinned chat. Right-click → Chat for per-turn calls and tokens. TokenWink checks up to 12 recent chats in addition to the tracked chat and caches background results for about two seconds. Running chats take priority over idle rows. A started turn counts if its log changed within five minutes and no completion or interruption was recorded. Each scan reads up to 16 MiB per file. Long tasks may lack an indicator. Saved logs can remain readable after sign-out. Plan snapshots do not confirm current sign-in.
 
-Navigation detection relies on undocumented events in `~/Library/Logs/com.openai.codex/`. It can miss focus changes across windows. Reopen a conversation or pin it from the menu if the bar does not follow. Live usage comes from uncompressed session JSONL, a read-only state database and the title index in `~/.codex` or the app process's CODEX_HOME. Remote-only sessions and changed log formats may have no data. This project is unaffiliated with OpenAI.
+Navigation detection relies on undocumented events in `~/Library/Logs/com.openai.codex/`. One strip follows the frontmost Codex window. TokenWink uses available window titles or local Codex window events and reuses verified matches without waiting for a reply. If “Identifying chat…” changes to “Chat unconfirmed”, switch chats in that window or right-click to pin one. Pinning keeps the same chat selected across windows. Live usage comes from uncompressed session JSONL, a read-only state database and the title index in `~/.codex` or the app process's CODEX_HOME. Remote-only sessions and changed log formats may have no data. This project is unaffiliated with OpenAI.
 
 To update a source installation, run `git pull --ff-only` and repeat the installation command. To uninstall, run `scripts/manage.sh uninstall` from this checkout. This removes the user agent and preferences and moves the installed app to temporary storage. Your Codex files and source checkout are preserved.

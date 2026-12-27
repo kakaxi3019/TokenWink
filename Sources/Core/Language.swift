@@ -19,9 +19,11 @@ package func tr(_ chinese: String, _ english: String) -> String {
 }
 
 package enum Waiting: Equatable {
-  case loading, missingHome, working, openChat, firstCall, unavailable, lostPin
+  case loading, identifying, unconfirmed, missingHome, working, openChat, firstCall, unavailable, lostPin
   package var message: String {
     switch self {
+    case .identifying: return tr("正在识别会话…", "Identifying chat…")
+    case .unconfirmed: return tr("未确认会话 · 右键选择", "Chat unconfirmed · Right-click to select")
     case .missingHome:
       return tr("无法读取 Codex 目录 · 右键查看帮助", "Codex folder unavailable · Right-click for help")
     case .working: return tr("进行中 · 等待用量数据", "In progress · Waiting for usage")

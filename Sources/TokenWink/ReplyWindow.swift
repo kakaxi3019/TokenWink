@@ -6,6 +6,12 @@ import UniformTypeIdentifiers
 extension Monitor {
   @MainActor @objc func openExport(_ sender: NSMenuItem) {
     guard let chat = sender.representedObject as? Record else { return }
+    func place(_ window: NSWindow) {
+      guard panel.isVisible, NSScreen.screens.count > 1, let screen = stripScreen else { return }
+      if window.screen != screen || !window.isVisible {
+        window.setFrameOrigin(DisplayLayout.centered(window.frame.size, on: screen.visibleFrame).origin)
+      }
+    }
     if let open = exportWindow, open.file != chat.url || open.saved != nil, !open.saving,
       open.window.attachedSheet == nil
     {
@@ -18,6 +24,7 @@ extension Monitor {
         open.reload()
       }
       if open.window.isMiniaturized { open.window.deminiaturize(nil) }
+      place(open.window)
       open.window.makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)
       return
@@ -26,6 +33,7 @@ extension Monitor {
     dialog.onClose = { [weak self] in self?.exportWindow = nil }
     exportWindow = dialog
     dialog.window.center()
+    place(dialog.window)
     dialog.window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
   }

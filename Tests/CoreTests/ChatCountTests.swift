@@ -4,6 +4,25 @@ import XCTest
 @testable import Core
 
 extension CoreTests {
+  func testNewLogCanRefreshRecentChatsWithoutChangingTheSelection() throws {
+    let folder = dir.appendingPathComponent("sessions")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let selected = folder.appendingPathComponent("rollout-2026-12-26T17-39-50-\(id).jsonl")
+    let next = folder.appendingPathComponent("rollout-2026-12-26T17-39-51-\(UUID()).jsonl")
+    try event().write(to: selected)
+    let catalog = Catalog(home: dir)
+    let now = Date()
+    XCTAssertEqual(catalog.lookup(id, now: now)?.id, id)
+    let started = #"{"type":"event_msg","payload":{"type":"task_started","turn_id":"a"}}"#
+    try Data((started + "\n").utf8).write(to: next)
+    _ = catalog.lookup(id, now: now)
+    XCTAssertEqual(catalog.recent.map(\.id), [id])
+    XCTAssertEqual(catalog.lookup(id, now: now, refreshRecent: true)?.id, id)
+    let running = Activity().snapshot(catalog.recent.map(\.url), selected: nil,
+      active: false, usage: nil, now: now, force: true)
+    XCTAssertEqual(running.keys.map(\.lastPathComponent), [next.lastPathComponent])
+  }
+
   func testAgentsDoNotDisplaceRunningChats() throws {
     let folder = dir.appendingPathComponent("sessions")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

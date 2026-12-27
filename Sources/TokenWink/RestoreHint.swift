@@ -9,7 +9,7 @@ extension Monitor {
 
   func showRestoreHint() {
     guard defaults.bool(forKey: "hidden"), !defaults.bool(forKey: "restoreHintShown"),
-      let button = item.button, let screen = button.window?.screen ?? NSScreen.main
+      let button = item.button, let screen = stripScreen ?? button.window?.screen
     else { return }
 
     let title = NSTextField(labelWithString: tr("浮条已隐藏", "Bar hidden"))
