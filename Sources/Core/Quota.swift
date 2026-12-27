@@ -150,35 +150,51 @@ package final class QuotaFeed {
           next[url] = saved
           continue
         }
+        if let reader = activity?.existingReader(for: url), reader.lastStamp == stamp {
+          if reader.invalidatesSharedQuota(stamp) {
+            next[url] = Snapshot(stamp: stamp, quota: nil)
+            continue
+          }
+          if let sample = reader.sharedQuota(at: stamp) {
+            next[url] = Snapshot(stamp: stamp, quota: sample)
+            continue
+          }
+        }
         guard let file = try? FileHandle(forReadingFrom: url) else { continue }
         defer { try? file.close() }
         guard let n = try? file.seekToEnd() else { continue }
         do { try file.seek(toOffset: n > 65536 ? n - 65536 : 0) } catch { continue }
         guard let data = try? file.read(upToCount: 65536) else { continue }
-        var q: Quota?
+        var scan = QuotaScan()
         for line in data.logLines().reversed() {
-          guard let event = LogEvent.read(line), event.payload.type == "token_count" else { continue }
-          if event.payload.clearsQuota { break }
-          q = event.quota(from: line)
-          if q != nil { break }
+          guard let event = LogEvent.read(line) else {
+            if line.hasSettingsHeader { scan.clear(); break }
+            continue
+          }
+          scan.consume(event, line: line)
+          if scan.complete { break }
         }
-        next[url] = Snapshot(stamp: stamp, quota: q)
+        // A clipped tail may omit a provider switch. Without the full
+        // cursor's answer require independent evidence in that tail.
+        scan.finish(with: .init(), requireOrigin: n > data.count)
+        next[url] = Snapshot(stamp: stamp, quota: scan.sample)
       }
       cache = next
     }
     var local = sample
-    if previous?.stamp == nil, let prior = previous?.quota, prior.planID == planID,
+    // A timestamp can only settle competing reports from the same file version.
+    // Normal foreground updates reuse the stamp already read by UsageReader.
+    let stamp = activity?.existingReader(for: active.url)?.lastStamp ?? LogFileStamp(active.url)
+    if previous?.stamp == stamp, let prior = previous?.quota, prior.planID == planID,
       prior.timestamp > sample.timestamp, prior.timestamp <= now
     {
       local = prior
     }
-    // A selected chat is already read by UsageReader. Revalidate its file
-    // normally on the next background pass if the user switches away.
-    cache[active.url] = local.timestamp <= now ? Snapshot(stamp: nil, quota: local) : nil
+    cache[active.url] = local.timestamp <= now ? Snapshot(stamp: stamp, quota: local) : nil
     var best = local
     for record in eligible {
-      guard let candidate = cache[record.url]?.quota else { continue }
-      if activity?.existingReader(for: record.url)?.invalidatesSharedQuota == true {
+      guard let entry = cache[record.url], let candidate = entry.quota else { continue }
+      if activity?.existingReader(for: record.url)?.invalidatesSharedQuota(entry.stamp) == true {
         cache[record.url] = nil
         continue
       }

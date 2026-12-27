@@ -140,7 +140,11 @@ private struct Ledger {
     let verifiedHeader = continuation
     continuation = false
     guard let event = LogEvent.read(line) else {
-      if verifiedHeader || (line.count >= 262144 && line.hasContextHeader) {
+      if line.hasSettingsHeader {
+        provider = nil
+        contextID = nil
+        model = nil
+      } else if verifiedHeader || (line.count >= 262144 && line.hasContextHeader) {
         contextID = nil
         model = nil
       }
@@ -159,7 +163,7 @@ private struct Ledger {
     case "turn_context":
       contextID = p.turn_id
       model = p.model
-    case "event_msg":
+    case "event_msg", nil:
       switch p.type {
       case "task_started":
         baseline = previous
@@ -167,7 +171,12 @@ private struct Ledger {
         if contextID?.isEmpty != false || contextID != p.turn_id { model = nil }
         contextID = nil
       case "thread_settings_applied":
-        guard let d = p.thread_settings else { return }
+        guard let d = p.thread_settings else {
+          provider = nil
+          model = nil
+          contextID = nil
+          return
+        }
         if let next = d.model_provider_id, next != provider { model = nil }
         provider = d.model_provider_id ?? provider
         model = d.model ?? model
@@ -176,6 +185,16 @@ private struct Ledger {
           let last = info.last_token_usage.counts, total != previous
         else { return }
         let delta: Counts? = previous == nil ? total : previous.flatMap { total.minus($0) }
+        if previous == nil && last.sum == 0 {
+          // An initial compaction supplies a baseline, not a billable call.
+          if total.sum > 0 {
+            value.session = nil
+            value.sessionCalls = nil
+          }
+          baseline = total
+          previous = total
+          return
+        }
         previous = total
         contextID = nil
         guard last.sum > 0, delta == last else {

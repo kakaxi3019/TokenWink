@@ -35,8 +35,9 @@ extension Monitor {
   var modelInfo: (model: String?, effort: String?) {
     let recent = data?.settings
     let indexed = current?.settings
-    let model = recent?.model ?? indexed?.model
-    let fallback = model == indexed?.model ? indexed?.effort : nil
+    // A provider-only change explicitly clears the old model.
+    let model = recent == nil ? indexed?.model : recent?.model
+    let fallback = model != nil && model == indexed?.model ? indexed?.effort : nil
     return (model, recent?.effort ?? fallback)
   }
   var fields: [Metric] {

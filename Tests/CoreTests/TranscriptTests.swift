@@ -7,9 +7,9 @@ extension CoreTests {
     try JSONSerialization.data(withJSONObject: ["type": type, "payload": payload]) + Data([10])
   }
 
-  private func exchange(_ turn: String, _ answer: String) throws -> Data {
+  private func exchange(_ turn: String, _ answer: String, question: String? = nil) throws -> Data {
     try entry("event_msg", ["type": "task_started", "turn_id": turn])
-      + entry("event_msg", ["type": "user_message", "message": "Q" + turn])
+      + entry("event_msg", ["type": "user_message", "message": question ?? "Q" + turn])
       + entry(
         "event_msg", ["type": "task_complete", "turn_id": turn, "last_agent_message": answer])
   }
@@ -126,6 +126,21 @@ extension CoreTests {
     XCTAssertEqual(result.replies.map(\.id), [0, 1])
   }
 
+  func testExportRollbackCountsAReplayedTurnOnlyOnce() throws {
+    let header = try entry("session_meta", ["id": id]) + exchange("a", "keep")
+    let turn = try exchange("b", "undo")
+    let replayWithLateID =
+      try entry("event_msg", ["type": "task_started"])
+      + entry("event_msg", ["type": "user_message", "message": "Qb"])
+      + entry("event_msg", ["type": "task_complete", "turn_id": "b", "last_agent_message": "undo"])
+    let rollback = try entry("event_msg", ["type": "thread_rolled_back", "num_turns": 1])
+    for turns in [turn, turn + turn, turn + replayWithLateID] {
+      try (header + turns + rollback).write(to: log)
+      XCTAssertEqual(try Transcript.read(log, root: dir).replies.map(\.answer), ["keep"])
+      XCTAssertEqual(try Transcript.latest(log, root: dir).replies.last?.answer, "keep")
+    }
+  }
+
   func testLongPaginationHeaderLoadsPreviousPageAndFailsClosedIfMissing() throws {
     let first = dir.appendingPathComponent("rollout-2026-01-01T00-00-00-" + id + ".jsonl")
     let page = dir.appendingPathComponent(
@@ -158,6 +173,51 @@ extension CoreTests {
     XCTAssertEqual(result.replies.map(\.question), ["Qa", "Qc"])
   }
 
+  func testExportKeepsFollowUpQuestionsAndAnswersWithoutCodexMetadata() throws {
+    let reply = """
+      <send_user_message_question_reply>
+      [{"questionItemId":"internal1","question":"Which color?","answer":"Blue"},
+       {"questionItemId":"internal2","question":"What size?","answer":"Large"}]
+      </send_user_message_question_reply>
+      """
+    var data =
+      try entry("session_meta", ["id": id]) + exchange("old", String(repeating: "x", count: 70_000))
+    data += try entry("event_msg", ["type": "task_started", "turn_id": "next"])
+    data += try entry("event_msg", ["type": "user_message", "message": "Make a banner."])
+    data += try entry("event_msg", [
+      "type": "item_completed", "turn_id": "next",
+      "item": ["type": "UserMessage", "content": [["type": "text", "text": reply]]] as [String: Any],
+    ])
+    data += try entry(
+      "event_msg", ["type": "task_complete", "turn_id": "next", "last_agent_message": "Done"])
+    try data.write(to: log)
+
+    let latest = try Transcript.latest(log, root: dir)
+    XCTAssertTrue(latest.isPartial)
+    let row = try XCTUnwrap(latest.replies.last)
+    XCTAssertEqual(row.question, "Make a banner.\n\nWhich color?\n\nBlue\n\nWhat size?\n\nLarge")
+    XCTAssertTrue(row.markdown(includeQuestion: true).contains(row.question))
+    XCTAssertEqual(row.markdown(includeQuestion: false), "Done")
+    XCTAssertEqual(try latest.expanded(log, root: dir).replies.last?.question, row.question)
+  }
+
+  func testExportPreservesQuotedAndIncompleteQuestionReplyExamples() throws {
+    let pair = #"{"questionItemId":"example","question":"Which color?","answer":"Blue"}"#
+    let wrapper = "<send_user_message_question_reply>[\(pair)]</send_user_message_question_reply>"
+    let prompts = [
+      "Explain this\n\(wrapper)", "\(wrapper)\nDid this work?", "> \(wrapper)",
+      "~~~xml\n\(wrapper)\n~~~", "    \(wrapper)",
+      "<send_user_message_question_reply>[\(pair),{}]</send_user_message_question_reply>",
+      #"<send_user_message_question_reply>[{"question":"Q","answer":"A"}]</send_user_message_question_reply>"#,
+    ]
+    var data = try entry("session_meta", ["id": id])
+    for (i, prompt) in prompts.enumerated() {
+      data += try exchange(String(i), "Done", question: prompt)
+    }
+    try data.write(to: log)
+    XCTAssertEqual(try Transcript.read(log, root: dir).replies.map(\.question), prompts)
+  }
+
   func testAttachmentHeadersNeverExportPastedPathsOrStripOrdinaryProse() throws {
     let path = "/Users/example/.codex/attachments/sample/private.txt"
     let pasted =
@@ -176,10 +236,7 @@ extension CoreTests {
       pasted + "\n## My request:\r\n" + code,
     ]
     for (i, q) in prompts.enumerated() {
-      data += try entry("event_msg", ["type": "task_started", "turn_id": String(i)])
-      data += try entry("event_msg", ["type": "user_message", "message": q])
-      data += try entry(
-        "event_msg", ["type": "task_complete", "turn_id": String(i), "last_agent_message": "done"])
+      data += try exchange(String(i), "done", question: q)
     }
     try data.write(to: log)
     let rows = try Transcript.read(log, root: dir).replies

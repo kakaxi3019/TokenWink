@@ -42,7 +42,7 @@ extension Data {
 }
 
 // Window titles alone are not identities. Use only exact titles of the latest
-// local routes, and require agreement across every same-named visible window.
+// local routes, and require agreement across same-named windows, including hidden siblings.
 struct WindowRoutes {
   private var chats = [Int: String]()
   private var titles = [String: String]()
@@ -55,7 +55,7 @@ struct WindowRoutes {
   private var previousCreation = Date.distantPast
   private var group = Set<CGWindowID>()
   private var groupSince = Date.distantFuture
-  private var verifiedGroup = false
+  private var verifiedGroup: Bool?
   private var cache: (url: URL, process: String, saved: [CGWindowID: Int])?
   private lazy var clock: ISO8601DateFormatter = {
     let clock = ISO8601DateFormatter()
@@ -94,9 +94,10 @@ struct WindowRoutes {
   }
 
   private mutating func bind(_ id: CGWindowID, to window: Int) {
-    guard id != 0, bindings[id] != window else { return }
-    if bindings.count >= 64 { bindings.removeAll() }
-    bindings = bindings.filter { $0.value != window }
+    // A peer may have disappeared into another Space or been minimized
+    // between snapshots. Only a close can release its confirmed pairing.
+    guard id != 0, bindings[id] == nil, !bindings.values.contains(window),
+      bindings.count < 64 else { return }
     bindings[id] = window
   }
 
@@ -125,6 +126,16 @@ struct WindowRoutes {
     }
   }
 
+  mutating func close(_ window: Int) {
+    group.removeAll()
+    chats[window] = nil
+    visible[window] = nil
+    bindings = bindings.filter { $0.value != window }
+    if focused?.window == window { focused = nil }
+    if created?.window == window { created = nil }
+    stamp = nil
+  }
+
   mutating func consume(_ lines: ArraySlice<Data>, routesOnly: Bool = false,
     accept: (Int) -> Bool = { _ in true }) {
     // Retain only the last renderer state per window in a batch. In particular a
@@ -147,14 +158,8 @@ struct WindowRoutes {
       guard line.containsRouteMarker || line.hasClose || (!routesOnly && line.hasCreation),
         let window = line.windowNumber("windowId="), accept(window) else { continue }
       if line.hasClose {
-        group.removeAll()
-        chats[window] = nil
+        close(window)
         latest[window] = nil
-        visible[window] = nil
-        bindings = bindings.filter { $0.value != window }
-        if focused?.window == window { focused = nil }
-        if created?.window == window { created = nil }
-        stamp = nil
       } else if line.hasCreation {
         group.removeAll()
         if let date = timestamp(line) {
@@ -201,7 +206,7 @@ struct WindowRoutes {
       !bindings.values.contains(w), let at = visible[w], at <= through,
       at >= groupSince else { return nil }
     // Check for hidden/minimized siblings only for this fallback, once per stable group.
-    if !verifiedGroup {
+    if verifiedGroup != true {
       guard allVisible(group) else { return nil }
       verifiedGroup = true
     }
@@ -214,26 +219,27 @@ struct WindowRoutes {
       group = Set(focus.peers)
       group.insert(focus.id)
       groupSince = through
-      verifiedGroup = false
+      verifiedGroup = nil
     }
     if focus.title?.isEmpty != false || focus.title == "Codex" || focus.title == "ChatGPT" {
       guard focus.id != kCGNullWindowID else { return nil }
       if let event = focused, event.date >= since, event.date <= through {
         focused = nil
-        // Switching away and back between probes can leave a stray event for
-        // a peer. Never let it steal an already verified, still visible pair.
-        if bindings[focus.id] == nil, !focus.peers.contains(where: { bindings[$0] == event.window }) {
-          bind(focus.id, to: event.window)
-        }
+        bind(focus.id, to: event.window)
       }
       if let bound = bindings[focus.id] { return chats[bound] }
       return remainingChat(focus, through: through, allVisible: allVisible)
     }
     guard let name = focus.title, let current = LogFileStamp(index),
       current.size <= 4 * 1024 * 1024 else { return nil }
-    // With no binding and just one visible window, an inactive sibling may
-    // be the only route in both tails. Check uniqueness in the local index.
-    let verify = focus.count == 1 && bindings[focus.id] == nil
+    // An inactive sibling may own the only matching route in both tails.
+    // Check the snapshot's peer inventory just once per group. If any window
+    // is hidden, require a unique title in the local index.
+    let unbound = bindings[focus.id] == nil
+    if unbound, !focus.peers.isEmpty, verifiedGroup == nil {
+      verifiedGroup = group.count == focus.count && allVisible(group)
+    }
+    let verify = unbound && (focus.count == 1 || verifiedGroup == false)
     if stamp != current || (verify && checkedTitle?.name != name) {
       guard let data = try? Data(contentsOf: index, options: .mappedIfSafe) else { return nil }
       titles.removeAll(keepingCapacity: true)

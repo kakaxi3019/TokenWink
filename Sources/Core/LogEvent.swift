@@ -25,12 +25,18 @@ extension Data {
   ].map { Data("\"\($0)\"".utf8) }
 
   private static let contextMarker = Data(#""turn_context""#.utf8)
+  private static let settingsMarker = Data(#""thread_settings_applied""#.utf8)
+  private static let sessionMarker = Data(#""session_meta""#.utf8)
+  var hasSettingsHeader: Bool {
+    prefix(512).range(of: Self.settingsMarker) != nil && prefix(512).mayAffectUsage
+  }
   private static let payloadFirst = Data(#"{"payload":"#.utf8)
   private static let contextKeys = ["instructions", "base_instructions", "developer_instructions",
     "user_instructions", "model", "turn_id"].map { Data("\"\($0)\"".utf8) }
   var hasContextHeader: Bool {
     let head = prefix(512)
-    if head.range(of: Self.contextMarker) != nil { return head.mayAffectUsage }
+    if head.range(of: Self.contextMarker) != nil || head.range(of: Self.settingsMarker) != nil
+      || head.range(of: Self.sessionMarker) != nil { return head.mayAffectUsage }
     // Payload-first writers may put the type after a large instruction block.
     // Only widen the buffer for plausible metadata. Decode the full event as usual.
     guard head.starts(with: Self.payloadFirst) else { return false }
@@ -91,6 +97,22 @@ struct LogEvent: Decodable {
   struct Payload: Decodable {
     struct Settings: Decodable {
       let model_provider_id, model, reasoning_effort, cwd: String?
+      private enum Keys: String, CodingKey {
+        case model_provider_id, model_provider, model, reasoning_effort, cwd
+      }
+      init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Keys.self)
+        let provider = try fields.decodeIfPresent(String.self, forKey: .model_provider_id)
+        let legacy = try fields.decodeIfPresent(String.self, forKey: .model_provider)
+        if let provider, let legacy, provider.lowercased() != legacy.lowercased() {
+          throw DecodingError.dataCorruptedError(forKey: .model_provider_id, in: fields,
+            debugDescription: "Conflicting model providers")
+        }
+        model_provider_id = (provider ?? legacy)?.lowercased()
+        model = try fields.decodeIfPresent(String.self, forKey: .model)
+        reasoning_effort = try? fields.decode(String.self, forKey: .reasoning_effort)
+        cwd = try? fields.decode(String.self, forKey: .cwd)
+      }
     }
     struct Info: Decodable {
       struct Tokens: Decodable {

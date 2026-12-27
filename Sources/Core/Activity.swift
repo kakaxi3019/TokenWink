@@ -111,7 +111,10 @@ package final class Activity {
       return (observed, done)
     }
     let check = verifyRecent(catalog: catalog, currentID: currentID, now: now)
-    return (check.running, check.reliable ? done : [])
+    // A transient lock cannot disprove the matching terminal events. Keep the
+    // single delayed verification armed. Only that second, reliable read can
+    // light the indicator, and a second lock leaves it off.
+    return (check.running, check.reliable || catalog.busy ? done : [])
   }
 
   // Also called once after the index has had time to catch up with a new log.

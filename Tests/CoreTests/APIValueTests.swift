@@ -128,11 +128,23 @@ extension CoreTests {
     XCTAssertEqual(r.read(log, usage: u)?.session, 0.46)
   }
 
+  private func verifiedTurn(_ model: String, index: Int) -> Data {
+    let lines = pricedTurn(model, index: index).logLines()
+    let counters = #"{"input_tokens":100000,"cached_input_tokens":50000,"output_tokens":1000}"#
+    return Data("""
+      {"type":"event_msg","payload":{"type":"task_started","turn_id":"next"}}
+      \(String(decoding: lines[1], as: UTF8.self))
+      {"type":"token_usage_record","payload":{"session_id":"\(id)","thread_id":"\(id)","turn_id":"next","response_id":"r","usage":\(counters),"turn_token_usage":\(counters)}}
+      \(String(decoding: lines[2], as: UTF8.self))
+
+      """.utf8)
+  }
+
   func testCompressedHistoryAndInvalidArchive() throws {
     let archive = segment().appendingPathExtension("zst")
     let first = header() + pricedTurn("gpt-6.3-astra", index: 1)
     let child = segment("_" + UUID().uuidString)
-    try (header(id, bytes: first.count) + pricedTurn("gpt-6.2-sol", index: 2)).write(to: child)
+    try (header(id, bytes: first.count) + verifiedTurn("gpt-6.2-sol", index: 2)).write(to: child)
     let usage = try XCTUnwrap(UsageReader().read(child))
     try Data("broken".utf8).write(to: archive)
     XCTAssertNil(ValueReader(root: dir).read(child, usage: usage)?.session)
@@ -315,11 +327,31 @@ extension CoreTests {
     }
   }
 
+  func testUnverifiedFirstSnapshotDoesNotInheritMissingParentCall() throws {
+    let file = segment()
+    let meta = forkHeader()
+    let first = pricedTurn("gpt-6.3-astra", index: 10)
+    try (meta + first).write(to: file)
+    let child = try XCTUnwrap(UsageReader().read(file))
+    XCTAssertNil(child.sessionTotal)
+    XCTAssertNil(child.turnCalls)
+    XCTAssertNil(ValueReader(root:dir).read(file, usage:child)?.session)
+    let wrong = String(decoding: verifiedTurn("gpt-6.3-astra", index: 10), as: UTF8.self)
+      .replacingOccurrences(of: #""thread_id":""#, with: #""thread_id":"different-"#)
+    try (meta + Data(wrong.utf8)).write(to: file)
+    XCTAssertNil(UsageReader().read(file)?.sessionTotal)
+    try (meta + first + pricedTurn("gpt-6.2-sol", index: 11)).write(to: file)
+    let next = try XCTUnwrap(UsageReader().read(file))
+    XCTAssertNil(next.sessionTotal)
+    XCTAssertEqual(next.turnCalls, 1)
+    XCTAssertEqual(next.turn, next.last)
+  }
+
   func testLargeForkHeaderKeepsChildBaseline() throws {
     let url = segment()
     var data = forkHeader()
     data.insert(contentsOf: Data(repeating:32,count:300000), at:1)
-    try (data + pricedTurn("gpt-6.3-astra", index:10)).write(to:url)
+    try (data + verifiedTurn("gpt-6.3-astra", index:10)).write(to:url)
     let usage = try XCTUnwrap(UsageReader().read(url))
     XCTAssertTrue(usage.isBranch)
     XCTAssertEqual(usage.sessionTotal,usage.last)
@@ -328,7 +360,7 @@ extension CoreTests {
 
   func testForkUsesOnlyChildCallsAcrossAppendsAndColdReads() throws {
     let url = segment()
-    let first = forkHeader() + pricedTurn("gpt-6.3-astra", index: 10)
+    let first = forkHeader() + verifiedTurn("gpt-6.3-astra", index: 10)
     try first.write(to: url)
     let reader = UsageReader(), prices = ValueReader(root: dir)
     let one = try XCTUnwrap(reader.read(url))
@@ -351,7 +383,7 @@ extension CoreTests {
   }
 
   func testPaginatedForkStopsAtBranchBoundary() throws {
-    let first = forkHeader() + pricedTurn("gpt-6.3-astra", index: 10)
+    let first = forkHeader() + verifiedTurn("gpt-6.3-astra", index: 10)
     try (first + pricedTurn("unknown", index: 11)).write(to: segment())
     let page = segment("_" + UUID().uuidString)
     try (forkHeader(parent: id, end: 20, bytes: first.count)

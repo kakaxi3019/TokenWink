@@ -16,6 +16,10 @@ final class WindowBindingTests: XCTestCase {
   private func event(_ n: Int, _ sec: Int, focused: Bool = true) -> Data {
     Data("2025-01-01T12:00:0\(sec).000Z info [electron-message-handler] rendererWindowAppearance=primary rendererWindowFocused=\(focused) rendererWindowId=\(n) rendererWindowVisible=true".utf8)
   }
+  private func change(_ id: Int, _ ms: String, _ focused: Bool) -> Data {
+    let source = String(decoding: event(id, 0, focused: focused), as: UTF8.self)
+    return Data(source.replacingOccurrences(of: ".000Z", with: ".\(ms)Z").utf8)
+  }
   private func close(_ n: Int) -> Data {
     Data("[browser-session-registry] IAB_LIFECYCLE removed browser session window windowId=\(n)".utf8)
   }
@@ -110,10 +114,6 @@ extension WindowBindingTests {
     defer { try? FileManager.default.removeItem(at: dir) }
     let log = dir.appendingPathComponent("window.log")
     let first = window(1, count: 2)
-    func change(_ id: Int, _ ms: String, _ focused: Bool) -> Data {
-      let source = String(decoding: event(id, 0, focused: focused), as: UTF8.self)
-      return Data(source.replacingOccurrences(of: ".000Z", with: ".\(ms)Z").utf8)
-    }
     let enter = change(2, "105", true)
     let exit = change(2, "150", false)
     for split in [false, true] {
@@ -203,10 +203,24 @@ extension WindowBindingTests {
     XCTAssertEqual(checks, 1)
   }
 
-  func testConfirmedWindowOwnsStatsAndExportAcrossRotations() throws {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  private func makeCatalog(in dir: URL) throws -> Catalog {
     let sessions = dir.appendingPathComponent("sessions")
     try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+    var db: OpaquePointer?
+    XCTAssertEqual(sqlite3_open(dir.appendingPathComponent("state_5.sqlite").path, &db), SQLITE_OK)
+    defer { sqlite3_close(db) }
+    var sql = "CREATE TABLE threads(id TEXT,rollout_path TEXT,archived INTEGER,updated_at INTEGER);"
+    for id in ids.dropFirst() {
+      let url = sessions.appendingPathComponent(id + ".jsonl")
+      try Data().write(to: url)
+      sql += "INSERT INTO threads VALUES ('\(id)','\(url.path)',0,1);"
+    }
+    XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+    return Catalog(home: dir)
+  }
+
+  func testConfirmedWindowOwnsStatsAndExportAcrossRotations() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: dir) }
     let cache = dir.appendingPathComponent("windows")
     let index = dir.appendingPathComponent("session_index.jsonl")
@@ -214,17 +228,7 @@ extension WindowBindingTests {
     let live = dir.appendingPathComponent("new.log")
     let pairs: [UInt32: Int] = [41: 1, 42: 2]
     let data = try JSONEncoder().encode(["9-\(start.timeIntervalSince1970)": pairs])
-    var db: OpaquePointer?
-    XCTAssertEqual(sqlite3_open(dir.appendingPathComponent("state_5.sqlite").path, &db), SQLITE_OK)
-    defer { sqlite3_close(db) }
-    var sql = "CREATE TABLE threads(id TEXT,rollout_path TEXT,archived INTEGER,updated_at INTEGER);"
-    for id in ids[1...2] {
-      let url = sessions.appendingPathComponent(id + ".jsonl")
-      try Data().write(to: url)
-      sql += "INSERT INTO threads VALUES ('\(id)','\(url.path)',0,1);"
-    }
-    XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
-    let catalog = Catalog(home: dir)
+    let catalog = try makeCatalog(in: dir)
     let first = WindowFocus(id: 41, title: "Alpha", copies: 1, count: 1)
     let newline = Data([10])
     let firstRoute = route(1) + newline
@@ -316,5 +320,145 @@ extension WindowBindingTests {
         XCTAssertEqual(routes.resolve(focus, index: file), renamed ? ids[2] : nil)
       }
     }
+  }
+}
+extension WindowBindingTests {
+  private func assertStripAndExport(_ expected: String?, catalog: Catalog,
+    file: StaticString = #filePath, line: UInt = #line, resolve: (Date) -> String?) {
+    XCTAssertEqual(resolve(start), expected, file: file, line: line)
+    var checks = 0
+    let record = catalog.exportRecord(pinned: nil) {
+      checks += 1
+      return resolve(.distantFuture)
+    }
+    XCTAssertEqual(record?.id, expected, file: file, line: line)
+    // An unresolved target must stop before the lookup and second validation.
+    XCTAssertEqual(checks, expected == nil ? 1 : 2, file: file, line: line)
+  }
+
+  func testHiddenDuplicateCannotSupplyMissingRouteWithTwoVisibleWindows() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let catalog = try makeCatalog(in: dir)
+    let titles = ["None", "Shared", "Beta", "Shared"]
+    let rows = ids.indices.map { "{\"id\":\"\(ids[$0])\",\"thread_name\":\"\(titles[$0])\"}" }
+    try Data(rows.joined(separator: "\n").utf8).write(to: dir.appendingPathComponent("session_index.jsonl"))
+    let logs = (1...3).map { dir.appendingPathComponent("\($0).log") }
+    for (i, log) in logs.enumerated() { try (route(i+1) + Data([10])).write(to: log) }
+    let reader = Routes()
+    XCTAssertTrue(reader.bootstrap(logs))
+    var inventories = 0
+    for (front, peer, expected) in [(1, 2, nil), (2, 1, ids[2]), (1, 2, nil)] {
+      let focus = WindowFocus(id: UInt32(40 + front), title: titles[front], copies: 1,
+        count: 2, peers: [UInt32(40 + peer)])
+      assertStripAndExport(expected, catalog: catalog) { since in
+        reader.resolve(focus, home: dir, since: since, observedAt: start+1, launch: start) { group in
+          inventories += 1
+          XCTAssertEqual(group, [41, 42])
+          return false
+        }
+      }
+    }
+    XCTAssertEqual(inventories, 1)
+
+    // A duplicate in the index alone is harmless with all windows accounted for.
+    let complete = Routes()
+    XCTAssertTrue(complete.bootstrap(Array(logs.prefix(2))))
+    let first = WindowFocus(id: 41, title: titles[1], copies: 1, count: 2, peers: [42])
+    assertStripAndExport(ids[1], catalog: catalog) { since in
+      complete.resolve(first, home: dir, since: since, observedAt: start+1,
+        launch: start) { $0 == [41, 42] }
+    }
+  }
+
+  func testMinimizedPeerKeepsBindingAcrossTransientFocusAndRestart() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let catalog = try makeCatalog(in: dir)
+    let cache = dir.appendingPathComponent("cache")
+    let log = dir.appendingPathComponent("log")
+    let pairs: [UInt32: Int] = [42: 2]
+    try JSONEncoder().encode(["9-\(start.timeIntervalSince1970)": pairs]).write(to: cache)
+    let reader = Routes(cacheURL: cache)
+    reader.pid = 9
+    try (route(1) + Data([10]) + route(2) + Data([10])).write(to: log)
+    reader.consume(log)
+    XCTAssertNil(reader.resolve(window(1, count: 2), home: dir, since: start,
+      observedAt: start, launch: start) { _ in true })
+    let handle = try FileHandle(forWritingTo: log)
+    defer { try? handle.close() }
+    try handle.seekToEnd()
+    let first = window(1, count: 1)
+    func sample(_ lines: [Data], at seconds: Double, expected: String?) throws {
+      for line in lines { try handle.write(contentsOf: line + Data([10])) }
+      reader.consume(log)
+      assertStripAndExport(expected, catalog: catalog) { since in
+        reader.resolve(first, home: dir, since: since, observedAt: start+seconds,
+          launch: start) { _ in false }
+      }
+    }
+    try sample([change(2, "105", true)], at: 0.4, expected: nil)
+    try sample([change(2, "150", false), change(1, "505", true)], at: 0.8, expected: ids[1])
+    let fresh = Routes(cacheURL: cache)
+    fresh.pid = 9
+    fresh.consume(log)
+    for front in 1...2 {
+      let focus = front == 1 ? first : window(2, count: 2)
+      assertStripAndExport(ids[front], catalog: catalog) { since in
+        fresh.resolve(focus, home: dir, since: max(since, start+1), observedAt: start+1,
+          launch: start) { _ in front == 2 }
+      }
+    }
+  }
+
+  func testCloseInIntermediateSegmentSurvivesUnrelatedRotation() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let catalog = try makeCatalog(in: dir)
+    let titles = ["None", "Alpha", "Beta", "Gamma"]
+    let rows = ids.indices.map { "{\"id\":\"\(ids[$0])\",\"thread_name\":\"\(titles[$0])\"}" }
+    try Data(rows.joined(separator: "\n").utf8).write(to: dir.appendingPathComponent("session_index.jsonl"))
+    let logs = (1...3).map { dir.appendingPathComponent("\($0).log") }
+    let nl = Data([10])
+    try (route(1) + nl + route(2) + nl).write(to: logs[0])
+    try (close(2) + nl).write(to: logs[1])
+    try Data("more unrelated activity\n".utf8).write(to: logs[2])
+    // Bootstrap visits older dates in separate batches, newest date first.
+    for batches in [[Array(logs.prefix(2))], [logs], logs.reversed().map { [$0] }] {
+      let reader = Routes()
+      for batch in batches.dropLast() { XCTAssertFalse(reader.bootstrap(batch)) }
+      XCTAssertTrue(reader.bootstrap(try XCTUnwrap(batches.last)))
+      for front in [1, 2] {
+        let focus = WindowFocus(id: UInt32(40 + front), title: titles[front], copies: 1, count: 1)
+        assertStripAndExport(front == 1 ? ids[1] : nil, catalog: catalog) { since in
+          reader.resolve(focus, home: dir, since: since, observedAt: start+1,
+            launch: start) { $0 == [41] }
+        }
+      }
+    }
+  }
+
+  func testNonChatInIntermediateSegmentBlocksOlderChatAndAllowsReturn() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let catalog = try makeCatalog(in: dir)
+    let logs = (1...3).map { dir.appendingPathComponent("\($0).log") }
+    try (route(1) + Data([10])).write(to: logs[0])
+    try Data("received browser sidebar owner sync ownerRoutePath=/settings windowId=1\n".utf8)
+      .write(to: logs[1])
+    try Data("another segment\n".utf8).write(to: logs[2])
+    let reader = Routes()
+    XCTAssertTrue(reader.bootstrap(logs))
+    func active(_ since: Date) -> String? {
+      reader.resolve(window(1, count: 1), home: dir, since: since, observedAt: start+1,
+        launch: start) { $0 == [41] }
+    }
+    assertStripAndExport(nil, catalog: catalog, resolve: active)
+    let handle = try FileHandle(forWritingTo: logs[2])
+    defer { try? handle.close() }
+    try handle.seekToEnd()
+    try handle.write(contentsOf: route(1, chat: 2) + Data([10]))
+    XCTAssertTrue(reader.consume(logs[2]))
+    assertStripAndExport(ids[2], catalog: catalog, resolve: active)
   }
 }

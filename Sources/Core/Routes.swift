@@ -42,6 +42,7 @@ package final class Routes {
   private var routeWindow: Int?
   private var windowConflict = false
   private var priorTail: (url: URL, end: UInt64?)?
+  private var closedWindows = Set<Int>()
 
   // Only competing windows need history. Use the same complete lines as the
   // regular cursor. A minimized sibling may own the newest segment's only route.
@@ -85,9 +86,11 @@ package final class Routes {
         }
       } else {
         if let priorTail { seed(priorTail.url, through: priorTail.end) }
+        for id in closedWindows { windows?.close(id) }
         if let file { seed(file, through: offset) }
       }
       priorTail = nil
+      closedWindows.removeAll()
     }
     // A single visible window can mean full screen, a different Space or
     // minimized siblings. Retain the process-scoped bindings across all three.
@@ -143,6 +146,7 @@ package final class Routes {
     routeWindow = nil
     windowConflict = false
     priorTail = nil
+    closedWindows.removeAll()
   }
 
   package func poll() -> String? {
@@ -228,18 +232,25 @@ package final class Routes {
     for i in files.indices.reversed() {
       let url = files[i]
       let reader = file == nil ? self : Routes()
-      if reader.consume(url) {
-        selected = reader.selected
-        if reader !== self {
-          routeWindow = reader.routeWindow
-          windowConflict = windowConflict || reader.windowConflict
-          priorTail = (url, reader.offset)
-        } else if i > 0 {
-          // Remember a path, not an open file. Single-window startup never reads it.
-          priorTail = (files[i - 1], nil)
+      guard reader.consume(url) else {
+        // Route-free segments can still revoke older owners. Carry the
+        // numeric IDs forward without retaining or rereading those logs.
+        if reader !== self, reader.windowConflict {
+          windowConflict = true
+          closedWindows.formUnion(reader.closedWindows)
         }
-        return true
+        continue
       }
+      selected = reader.selected
+      if reader !== self {
+        routeWindow = reader.routeWindow
+        windowConflict = windowConflict || reader.windowConflict
+        priorTail = (url, reader.offset)
+      } else if i > 0 {
+        // Remember a path, not an open file. Single-window startup never reads it.
+        priorTail = (files[i - 1], nil)
+      }
+      return true
     }
     return false
   }
@@ -310,7 +321,10 @@ package final class Routes {
   private func selectLatest(_ lines: ArraySlice<Data>) -> Bool {
     windows?.consume(lines)
     for line in lines.reversed() {
-      if windows == nil, line.hasClose { windowConflict = true }
+      if windows == nil, line.hasClose {
+        windowConflict = true
+        if let owner = line.windowNumber("windowId=") { closedWindows.insert(owner) }
+      }
       guard line.containsRouteMarker else { continue }
       let s = String(decoding: line, as: UTF8.self)
       guard let range = s.range(of: "ownerRoutePath=") else { continue }

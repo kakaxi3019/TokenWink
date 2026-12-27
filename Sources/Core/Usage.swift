@@ -113,13 +113,13 @@ extension Data {
 
 // Read patches newest first. A model found *before* an effort-only patch
 // can only fill the gap if its own provider matches the newer one.
-private struct SettingsScan {
+struct SettingsScan {
   struct State {
     var provider, model, effort, cwd: String?
     var patched = false
 
     var source: Source? {
-      if patched && model == nil && provider == "openai" { return .unknown }
+      if patched && model == nil && provider?.lowercased() == "openai" { return .unknown }
       let hint = Source(provider: provider, model: model)
       return provider == nil && hint == .unknown ? nil : hint
     }
@@ -141,7 +141,7 @@ private struct SettingsScan {
     guard !resolved else { return }
     let p = event.payload
     if event.type == "session_meta" {
-      finish(with: State(provider: p.model_provider))
+      finish(with: State(provider: p.model_provider?.lowercased()))
     } else if event.type == "turn_context", state.model == nil, let model = p.model {
       state.model = model
       state.effort = state.effort ?? p.effort
@@ -150,8 +150,7 @@ private struct SettingsScan {
       guard let patch = p.thread_settings else {
         // A settings event in an unfamiliar format is a source boundary.
         // Keep only newer evidence, never a prior account's lookup permission.
-        if let anchor { state = anchor }
-        resolved = true
+        invalidate()
         return
       }
       if state.model == nil {
@@ -172,6 +171,12 @@ private struct SettingsScan {
     }
   }
 
+  mutating func invalidate() {
+    guard !resolved else { return }
+    state = anchor ?? State(patched: true)
+    resolved = true
+  }
+
   mutating func finish(with prior: State) {
     guard !resolved else { return }
     resolved = true
@@ -189,12 +194,66 @@ private struct SettingsScan {
   }
 }
 
+// Reverse scans must distinguish the current provider from the one that
+// produced a snapshot. A switch back to OpenAI cannot re-label older data.
+struct QuotaScan {
+  private(set) var sample: Quota?
+  private(set) var cleared = false
+  private var origin = SettingsScan()
+  var complete: Bool { cleared || (sample != nil && origin.resolved) }
+  var needsOrigin: Bool { sample != nil && !origin.resolved }
+
+  mutating func clear() {
+    cleared = true
+    sample = nil
+  }
+
+  mutating func consume(_ event: LogEvent, line: Data) {
+    guard !complete else { return }
+    let p = event.payload
+    if sample != nil {
+      origin.consume(event)
+    } else if p.type == "token_count" {
+      if p.clearsQuota { clear() }
+      else { sample = event.quota(from: line) }
+    } else if p.type == "thread_settings_applied" || event.type == "turn_context" {
+      let patch = p.thread_settings
+      if p.type == "thread_settings_applied" && patch == nil { clear(); return }
+      // Any intervening non-official route breaks continuity, even for
+      // identical model names or multiple switches in a single append.
+      if Source(provider: patch?.model_provider_id ?? "openai", model: patch?.model ?? p.model) != .openAI {
+        clear()
+      }
+    }
+  }
+
+  mutating func finish(with prior: SettingsScan.State, requireOrigin: Bool = false) {
+    guard sample != nil else { return }
+    origin.finish(with: prior)
+    if let source = origin.state.source {
+      if source != .openAI { clear() }
+    } else if requireOrigin || origin.state.patched {
+      clear()
+    }
+  }
+}
+
 // One cursor per monitored file. Revisit an unterminated last line on append.
 package final class UsageReader {
-  private var path: URL?, inode: UInt64 = 0, size: UInt64 = 0, modified: Date?, boundary: UInt64 = 0
+  private var path: URL?, boundary: UInt64 = 0
+  private var modified: Date? { lastStamp?.modified }
   private var value: Usage?
   private var settings = SettingsScan.State()
   private var revokedQuota = false
+  private var pendingSettings = false
+  private(set) var lastStamp: LogFileStamp?
+  private var visibleValue: Usage? {
+    guard pendingSettings, var row = value else { return value }
+    row.source = .unknown
+    row.quota = nil
+    row.settings = nil
+    return row
+  }
   // A partial background read can follow appends but never seed the selected chat.
   private var backgroundOnly = false
   private var unknownActivity = false
@@ -204,14 +263,22 @@ package final class UsageReader {
   // Route changes can precede the first usage sample. Never authorize a lookup
   // from a cached record while the current log is unavailable or incomplete.
   package var confirmedSource: Source {
-    guard !unavailable, deferredURL == nil, !backgroundOnly else { return .unknown }
+    guard !unavailable, !pendingSettings, deferredURL == nil, !backgroundOnly else { return .unknown }
     return value?.source ?? settings.source ?? .unknown
   }
   // Reuse the sibling activity scan to invalidate shared quota between polls.
   // A skipped or incomplete scan says nothing about a separate tail read.
-  var invalidatesSharedQuota: Bool {
-    guard !unavailable, deferredURL == nil, !backgroundOnly else { return false }
-    return revokedQuota || confirmedSource != .openAI
+  func invalidatesSharedQuota(_ stamp: LogFileStamp?) -> Bool {
+    // An expired activity cursor can veto the exact version it read, but
+    // never a newer snapshot from a later, confirmed switch back to OpenAI.
+    guard !unavailable || (expired && lastStamp != nil && lastStamp == stamp),
+      deferredURL == nil, !backgroundOnly else { return false }
+    return revokedQuota || pendingSettings || (value?.source ?? settings.source) != .openAI
+  }
+  func sharedQuota(at stamp: LogFileStamp) -> Quota? {
+    guard lastStamp == stamp, !backgroundOnly, deferredURL == nil,
+      !invalidatesSharedQuota(stamp), !unavailable || expired else { return nil }
+    return value?.quota
   }
   private var baseline: Counts?
   private var running = false
@@ -256,17 +323,18 @@ package final class UsageReader {
         expired = age >= 300
         guard (-5..<300).contains(age) else { return nil }
       }
-      let same = url == path && id == inode && (now != nil || !backgroundOnly)
-      if same && n == size && date == modified {
+      let same = url == path && id == lastStamp?.inode && (now != nil || !backgroundOnly)
+      if same && stamp == lastStamp {
         unavailable = false
-        return value
+        return visibleValue
       }
-      let append = same && n > size
+      let append = same && n > (lastStamp?.size ?? 0)
       let file = try FileHandle(forReadingFrom: url)
       defer { try? file.close() }
       let floor = append ? boundary : 0
       var hints = SettingsScan()
-      var modelOnly = false
+      var metadataOnly = false
+      var originLimit = Int.max
       var start = false
       // The latest start is not known until we pass its terminal events in
       // reverse. Keep only the newest end per ID after that start.
@@ -280,8 +348,9 @@ package final class UsageReader {
       var earliest: Usage?
       var transitions = 0
       var monotonic = true
-      var quota: Quota?
-      var clearedQuota = false
+      var quota = QuotaScan()
+      var atEnd = true
+      var pending = false
       var end = n
       var carry = Data()
       var carryBytes = 0
@@ -293,6 +362,10 @@ package final class UsageReader {
       var truncated = false
       scan: while end > floor {
         if cancelled() { return nil }
+        if bytesRead >= originLimit {
+          quota.clear()
+          break
+        }
         if bytesRead >= budget {
           truncated = true
           break
@@ -303,7 +376,8 @@ package final class UsageReader {
           unavailable = false
           return nil
         }
-        let count = Int(min(end - floor, UInt64(min(chunk, budget - bytesRead))))
+        let remaining = min(budget, originLimit) - bytesRead
+        let count = Int(min(end - floor, UInt64(min(chunk, remaining))))
         end -= UInt64(count)
         try file.seek(toOffset: end)
         guard let block = try autoreleasepool(invoking: { try file.read(upToCount: count) }),
@@ -317,9 +391,10 @@ package final class UsageReader {
         let last = lines.count - 1
         let length = lines[last].count + carryBytes
         if !carry.isEmpty { lines[last].append(carry) }
-        // Re-read only a confirmed long context, never buffer a whole tool result.
+        // Re-read only plausible metadata, never buffer a whole tool result.
         if (last > 0 || end == floor), length > lines[last].count,
-          length <= History.headerLimit, length <= budget - bytesRead, lines[last].hasContextHeader
+          length <= History.headerLimit, length <= min(budget, originLimit) - bytesRead,
+          lines[last].hasContextHeader
         {
           let offset = end + UInt64(count + carryBytes - length)
           try file.seek(toOffset: offset)
@@ -332,11 +407,29 @@ package final class UsageReader {
           carry = Data(lines[0].prefix(262144))
         }
         for line in lines.dropFirst(end > floor ? 1 : 0).reversed() {
-          guard let event = LogEvent.read(line) else { continue }
+          let tail = atEnd
+          atEnd = false
+          guard line.mayAffectUsage else { continue }
+          guard let event = try? JSONDecoder().decode(LogEvent.self, from: line) else {
+            if line.hasSettingsHeader {
+              // Revisit an unfinished settings write on append. Keep the last
+              // committed state for effort-only patches, but hide it meanwhile.
+              if tail { pending = true }
+              else {
+                hints.invalidate()
+                if !quota.complete { quota.clear() }
+              }
+            }
+            continue
+          }
           let p = event.payload
           hints.consume(event)
-          if modelOnly {
-            if hints.resolved { break scan }
+          quota.consume(event, line: line)
+          if metadataOnly {
+            if hints.resolved {
+              guard quota.needsOrigin else { break scan }
+              if originLimit == Int.max { originLimit = bytesRead + 65536 }
+            }
             continue
           }
           switch p.type {
@@ -357,10 +450,6 @@ package final class UsageReader {
           case "token_count": break
           default: continue
           }
-          if quota == nil && !clearedQuota {
-            clearedQuota = p.clearsQuota
-            if !clearedQuota { quota = event.quota(from: line) }
-          }
           guard let u = Usage(event) else { continue }
           if found == nil { found = u }
           if found?.last == nil && found?.total == u.total { found?.last = u.last }
@@ -368,11 +457,15 @@ package final class UsageReader {
             if before == nil { before = u.total }
             // Look past a context-only boundary for the previous real call.
             if found?.last != nil || found?.total != u.total {
-              // Only seek earlier provider evidence. Do not count any older calls.
-              guard !hints.resolved,
-                hints.state.patched || hints.state.model != nil || url.lastPathComponent.hasPrefix("rollout-")
-              else { break scan }
-              modelOnly = true
+              // A new turn's settings cannot authenticate the previous turn's
+              // quota. Bound any extra lookback and never count earlier calls.
+              let seekSettings = !hints.resolved && (hints.state.patched
+                || hints.state.model != nil || url.lastPathComponent.hasPrefix("rollout-"))
+              if !seekSettings {
+                guard quota.needsOrigin else { break scan }
+                originLimit = bytesRead + 65536
+              }
+              metadataOnly = true
             }
             continue
           }
@@ -383,14 +476,20 @@ package final class UsageReader {
           earliest = u
         }
       }
+      let first = end == floor && before == nil && (start || (append && hasStart)) ? earliest : nil
+      var initialBase = first.flatMap { sample -> Counts? in
+        guard let last = sample.last else { return sample.total }
+        return sample.total.minus(last)
+      }
       var headerProvider: String?
       if found != nil && !truncated {
         let scope: History.Scope
         if append, let value { scope = value.scope }
         else {
-          scope = try History.scope(of: url, file: file, provider: { name in
-            headerProvider = name
-          }, cancelled: cancelled)
+          scope = try History.scope(of: url, file: file, first: first,
+            turnBase: { initialBase = $0 }, provider: { name in
+              headerProvider = name
+            }, cancelled: cancelled)
         }
         found?.scope = scope
       }
@@ -423,10 +522,8 @@ package final class UsageReader {
       let completion = ended && ending?.type == "event_msg" && endPayload?.type == "task_complete"
         && startedID?.isEmpty == false ? endPayload : nil
       unknownActivity = !start && (truncated || (append && unknownActivity))
-      if hasStart && baseline == nil && end == floor && (!append || value == nil),
-        let first = earliest, let last = first.last
-      {
-        baseline = first.total.minus(last)
+      if hasStart && baseline == nil && (!append || value == nil) && !truncated {
+        baseline = initialBase
       }
       var result = found ?? (append ? value : nil)
       if append, result?.last == nil, result?.total == value?.total { result?.last = value?.last }
@@ -442,8 +539,13 @@ package final class UsageReader {
         result?.turnDurationMS = keep ? value?.turnDurationMS : nil
         result?.firstTokenMS = keep ? value?.firstTokenMS : nil
       }
-      if !append || truncated || clearedQuota || quota != nil { revokedQuota = clearedQuota }
-      let report = quota ?? (append && !revokedQuota ? value?.quota : nil)
+      var priorSettings = append && !truncated ? settings : SettingsScan.State()
+      if priorSettings.provider == nil && !priorSettings.patched {
+        priorSettings.provider = headerProvider?.lowercased()
+      }
+      quota.finish(with: priorSettings)
+      if !append || truncated || quota.cleared || quota.sample != nil { revokedQuota = quota.cleared }
+      let report = quota.sample ?? (append && !revokedQuota ? value?.quota : nil)
       let continuing = append && !start && value != nil
       let prior = continuing ? value?.total : baseline
       let priorCalls: Int? = continuing ? value?.turnCalls : 0
@@ -462,7 +564,7 @@ package final class UsageReader {
         result?.settings = value?.settings
         result?.source = value?.source
       } else {
-        hints.finish(with: append && !truncated ? settings : .init(provider: headerProvider))
+        hints.finish(with: priorSettings)
         settings = hints.state
         settings.apply(to: &result)
       }
@@ -474,13 +576,12 @@ package final class UsageReader {
         running = !ended
       }
       path = url
-      size = n
-      inode = id
-      modified = date
       boundary = next ?? (truncated ? n : floor)
       unavailable = false
+      pendingSettings = pending
+      lastStamp = stamp
       value = result
-      return value
+      return visibleValue
     } catch { return nil }
   }
 }

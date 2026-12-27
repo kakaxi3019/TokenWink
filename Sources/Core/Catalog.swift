@@ -26,6 +26,7 @@ package struct Record: Equatable {
     let hint = hint ?? .unknown
     if case .external = source, hint == .openAI || hint == .unknown { return self }
     var resolved = self
+    if source != hint { resolved.settings = nil }
     resolved.source = hint
     return resolved
   }

@@ -290,7 +290,8 @@ package struct Transcript {
       if kind == "task_started" || kind == "turn_started" {
         recorded = false
         turn = id
-        active = true
+        // Ignore a replay before its first user message can count as another turn.
+        active = id.map { !completed.contains($0) } ?? true
         questions = []
         final = nil
         boundFinal = false
@@ -314,7 +315,11 @@ package struct Transcript {
         }
       case "task_complete", "turn_complete":
         active = false
-        if let key = id ?? turn, !completed.insert(key).inserted { return }
+        if let key = id ?? turn, !completed.insert(key).inserted {
+          // Some logs provide the turn ID only on completion.
+          if recorded { boundaries.removeLast() }
+          return
+        }
         let last = p["last_agent_message"] as? String
         let trim = CharacterSet.whitespacesAndNewlines
         if let last, let final, !last.trimmingCharacters(in: trim).isEmpty,
@@ -350,7 +355,32 @@ package struct Transcript {
       if !value.isEmpty, value != questions.last { questions.append(value) }
     }
 
+    private struct QuestionReply: Decodable {
+      let questionItemId: String
+      let question: String
+      let answer: String
+
+      var isComplete: Bool {
+        [questionItemId, question, answer].allSatisfy { !$0.allSatisfy(\.isWhitespace) }
+      }
+    }
+
+    private static func followUp(_ text: String) -> String? {
+      // Only unwrap a standalone record. Indented examples can be Markdown code.
+      let open = "<send_user_message_question_reply>"
+      let close = "</send_user_message_question_reply>"
+      guard text.drop(while: \.isNewline).hasPrefix(open) else { return nil }
+      let wrapper = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard wrapper.hasSuffix(close) else { return nil }
+      let body = wrapper.dropFirst(open.count).dropLast(close.count)
+      guard let pairs = try? JSONDecoder().decode([QuestionReply].self, from: Data(body.utf8)),
+        !pairs.isEmpty, pairs.allSatisfy(\.isComplete)
+      else { return nil }
+      return pairs.flatMap { [$0.question, $0.answer] }.joined(separator: "\n\n")
+    }
+
     private static func prompt(_ text: String) -> String {
+      if let followUp = followUp(text) { return followUp }
       // Codex prepends attachment metadata to the user's text. Never strip
       // headings quoted in the middle of prose or inside a code sample.
       let start = text.drop(while: { $0.isWhitespace })
