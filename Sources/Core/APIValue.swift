@@ -121,6 +121,7 @@ package final class ValueReader {
       if recent.count > 6 { recent.removeFirst() }
       var snapshot = c.state
       if !c.pending.isEmpty { snapshot.consume(c.pending) }
+      if usage.response != nil { return snapshot.responses.result(usage) }
       guard snapshot.previous == usage.total else { return nil }
       if usage.sessionTotal == nil {
         snapshot.value.session = nil
@@ -134,6 +135,7 @@ package final class ValueReader {
 }
 
 private struct Ledger {
+  var responses = ResponsePrices()
   var previous: Counts?
   var baseline: Counts?
   var turnCounts: Counts? { baseline.flatMap { previous?.minus($0) } ?? previous }
@@ -145,6 +147,10 @@ private struct Ledger {
   mutating func consume(_ line: Data) {
     let verifiedHeader = continuation
     continuation = false
+    if let record = ResponseUsage.read(line) {
+      responses.consume(record, provider: provider)
+      return
+    }
     guard let event = LogEvent.read(line) else {
       if line.hasSettingsHeader {
         provider = nil

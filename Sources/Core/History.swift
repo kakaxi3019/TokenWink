@@ -172,9 +172,43 @@ struct History {
     } catch is CancellationError { throw CancellationError() } catch { return nil }
   }
 
+  // The first call on a new page can take minutes. Reuse only a confirmed
+  // same-session snapshot, never the parent of a fork or bytes past the link.
+  static func previousSnapshot(_ url: URL, file: FileHandle, cancelled: () -> Bool) throws -> Usage? {
+    guard url.lastPathComponent.hasPrefix("rollout-") else { return nil }
+    try file.seek(toOffset: 0)
+    let header = try readHeader(file, cancelled: cancelled)
+    guard let newline = header.firstIndex(of: 10), let meta = metadata(header[..<newline]),
+      let link = try Link(meta),
+      let session = UUID(uuidString: String(url.lastPathComponent.dropFirst(28).prefix(36))),
+      matches(meta, session),
+      let prior = try segment(link.thread, session: session, near: url, cancelled: cancelled),
+      prior != url, let stamp = LogFileStamp(prior), stamp.size >= link.limit,
+      let handle = try? FileHandle(forReadingFrom: prior) else { return nil }
+    defer { try? handle.close() }
+    let size = Int(min(link.limit, 262144))
+    let head = try readHeader(handle, limit: Int(min(link.limit, UInt64(headerLimit))), cancelled: cancelled)
+    guard let end = head.firstIndex(of: 10), let old = metadata(head[..<end]), matches(old, session),
+      old["forked_from_id"] as? String == meta["forked_from_id"] as? String else { return nil }
+    try handle.seek(toOffset: link.limit - UInt64(size))
+    guard let tail = try handle.read(upToCount: size), tail.count == size, tail.last == 10 else { return nil }
+    var sample: Usage?
+    for line in tail.logLines().dropFirst(link.limit > size ? 1 : 0).reversed() {
+      if let record = ResponseUsage.read(line), record.session.lowercased() == session.uuidString.lowercased() {
+        if sample?.last == record.call || sample?.last == nil { sample?.response = record }
+        break
+      }
+      if let event = LogEvent.read(line), let usage = Usage(event) {
+        if sample != nil { break }
+        sample = usage
+      }
+    }
+    return sample
+  }
+
   // Read only the beginning of a new fork. Never price or enumerate its parent's calls.
   static func scope(of url: URL, file: FileHandle, first: Usage?, turnBase: (Counts?) -> Void,
-    provider: (String) -> Void = { _ in },
+    provider: (String) -> Void = { _ in }, responseBase: (Counts) -> Void = { _ in },
     cancelled: () -> Bool) throws -> Scope {
     guard url.lastPathComponent.hasPrefix("rollout-") else { return .session }
     try file.seek(toOffset: 0)
@@ -209,7 +243,12 @@ struct History {
         return
       }
       guard let event = LogEvent.read(line), event.type == "event_msg" || event.type == nil else {
-        if let origin { call.observe(line, in: origin) }
+        if let origin {
+          if let record = ResponseUsage.read(line), record.session == origin["id"] as? String,
+            record.turnID == call.turn, record.turn == record.call,
+            let base = record.total.minus(record.call) { responseBase(base) }
+          call.observe(line, in: origin)
+        }
         return
       }
       if event.payload.type == "task_started" {

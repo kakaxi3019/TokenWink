@@ -11,13 +11,36 @@ extension CoreTests {
       """.utf8)
   }
 
+  func testColdSiblingWithLargeToolOutputRecoversWithoutRescanning() throws {
+    try (event(100) + lifecycle("task_started") + event(105)).write(to: log)
+    let file = try FileHandle(forWritingTo: log)
+    try file.seek(toOffset: 17 * 1024 * 1024)
+    try file.write(contentsOf: Data([10]) + event(120))
+    try file.close()
+    let reader = UsageReader()
+    let now = Date()
+    let sample = try XCTUnwrap(reader.read(log, activeAt: now))
+    XCTAssertTrue(reader.active(at: now))
+    XCTAssertEqual(sample.turn?.input, 20)
+    XCTAssertEqual(sample.turnCalls, 2)
+    let bytes = reader.bytesRead
+    XCTAssertEqual(reader.read(log, activeAt: now), sample)
+    XCTAssertEqual(reader.bytesRead, bytes)
+    let tail = lifecycle("task_complete")
+    try append(tail)
+    XCTAssertNil(Activity.summary(log, now: now, reader: reader))
+    XCTAssertEqual(reader.bytesRead - bytes, tail.count)
+    XCTAssertEqual(reader.confirmedCompletion, "long")
+    XCTAssertFalse(reader.activityUncertain)
+  }
+
   func testSelectedChatRecoversLongTurnAfterBoundedBackgroundScan() throws {
     let warm = UsageReader()
     try (event(100) + lifecycle("task_started") + event(105)).write(to: log)
     XCTAssertEqual(warm.read(log)?.turnCalls, 1)
     // A sparse hole models a large ignored record without constructing it in memory.
     let file = try FileHandle(forWritingTo: log)
-    try file.seek(toOffset: 17 * 1024 * 1024)
+    try file.seek(toOffset: 33 * 1024 * 1024)
     try file.write(contentsOf: Data([10]) + event(120))
     try file.close()
     let expected = try XCTUnwrap(warm.read(log))
@@ -28,7 +51,7 @@ extension CoreTests {
     let now = Date()
     XCTAssertNil(Activity.summary(log, now: now, reader: reader))
     XCTAssertTrue(reader.limited)
-    XCTAssertEqual(reader.bytesRead, 16 * 1024 * 1024)
+    XCTAssertEqual(reader.bytesRead, 32 * 1024 * 1024)
     let bytes = reader.bytesRead
     XCTAssertNil(Activity.summary(log, now: now, reader: reader))
     XCTAssertEqual(reader.bytesRead, bytes)

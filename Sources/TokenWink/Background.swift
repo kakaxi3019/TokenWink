@@ -220,6 +220,10 @@ extension Monitor {
   func acceptChats(_ chats: [URL: RunningChat], quiet: Set<URL>, deadline: Date?,
     completed: Set<URL>, verified: Bool? = nil) {
     let previous = runningChats
+    let oldAttached = attachedCount
+    attachedCount = chats.isEmpty ? 0 : recent.reduce(0) {
+      $0 + ($1.isAttached && chats[$1.url] != nil ? 1 : 0)
+    }
     runningChats = chats
     quietChats = quiet
     quietDeadline = deadline
@@ -231,19 +235,22 @@ extension Monitor {
       watch.scheduleConfirmation()
     }
     if watch.active || watch.hidden { watch.follow(chats, quiet: quiet, until: deadline) }
-    if previous.count != chats.count || verified != nil { displayStatus() }
+    if previous.count != chats.count || verified != nil || oldAttached != attachedCount {
+      displayStatus(refreshLabel: oldAttached != attachedCount)
+    }
+    if diagnostics != nil && (watch.active || watch.hidden) { sampleDiagnostics() }
     let finished = (verified == true && watch.batch.completed) || (!chats.isEmpty && !completed.isEmpty)
     if watch.active && finished && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
       blinkMark()
     }
   }
 
-  func displayStatus() {
+  func displayStatus(refreshLabel: Bool = false) {
     guard let button = item.button else { return }
     let count = tracking.paused ? 0 : runningChats.count
     let done = watch.active && !tracking.paused && watch.batch.completed
     let text = count > 0 ? String(count) : (done ? "●" : "")
-    guard button.title != text else { return }
+    guard refreshLabel || button.title != text else { return }
     item.length = text.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
     button.imagePosition = text.isEmpty ? .imageOnly : .imageLeading
     button.attributedTitle = NSAttributedString(string: text, attributes: [
@@ -251,14 +258,14 @@ extension Monitor {
       .baselineOffset: done ? 2 : 0,
       .foregroundColor: done ? NSColor.systemGreen : NSColor.labelColor,
     ])
-    let label = count > 0 ? Activity.label(count) : (done ? tr("已跟踪的对话已完成", "Tracked chats finished") : "")
+    let label = count > 0 ? runningDetail : (done ? tr("已跟踪的对话已完成", "Tracked chats finished") : "")
     button.setAccessibilityLabel(label.isEmpty ? "TokenWink" : "TokenWink · " + label)
     updateStatusTip()
   }
 
   func updateStatusTip() {
     let session = current.map { titles[$0.id] ?? $0.id } ?? tr("暂无会话", "No session")
-    let activity = runningChats.isEmpty ? "" : Activity.label(runningChats.count) + "\n"
+    let activity = runningChats.isEmpty ? "" : runningDetail + "\n"
     item.button?.toolTip = activity + session + tr(" · 点击打开菜单", " · Click for menu")
   }
 }

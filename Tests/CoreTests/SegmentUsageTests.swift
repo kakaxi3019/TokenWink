@@ -97,7 +97,11 @@ extension CoreTests {
     try (meterHeader(old.count) + start).write(to: page)
     let reader = UsageReader()
     let prices = ValueReader(root: dir)
-    XCTAssertNil(reader.read(page))
+    let waiting = try XCTUnwrap(reader.read(page))
+    XCTAssertTrue(waiting.isSnapshot)
+    XCTAssertEqual(waiting.sessionTotal?.sum, 101000)
+    XCTAssertNil(waiting.turn)
+    XCTAssertNil(waiting.last)
     try meterUpdate(page, meterCall(1))
     let initial = try XCTUnwrap(reader.read(page))
     XCTAssertEqual(initial.turnCalls, 0)
@@ -158,5 +162,69 @@ extension CoreTests {
     let cold = try XCTUnwrap(UsageReader().read(original))
     XCTAssertEqual(warm.source, cold.source, "long header")
     XCTAssertEqual(r.confirmedSource, .openAI, "long header")
+  }
+  private func record(_ n: Int, turn: Int, key: String = "B", owner: String? = nil) -> Data {
+    func counts(_ i: Int) -> String {
+      #"{"input_tokens":\#(i*100000),"cached_input_tokens":\#(i*50000),"output_tokens":\#(i*1000)}"#
+    }
+    return Data("""
+      {"type":"token_usage_record","payload":{"session_id":"\(owner ?? id)","thread_id":"\(owner ?? id)","turn_id":"\(key)","response_id":"r\(n)","model":"gpt-6.3-astra","usage":\(counts(1)),"turn_token_usage":\(counts(turn)),"thread_token_usage":\(counts(n))}}
+
+      """.utf8)
+  }
+
+  func testCompactionAndOrdinaryCallsShareOneLedger() throws {
+    let original = meterPage()
+    let page = meterPage(UUID().uuidString)
+    let prior = meterHeader() + meterStart("A") + record(1, turn: 1, key: "A") + meterCall(1)
+    try (prior + meterCall(9)).write(to: original)
+    try (meterHeader(prior.count) + meterStart("B")).write(to: page)
+    let reader = UsageReader()
+    let prices = ValueReader(root: dir)
+    let waiting = try XCTUnwrap(reader.read(page))
+    XCTAssertTrue(waiting.isSnapshot)
+    XCTAssertEqual(waiting.sessionTotal?.sum, 101000)
+    XCTAssertEqual(waiting.context?.used, 101000)
+    XCTAssertNil(waiting.turnCalls)
+    let bytes = reader.bytesRead
+    XCTAssertEqual(reader.read(page), waiting)
+    XCTAssertEqual(reader.bytesRead, bytes)
+    try meterUpdate(page, record(2, turn: 1))
+    XCTAssertEqual(reader.read(page), waiting)
+    try meterUpdate(page, meterCall(1, reset: true))
+    let compacted = try XCTUnwrap(reader.read(page))
+    XCTAssertFalse(compacted.isSnapshot)
+    XCTAssertEqual(compacted.turnCalls, 1)
+    XCTAssertEqual(compacted.turn?.sum, 101000)
+    XCTAssertEqual(compacted.sessionTotal?.sum, 202000)
+    XCTAssertEqual(compacted.context?.used, 18000)
+    XCTAssertEqual(prices.read(page, usage: compacted)?.turn, 0.46)
+    try meterUpdate(page, record(2, turn: 1) + meterCall(1, reset: true))
+    XCTAssertEqual(reader.read(page)?.turnCalls, 1)
+    try meterUpdate(page, record(3, turn: 2) + meterCall(2))
+    for r in [reader, UsageReader(chunk: 117)] {
+      let u = try XCTUnwrap(r.read(page))
+      XCTAssertEqual(u.sessionTotal?.sum, 303000)
+      XCTAssertEqual(u.turn?.sum, 202000)
+      XCTAssertEqual(u.turnCalls, 2)
+      let cost = try XCTUnwrap(prices.read(page, usage: u))
+      XCTAssertEqual(cost.sessionCalls, 3)
+      XCTAssertEqual(try XCTUnwrap(cost.session), 1.38, accuracy: 1e-9)
+      XCTAssertEqual(cost.turn, 0.92)
+    }
+  }
+
+  func testWrongSessionCannotSupplySnapshotOrResponse() throws {
+    let file = meterPage()
+    let page = meterPage(UUID().uuidString)
+    let wrong = UUID().uuidString
+    let header = Data(String(decoding: meterHeader(), as: UTF8.self)
+      .replacingOccurrences(of: id, with: wrong).utf8)
+    let old = header + meterStart("A") + meterCall(9)
+    try old.write(to: file)
+    try (meterHeader(old.count) + meterStart("B")).write(to: page)
+    XCTAssertNil(UsageReader().read(page))
+    try (meterHeader() + meterStart("B") + record(8, turn: 1, owner: wrong) + meterCall(1)).write(to: file)
+    XCTAssertEqual(UsageReader().read(file)?.sessionTotal?.sum, 101000)
   }
 }

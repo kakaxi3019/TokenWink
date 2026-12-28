@@ -41,7 +41,23 @@ package struct Usage: Equatable {
   package let total: Counts
   var scope = History.Scope.session
   package var isBranch: Bool { scope != .session }
+  var response: ResponseUsage?
+  var responseBase: Counts?
+  var responseCalls: Int?
+  package var isSnapshot = false
+  var measuredTotal: Counts? {
+    guard let response else { return nil }
+    switch scope {
+    case .session: return response.total
+    case .branch: return responseBase.flatMap { response.total.minus($0) }
+    case .unresolved: return nil
+    }
+  }
   package var sessionTotal: Counts? {
+    if let measuredTotal, let rawSession, measuredTotal.minus(rawSession) != nil { return measuredTotal }
+    return rawSession
+  }
+  private var rawSession: Counts? {
     switch scope {
     case .session: return total
     case .branch(let base): return total.minus(base)
@@ -247,8 +263,19 @@ package final class UsageReader {
   private var revokedQuota = false
   private var pendingSettings = false
   private(set) var lastStamp: LogFileStamp?
+  private var snapshot: Usage?
+  private var pendingRun = ResponseRun()
   private var visibleValue: Usage? {
-    guard pendingSettings, var row = value else { return value }
+    guard var row = value ?? snapshot else { return nil }
+    if let response = row.response, response.turnID == row.turnID, !row.isSnapshot,
+      row.turn.map({ response.turn.minus($0) != nil }) ?? true {
+      row.turn = response.turn
+      row.turnCalls = row.responseCalls
+      row.last = response.call
+    }
+    if !running { row.isSnapshot = false }
+    if snapshot != nil { row.last = nil }
+    guard pendingSettings else { return row }
     row.source = .unknown
     row.quota = nil
     row.settings = nil
@@ -372,6 +399,10 @@ package final class UsageReader {
       var before: Counts?
       // In reverse order, count transitions between cumulative usage samples.
       // One final comparison joins the oldest sample to the previous read or turn.
+      var responses = ResponseRun()
+      var olderResponse: ResponseUsage?
+      var seekingResponse = false
+      var previousSample = false
       var earliest: Usage?
       var transitions = 0
       var monotonic = true
@@ -385,7 +416,9 @@ package final class UsageReader {
       var next: UInt64?
       // Cap background work, not the selected chat. The foreground caller
       // checks cancellation each block and revalidates the route every 4 MiB.
-      let budget = now == nil ? Int.max : bytesRead + 16 * 1024 * 1024
+      let lookback = 16 * 1024 * 1024
+      let initialLimit = now == nil ? Int.max : bytesRead + lookback
+      var budget = initialLimit
       var truncated = false
       scan: while end > floor {
         if cancelled() { return nil }
@@ -394,8 +427,14 @@ package final class UsageReader {
           break
         }
         if bytesRead >= budget {
-          truncated = true
-          break
+          // A cold sibling can land in the middle of a large tool output.
+          // Continue from this exact cursor once, including the split record.
+          // Never widen a metadata-only search or rescan on each append.
+          guard now != nil, !start, budget == initialLimit else {
+            truncated = true
+            break
+          }
+          budget += lookback
         }
         if !append && now == nil && !resume && found == nil && n - end >= 2 * 1024 * 1024 {
           // Yield before a deep search so navigation can supersede it.
@@ -436,6 +475,14 @@ package final class UsageReader {
         for line in lines.dropFirst(end > floor ? 1 : 0).reversed() {
           let tail = atEnd
           atEnd = false
+          if !start || seekingResponse, let record = ResponseUsage.read(line) {
+            if seekingResponse {
+              olderResponse = record
+              seekingResponse = false
+              if metadataOnly && hints.resolved && !quota.needsOrigin { break scan }
+            } else { responses.prepend(record) }
+            continue
+          }
           guard line.mayAffectUsage || (checkProgress && append && !progressed
             && line.prefix(512).range(of: Self.itemCompleted) != nil) else { continue }
           guard let event = try? JSONDecoder().decode(LogEvent.self, from: line) else {
@@ -463,6 +510,7 @@ package final class UsageReader {
           quota.consume(event, line: line)
           if metadataOnly {
             if hints.resolved {
+              if seekingResponse && originLimit != Int.max { continue }
               guard quota.needsOrigin else { break scan }
               if originLimit == Int.max { originLimit = bytesRead + 65536 }
             }
@@ -492,6 +540,10 @@ package final class UsageReader {
             value.map({ u.total.sum > $0.total.sum && u.total.minus($0.total) != nil }) ?? true {
             progressed = true
           }
+          if found == nil && start {
+            previousSample = true
+            seekingResponse = !append && responses.latest == nil && url.lastPathComponent.hasPrefix("rollout-")
+          }
           if found == nil { found = u }
           if found?.last == nil && found?.total == u.total { found?.last = u.last }
           if start {
@@ -503,7 +555,7 @@ package final class UsageReader {
               let seekSettings = !hints.resolved && (hints.state.patched
                 || hints.state.model != nil || url.lastPathComponent.hasPrefix("rollout-"))
               if !seekSettings {
-                guard quota.needsOrigin else { break scan }
+                guard quota.needsOrigin || seekingResponse else { break scan }
                 originLimit = bytesRead + 65536
               }
               metadataOnly = true
@@ -523,18 +575,31 @@ package final class UsageReader {
         return sample.total.minus(last)
       }
       var headerProvider: String?
-      if found != nil && !truncated {
+      var inherited = append ? snapshot : nil
+      if now == nil, start, found == nil, (!append || value == nil), latestStartedID != nil,
+        endings.isEmpty {
+        inherited = try? History.previousSnapshot(url, file: file, cancelled: cancelled)
+        if cancelled() { return nil }
+        inherited?.isSnapshot = true
+        inherited?.turnID = latestTurnID
+      }
+      var offset = append ? (value ?? inherited)?.responseBase : nil
+      if (found != nil || (start && inherited != nil)) && !truncated {
         let scope: History.Scope
         if append, let value { scope = value.scope }
         else {
           scope = try History.scope(of: url, file: file, first: first,
             turnBase: { initialBase = $0 }, provider: { name in
               headerProvider = name
-            }, cancelled: cancelled)
+            }, responseBase: { offset = $0 }, cancelled: cancelled)
         }
         found?.scope = scope
+        inherited?.scope = scope
+        inherited?.responseBase = offset
+        if scope == .unresolved { inherited = nil }
       }
       backgroundOnly = truncated || (append && backgroundOnly)
+        || (now != nil && start && found == nil && (!append || value == nil))
       let previousID = startedID
       if !append || truncated {
         revision += 1
@@ -610,6 +675,29 @@ package final class UsageReader {
         settings = hints.state
         settings.apply(to: &result)
       }
+      // Never sum the two streams. Use the independently validated response
+      // counters for display and keep raw gauge totals for incremental deltas.
+      let previous = append && !truncated ? value : nil
+      result?.responseBase = offset
+      if append && !start && !truncated { responses.join(pendingRun) }
+      pendingRun = result == nil && !ended ? responses : ResponseRun()
+      if let latest = responses.latest, latest.turnID == startedID, monotonic, !truncated,
+        url.lastPathComponent.hasPrefix("rollout-"),
+        url.lastPathComponent.dropFirst(28).prefix(36).lowercased() == latest.session.lowercased(),
+        let count = responses.count(after: previous?.response, priorCalls: previous?.responseCalls) {
+        result?.response = latest
+        result?.responseCalls = count
+      } else if let olderResponse, olderResponse.call == result?.last,
+        url.lastPathComponent.dropFirst(28).prefix(36).lowercased() == olderResponse.session.lowercased() {
+        result?.response = olderResponse
+      } else if result?.total == previous?.total || (found?.last != nil && found?.last == previous?.response?.call) {
+        result?.response = previous?.response
+        result?.responseCalls = previous?.responseCalls
+      }
+      if start || found != nil {
+        let waiting = start && (previousSample || found == nil) && result?.response?.turnID != startedID
+        result?.isSnapshot = waiting
+      }
       result?.turnCalls = calls
       result?.turn = turn
       result?.quota = report
@@ -617,6 +705,7 @@ package final class UsageReader {
         completedID = completion?.turn_id
         running = !ended
       }
+      snapshot = result == nil && running ? inherited : nil
       needsProgress = checkProgress && running && startedID == previousID && !progressed
       if !same || !running || startedID != previousID { observedWrite = nil }
       path = url

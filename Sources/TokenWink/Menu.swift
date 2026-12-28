@@ -230,7 +230,7 @@ extension Monitor: NSMenuDelegate {
     let sessions = ChatMenu()
     sessions.delegate = self
     _ = group(
-      following + (runningChats.isEmpty ? "" : " · " + Activity.label(runningChats.count)), sessions)
+      following + (runningChats.isEmpty ? "" : " · " + runningDetail), sessions)
     let follow =
       pin == nil
       ? tr("自动跟随", "Follow active chat") : tr("取消锁定，自动跟随", "Unpin and follow active chat")
@@ -253,7 +253,8 @@ extension Monitor: NSMenuDelegate {
     let choices = ChatChoices(recent, current: current?.id, running: runningChats,
       quiet: quietChats, waiting: waiting)
     func addChat(_ r: Record, to parent: NSMenu) {
-      let title = titles[r.id] ?? String(r.id.suffix(10))
+      let name = titles[r.id] ?? String(r.id.suffix(10))
+      let title = r.isAttached ? tr("附属 · ", "Attached · ") + name : name
       row(parent, title, r.id, pin == r.id)
       guard let item = parent.items.last else { return }
       sessions.rows.append((item, r.url, title))
@@ -296,6 +297,16 @@ extension Monitor: NSMenuDelegate {
       "Checks online via Codex. No model usage or automatic reset.")
     row(settings, checkingRelease ? tr("正在检查…", "Checking…") : tr("检查更新…", "Check for Updates…"), "updates")
     settings.items.last?.isEnabled = !checkingRelease
+    if let diagnostics {
+      let active = diagnostics.recording(at: ProcessInfo.processInfo.systemUptime)
+      row(settings, active ? tr("结束并复制诊断", "Stop and Copy Diagnostics")
+        : tr("复制诊断结果", "Copy Diagnostics"), "copyDiagnostics")
+      row(settings, tr("丢弃诊断记录", "Discard Diagnostics"), "discardDiagnostics")
+    } else {
+      row(settings, tr("跟随诊断（5 分钟）", "Follow Diagnostics (5 min)"), "diagnostics")
+      settings.items.last?.toolTip = tr("仅在内存中记录窗口切换和任务状态，不含标题和对话内容。",
+        "Records window changes and task states in memory. No titles or messages.")
+    }
     row(menu, tr("退出 TokenWink", "Quit TokenWink"), "quit")
     return menu
   }
@@ -318,6 +329,23 @@ extension Monitor: NSMenuDelegate {
       quotaBorderEnabled.toggle()
       defaults.set(!quotaBorderEnabled, forKey: "hideQuotaBorder")
       updateQuotaBorder(at: Date())
+      return
+    case "diagnostics":
+      let session = FollowDiagnostics(now: ProcessInfo.processInfo.systemUptime)
+      diagnostics = session
+      sampleDiagnostics()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 900) { [weak self, weak session] in
+        if let session, self?.diagnostics === session { self?.diagnostics = nil }
+      }
+      return
+    case "copyDiagnostics":
+      guard let session = diagnostics else { return }
+      let board = NSPasteboard.general
+      board.clearContents()
+      if board.setString(session.report, forType: .string) { diagnostics = nil }
+      return
+    case "discardDiagnostics":
+      diagnostics = nil
       return
     case "automaticResets":
       resetMenu.setEnabled(i.state != .on)

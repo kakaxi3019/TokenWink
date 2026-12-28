@@ -70,6 +70,14 @@ extension Monitor {
       waiting = .openChat
       quota = nil
     }
+    if CommandLine.arguments.contains("--snapshot") {
+      let url = URL(fileURLWithPath: "/demo")
+      runningChats = [url: RunningChat(summary: Activity.label(1),
+        clock: TurnClock(startedAt: Int(now.timeIntervalSince1970) - 42, modified: now))]
+      data?.isSnapshot = true
+      data?.firstTokenMS = nil
+      data?.turnDurationMS = nil
+    }
     if narrow { stripLimit = 352 }
     data?.settings = SessionSettings(
       model: source == .openAI ? "gpt-6.3-astra" : "DeepSeek",

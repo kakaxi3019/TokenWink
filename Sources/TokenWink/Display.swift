@@ -74,15 +74,37 @@ extension Monitor {
     if needsChatPin || waiting == .identifying {
       return part(waiting.message, palette.ink)
     }
-    let activity = runningChats.isEmpty ? nil : "● " + Activity.label(runningChats.count)
+    let activity = runningChats.isEmpty ? nil : "● " + runningLabel
     let selectedFields = fields
-    stripShowsTime = selectedFields.contains(.turnDuration)
+    let awaiting = data?.isSnapshot == true
+    stripShowsTime = selectedFields.contains(.turnDuration) || awaiting || (data == nil && waiting == .working)
     let elapsed = stripShowsTime ? currentClock?.seconds(at: now).map(TurnClock.format) : nil
     if data == nil {
       if let activity { text.append(part(activity + "   ", palette.blue)) }
       if let elapsed { text.append(part(Metric.turnDuration.name + " " + elapsed + "   ", palette.ink)) }
       text.append(
         part(waiting.message, waiting == .lostPin || waiting == .unavailable ? palette.gold : palette.blue))
+      return text
+    }
+    if awaiting, let data {
+      stripShowsPrice = false
+      if let activity { text.append(part(activity + "   ", palette.blue)) }
+      if let elapsed { text.append(part(elapsed + "   ", palette.ink)) }
+      if showsPin, let icon = palette.pinIcon { text.append(icon) }
+      text.append(part(tr("上次快照", "Last snapshot"), palette.secondary))
+      if let total = data.sessionTotal {
+        text.append(part("   " + data.sessionTitle + " ", palette.secondary))
+        text.append(part(compact(total.sum), palette.ink))
+      }
+      if let ctx = data.context, selectedFields.contains(.contextPercent) || selectedFields.contains(.context) {
+        text.append(part("   " + tr("上下文已用 ", "Context used "), palette.secondary))
+        text.append(part(ctx.usedDisplay, palette.ink))
+      }
+      if text.size().width > stripLimit {
+        expandedStripLabel = text.string
+        return part(tr("上次快照", "Last snapshot") + "  " + (elapsed ?? "")
+          + (data.sessionTotal.map { "  " + data.sessionTitle + " " + compact($0.sum) } ?? ""), palette.ink)
+      }
       return text
     }
     var parts = [(text: NSAttributedString, group: FieldGroup, field: Metric?)]()
@@ -348,7 +370,7 @@ extension Monitor {
     card.quota = source == .openAI && quota?.plan != nil ? quota : nil
     card.chooseReaction(newTurn: changed, entering: !details.isVisible && !preview)
     let two = card.quota?.windows.count == 2 && card.quota?.isStale(at: now) == false
-    let size = NSSize(width: 382, height: (two ? 393 : 347) + card.extraHeight + card.modelHeight + card.timingHeight + card.chatHeight)
+    let size = NSSize(width: 382, height: (two ? 393 : 347) + card.extraHeight + card.modelHeight + card.timingHeight + card.chatHeight - card.snapshotReduction)
     details.setContentSize(size)
     guard let screen = stripScreen?.visibleFrame else { return }
     let r = panel.frame

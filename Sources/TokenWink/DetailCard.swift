@@ -28,6 +28,7 @@ final class DetailCard: NSView {
     }
   }
   var elapsed: String?
+  var snapshotReduction: CGFloat { sample?.isSnapshot == true ? 99 : 0 }
   var timingHeight: CGFloat { elapsed != nil || sample?.turnDurationMS != nil ? 23 : 0 }
   var sample: Usage?
   var milestones: Milestones?
@@ -39,7 +40,7 @@ final class DetailCard: NSView {
       reaction = nil
       cadence = ReactionCadence()
     }
-    guard let sample else {
+    guard let sample, !sample.isSnapshot else {
       reaction = nil
       return
     }
@@ -109,7 +110,8 @@ final class DetailCard: NSView {
         if let right = pair.1 { label(right, edge, y, 12, palette.lilac, true) }
       }
     }
-    let turn = sample?.turn
+    let snapshot = sample?.isSnapshot == true
+    let turn = snapshot ? nil : sample?.turn
     let badge = source.badge(quota, at: now)
     let color = source == .openAI ? palette.badge : palette.lilac
     let font = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
@@ -119,7 +121,9 @@ final class DetailCard: NSView {
       roundedRect: CGRect(x: 14, y: 11, width: width, height: 27), xRadius: 13.5, yRadius: 13.5
     ).fill()
     label(badge, 25, 15, 14, color)
-    if let reaction {
+    if snapshot {
+      label(tr("上次快照", "Last snapshot"), edge, 16, 12, palette.secondary, true)
+    } else if let reaction {
       let icon: String
       let tint: NSColor
       switch reaction.kind {
@@ -246,22 +250,29 @@ final class DetailCard: NSView {
       }
     }
     usageRow(sample?.sessionTitle ?? tr("会话累计", "Session"), sample?.sessionTotal?.sum, api?.session, 50)
-    usageRow(tr("本轮用量", "This turn"), turn?.sum, api?.turn, 79)
-    let band = CGRect(x: 14, y: 106, width: bounds.width - 28, height: 36)
-    palette.mint.withAlphaComponent(0.075).setFill()
-    NSBezierPath(roundedRect: band, xRadius: 9, yRadius: 9).fill()
-    label(tr("缓存输入", "Cached"), 24, 116, 12, palette.mint)
-    label(turn.map { compact($0.cache) } ?? "—", 90, 114, 14, palette.mint)
-    label(tr("命中率 ", "Hit rate ") + (turn?.rate ?? "—"), edge - 4, 116, 12, palette.mint, true)
-    for (x, name, value, color) in [
-      (CGFloat(20), tr("模型调用", "Calls"), sample?.turnCalls, palette.blue),
-      (132, tr("未缓存输入", "Uncached"), turn?.missed, palette.gold),
-      (267, tr("输出", "Output"), turn?.output, palette.blue),
-    ] {
-      label(name, x, 152)
-      let count = name == tr("模型调用", "Calls")
-      let text = value.map(count ? exact : compact) ?? "—"
-      label(text + (count && value != nil ? tr(" 次", "") : ""), x, 170, 18, color)
+    if snapshot {
+      label(tr("本轮用量", "This turn"), 20, 79)
+      label(tr("等待更新…", "Awaiting update…"), edge, 79, 12, palette.secondary, true)
+    } else { usageRow(tr("本轮用量", "This turn"), turn?.sum, api?.turn, 79) }
+    if snapshot {
+      NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: -snapshotReduction)
+    } else {
+      let band = CGRect(x: 14, y: 106, width: bounds.width - 28, height: 36)
+      palette.mint.withAlphaComponent(0.075).setFill()
+      NSBezierPath(roundedRect: band, xRadius: 9, yRadius: 9).fill()
+      label(tr("缓存输入", "Cached"), 24, 116, 12, palette.mint)
+      label(turn.map { compact($0.cache) } ?? "—", 90, 114, 14, palette.mint)
+      label(tr("命中率 ", "Hit rate ") + (turn?.rate ?? "—"), edge - 4, 116, 12, palette.mint, true)
+      for (x, name, value, color) in [
+        (CGFloat(20), tr("模型调用", "Calls"), sample?.turnCalls, palette.blue),
+        (132, tr("未缓存输入", "Uncached"), turn?.missed, palette.gold),
+        (267, tr("输出", "Output"), turn?.output, palette.blue),
+      ] {
+        label(name, x, 152)
+        let count = name == tr("模型调用", "Calls")
+        let text = value.map(count ? exact : compact) ?? "—"
+        label(text + (count && value != nil ? tr(" 次", "") : ""), x, 170, 18, color)
+      }
     }
     if let duration = elapsed ?? sample?.turnDurationLabel {
       let title = elapsed == nil ? tr("本轮耗时", "Turn time") : tr("已运行", "Running")
@@ -276,7 +287,7 @@ final class DetailCard: NSView {
     palette.line.withAlphaComponent(0.12).setFill()
     CGRect(x: 20, y: 207, width: edge - 20, height: 1).fill()
     let ctx = sample?.context
-    let contextColor = ctx.map { palette.contextTint($0.remainingPercent) } ?? palette.muted
+    let contextColor = snapshot ? palette.secondary : ctx.map { palette.contextTint($0.remainingPercent) } ?? palette.muted
     label(tr("上下文已用", "Context used"), 20, 223, 13, palette.ink)
     label(
       ctx.map { compact($0.used) + " / " + compact($0.limit) + "   " + $0.usedDisplay } ?? "—",
@@ -287,7 +298,7 @@ final class DetailCard: NSView {
         srgbRed: color.redComponent * 0.82, green: color.greenComponent * 0.92,
         blue: min(1, color.blueComponent * 1.13), alpha: 1)
     }
-    track(248, ctx?.usedPercent, contextColor, fade: fade)
+    track(248, ctx?.usedPercent, contextColor, fade: snapshot ? nil : fade)
     if source != .openAI {
       label(tr("接入方式", "Provider"), 20, 272, 13, palette.ink)
       label(

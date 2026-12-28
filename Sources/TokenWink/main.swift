@@ -37,7 +37,10 @@ final class Monitor: NSObject, NSApplicationDelegate {
   var runningChats = [URL: RunningChat]()
   var quietChats = Set<URL>()
   var quietDeadline: Date?
-  var currentClock: TurnClock? { current.flatMap { runningChats[$0.url]?.clock } }
+  var currentClock: TurnClock? {
+    if preview { return runningChats.values.first?.clock }
+    return current.flatMap { runningChats[$0.url]?.clock }
+  }
   let watch = ChatWatch()
   var blinkGeneration = 0
   var stripShowsTime = false
@@ -86,6 +89,28 @@ final class Monitor: NSObject, NSApplicationDelegate {
   private var measuredTitle: (text: String, width: CGFloat)?
   private var layoutArea: (window: CGRect, screen: CGRect)?
   private var spaceTransition = SpaceTransition()
+  var diagnostics: FollowDiagnostics?
+  var attachedCount = 0
+  var runningLabel: String {
+    let n = runningChats.count
+    return attachedCount == 0 ? Activity.label(n)
+      : tr("\(n) 个任务进行中", "\(n) task\(n == 1 ? "" : "s") running")
+  }
+  var runningDetail: String {
+    guard attachedCount > 0 else { return runningLabel }
+    return runningLabel + tr(" · 含 \(attachedCount) 个附属对话", " · \(attachedCount) attached")
+  }
+
+  func sampleDiagnostics() {
+    guard let diagnostics else { return }
+    let now = ProcessInfo.processInfo.systemUptime
+    guard diagnostics.recording(at: now) else { return }
+    diagnostics.sample(now: now, window: focus?.id, count: focus?.count ?? 0, chat: current?.id,
+      pinned: pin != nil, visible: panel.isVisible,
+      top: panel.frame.midY > (layoutArea?.window.midY ?? panel.frame.midY),
+      running: runningChats.count, attached: attachedCount, quiet: quietChats.count, waiting: waiting)
+  }
+
   private let traceUntil = CommandLine.arguments.contains("--trace-follow")
     ? ProcessInfo.processInfo.systemUptime + 300 : nil
   private var otherApp: pid_t?
@@ -269,6 +294,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       watch.stop()
       watch.batch = BackgroundBatch()
       runningChats.removeAll()
+      attachedCount = 0
       quietChats.removeAll()
       quietDeadline = nil
       displayStatus()
@@ -382,6 +408,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       if !panel.isVisible {
         panel.alphaValue = animate ? 0 : 1
         panel.orderFrontRegardless()
+        if diagnostics != nil { sampleDiagnostics() }
       }
       updateQuotaBorder(at: Date())
       refresh(force: true)
@@ -389,6 +416,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     let finish = { [weak self] in
       guard let self, self.transition == ticket, !show else { return }
       self.panel.orderOut(nil)
+      if self.diagnostics != nil { self.sampleDiagnostics() }
       self.updateQuotaBorder(at: Date())
     }
     if animate {
@@ -518,6 +546,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     if old.size != size || abs(old.minX - p.x) >= 1 || abs(old.minY - p.y) >= 1 {
       if old.size == size { hover(false) }
       panel.setFrame(CGRect(origin: p, size: size), display: false)
+      if diagnostics != nil { sampleDiagnostics() }
     }
   }
 
@@ -736,6 +765,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
           return
         }
         self.recent = recent
+        let oldAttached = self.attachedCount
         let countChanged = self.runningChats.count != running.count
         let oldClock = self.currentClock
         self.acceptChats(running, quiet: quiet, deadline: deadline, completed: completed)
@@ -743,7 +773,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
         let values = self.price(raw, for: chosen, revision: revision)
         let unchanged =
           self.current == chosen && self.data == values && self.quota == report
-          && self.waiting == status && !countChanged && oldClock?.start == self.currentClock?.start
+          && self.waiting == status && !countChanged && oldAttached == self.attachedCount
+          && oldClock?.start == self.currentClock?.start
         self.idleCount = unchanged ? min(10, self.idleCount + 1) : 0
         self.nextRefresh = resumeRead ? .distantPast
           : Date().addingTimeInterval(self.idleCount >= 10 ? 1.5 : 0.65)
@@ -786,7 +817,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
       return raw
     }
     let same =
-      current == record && data?.total == usage.total && data?.turn == usage.turn
+      current == record && data?.total == usage.total && data?.sessionTotal == usage.sessionTotal && data?.turn == usage.turn
       && data?.last == usage.last && data?.turnID == usage.turnID && pricedRevision == revision
     if same
       && (pricing != nil || data?.api?.session != nil
@@ -811,7 +842,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
       DispatchQueue.main.async { [weak self] in
         guard let self, self.pricing === job, self.current == record else { return }
         self.pricing = nil
-        if self.data?.total != snapshot.total || self.data?.turn != snapshot.turn
+        if self.data?.total != snapshot.total || self.data?.sessionTotal != snapshot.sessionTotal
+          || self.data?.turn != snapshot.turn
           || self.data?.last != snapshot.last || self.data?.turnID != snapshot.turnID
         {
           self.pricedAt = .distantPast
@@ -854,6 +886,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
     label.lineBreakMode = .byClipping
     label.frame = NSRect(x: 4, y: floor((size.height - h) / 2), width: width - 8, height: h)
     label.attributedStringValue = s
+    if diagnostics != nil { sampleDiagnostics() }
     if traceUntil != nil { traceFollow() }
     let spoken = (showsPin && data != nil ? tr("已锁定会话，", "Pinned chat, ") : "")
       + (expandedStripLabel ?? s.string).replacingOccurrences(of: "\u{FFFC}", with: "")

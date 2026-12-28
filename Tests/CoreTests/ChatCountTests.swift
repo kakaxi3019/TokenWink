@@ -71,6 +71,13 @@ extension CoreTests {
       XCTAssertEqual(catalog.recent.filter { !$0.isAgent }.count, 3)
     }
     check(Catalog(home: dir))
+    sql("ALTER TABLE threads ADD COLUMN attached_thread_parent_id TEXT")
+    sql("UPDATE threads SET attached_thread_parent_id='parent' WHERE id='\(keys[1])'")
+    let indexed = Catalog(home: dir)
+    _ = indexed.lookup(keys[0])
+    XCTAssertEqual(indexed.recent.filter(\.isAttached).map(\.id), [keys[1]])
+    XCTAssertEqual(indexed.lookup(keys[1])?.isAttached, true)
+    check(indexed)
     sql("ALTER TABLE threads DROP COLUMN thread_source")
     check(Catalog(home: dir))
     sql("ALTER TABLE threads DROP COLUMN source")

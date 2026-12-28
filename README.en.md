@@ -134,6 +134,9 @@ These changes are not in v0.7.0.
 
 - A narrow bar uses an ellipsis for hidden fields. Unless **API est.** is enabled, estimates start when you hover. Active chats can read farther back to verify the turn baseline.
 - If tracking fails, pin the intended chat under **Chat → More chats**. Export checks the chat and reads the latest reply from the end of the log when possible. It removes recognized attachment headers from prompts but keeps paths in the message body. PDF and PNG split wide tables into groups with a repeated first column.
+- While waiting for the first usage update, the bar can show the last verified snapshot from the same chat alongside the running timer. Context usage may have changed. Where response records reconcile, totals and API estimates include compaction calls. Older logs may omit them.
+- When an attached chat is active, the strip counts tasks. **Chat** shows how many are attached. Automated subagents are excluded. Background scans extend from 16 to 32 MiB only if the turn start is missing. Unconfirmed tasks stay out of the count.
+- For tracking issues, choose **TokenWink → Follow Diagnostics**. The last 120 state changes stay in memory with temporary window and chat numbers. Recording stops after five minutes. Copy or discard the report within 15 minutes of starting it. No automatic uploads.
 - After five minutes of silence, a tracked task stops counting. With a known turn ID, it can remain pending for up to 30 minutes after its last activity. New activity resumes counting. In the background, the green dot waits for a second check about two seconds after the last completion.
 - The bar follows more closely while you drag a window. Low Power Mode or thermal pressure slows idle refreshes and pauses the border animation.
 

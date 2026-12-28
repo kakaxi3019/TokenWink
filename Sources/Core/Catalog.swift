@@ -16,6 +16,7 @@ package struct Record: Equatable {
   package let id: String, url: URL
   package var source: Source = .unknown
   package var isAgent = false
+  package var isAttached = false
   var owner: Owner?
   package var resetOwner: Owner? { source == .openAI ? owner : nil }
   package var settings: SessionSettings?
@@ -233,9 +234,11 @@ package final class Catalog {
     let agent = checks.isEmpty ? "NULL" : "COALESCE((" + checks.joined(separator: " OR ") + "),0)"
     let filter = checks.isEmpty ? "" : "AND NOT (\(agent))"
     let limit = checks.isEmpty ? "" : "LIMIT 12"
+    let attached = hasColumn("attached_thread_parent_id")
+      ? "COALESCE(length(attached_thread_parent_id)>0,0)" : "0"
     let sql = """
-      SELECT id,rollout_path,\(columns),\(agent) FROM threads WHERE archived=0 AND id=?1
-      UNION ALL SELECT * FROM (SELECT id,rollout_path,\(columns),0 FROM threads
+      SELECT id,rollout_path,\(columns),\(agent),\(attached) FROM threads WHERE archived=0 AND id=?1
+      UNION ALL SELECT * FROM (SELECT id,rollout_path,\(columns),0,\(attached) FROM threads
       WHERE archived=0 AND id<>?1 \(filter) ORDER BY updated_at DESC \(limit))
       """
     guard sqlite3_prepare_v2(db, sql, -1, &q, nil) == SQLITE_OK,
@@ -269,7 +272,8 @@ package final class Catalog {
           sqlite3_column_text(q, 6).map { String(cString: $0) },
           sqlite3_column_text(q, 7).map { String(cString: $0) }) : nil
       list.append(
-        Record(id: key, url: u, source: source, isAgent: isAgent, owner: owner, settings: settings))
+        Record(id: key, url: u, source: source, isAgent: isAgent,
+          isAttached: !isAgent && sqlite3_column_int(q, 9) != 0, owner: owner, settings: settings))
       if list.count >= (list.first?.id == id ? 13 : 12) { break }
     }
     if let id, list.contains(where: { $0.id == id }) {
