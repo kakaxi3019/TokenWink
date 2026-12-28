@@ -47,7 +47,9 @@ Local milestones use a read-only SQLite aggregate over main conversations with r
 
 The card shows **Session** (or **Branch** after a fork) above **This turn**. Each **API ≈** amount estimates what that usage would cost at standard API rates. It does not measure actual charges or savings. Enable Layout & fields → API est. to show the selected scope on the strip.
 
-The [bundled rates](Sources/Core/APIValue.swift) use [OpenAI Standard text prices](https://developers.openai.com/api/docs/pricing) as of 2026-12-24. Each call is priced separately for uncached input, cached input and output. Applicable long rates start above 272,000 input tokens including cache. Estimates exclude separate cache writes, tools, multimodal adjustments, speed premiums and discounts. **Estimating…** indicates a calculation in progress. **No estimate** means that history, usage or pricing is incomplete. The card omits OpenAI estimates for third-party providers.
+The [bundled rates](Sources/Core/APIValue.swift) use [OpenAI Standard text prices](https://developers.openai.com/api/docs/pricing) as of 2026-12-24. Each call is priced separately for uncached input, cached input and output. Applicable long rates start above 272,000 input tokens including cache. Estimates exclude separate cache writes, tools, multimodal adjustments, speed premiums and discounts. Only verified paid subscriptions qualify.
+
+Estimates require matching local account and session records plus a quota snapshot valid at the time of the call. The 15-minute limit for live quota does not expire historical estimates. Eligible plans include Go, Plus, Pro tiers and explicitly subscription-based team plans. Free, metered API, third-party and unconfirmed access show no prices. Estimation makes no network requests and preserves field preferences. **API subtotal** includes only verified calls in the session or branch. A missing model name can be recovered from the same turn’s configuration. A compaction with no quota record can use the next confirmed subscription call only if the account, turn and model match and the usage counters are continuous. Token counts still cover all usage. Turn prices require full coverage. Unknown branch boundaries or no verified calls leave the cumulative price blank.
 
 In a fork, **Branch** counts only calls after the fork, including their input, output, cache hits and estimated API cost. Context usage includes inherited content. Missing branch boundaries leave totals blank. Compaction records outside Codex’s `token_count` totals are excluded.
 
@@ -144,9 +146,17 @@ The number next to the T in the menu bar shows how many tracked chats are runnin
 
 Completion alerts appear only when Codex is minimized or in the background. The T blinks once when a turn finishes and shows a green dot when all tracked chats finish. Returning to Codex clears the dot. Reduce Motion disables the blink. Interruptions and timeouts never trigger completion alerts.
 
-The strip shows the number of running chats. Token totals still apply only to the selected or pinned chat. Right-click → Chat for per-turn calls and tokens. TokenWink checks up to 12 recent chats in addition to the tracked chat and caches background results for about two seconds. Running chats take priority over idle rows. A started turn counts if its log changed within five minutes and no completion or interruption was recorded. Saved logs can remain readable after sign-out. Plan snapshots do not confirm current sign-in.
+The strip shows the number of running chats. Token totals still apply only to the selected or pinned chat. Right-click → **Chat** to see **Running** tasks with per-turn calls and tokens. **Recent chats** lists up to five other main chats. Completed side chats take no slots. A pinned side chat stays accessible.
 
-When an attached chat is active, the strip counts tasks. **Chat** shows how many are attached. Automated subagents are excluded. Background scans extend from 16 to 32 MiB only if the turn start is missing. Unconfirmed tasks stay out of the count.
+Open **More chats** to load the local index on demand. Choose a chat by project or working directory to pin it. Chats marked **No local log** cannot be pinned. Try opening them in Codex first. Archived chats and automated subagents are excluded. If the index is unavailable, only recent local chats are shown.
+
+TokenWink normally checks 12 recent chats in addition to the tracked chat, expanding to at most 64 during bursts of activity. Background results are cached for about two seconds. A started turn counts if its log changed within five minutes and no completion or interruption was recorded. Saved logs can remain readable after sign-out. Plan snapshots do not confirm current sign-in.
+
+TokenWink tracks `/btw` side chats separately from the main chat. When a side chat is running, hover over the task count to see how many main and side chats are active. Automated subagents are excluded.
+
+Clicking a side chat may leave Codex’s reported route on the main chat. To see the side chat’s usage, right-click the strip and pin the **Side chat** under **Chat**. Select **Unpin and follow active chat** to switch back. Side chats appear indented under their parent when both are listed.
+
+Background scans extend from 16 to 32 MiB only if the turn start is missing. Unconfirmed tasks stay out of the count.
 
 After five minutes of silence, a tracked task stops counting. With a known turn ID, it can remain pending for up to 30 minutes after its last activity. New activity resumes counting. In the background, the green dot waits for a second check about two seconds after the last completion.
 

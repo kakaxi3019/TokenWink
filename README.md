@@ -20,7 +20,7 @@
 One bar follows the active Codex window across displays. It sits below the window by default and moves up when space is tight. The menu bar shows how many chats are running.
 
 - **Click** to switch between the latest turn and session totals.
-- **Hover** to see model calls, context usage, remaining quota and [estimated API cost](README.en.md#plans-estimates-and-usage).
+- **Hover** to see model calls, context usage, remaining quota and, for verified paid subscriptions, [estimated API cost](README.en.md#plans-estimates-and-usage).
 - **Right-click** to choose fields, pin a chat or [export the conversation](README.en.md#export-conversation) as PDF, Markdown, PNG and more.
 
 <details>

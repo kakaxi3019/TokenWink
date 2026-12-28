@@ -72,25 +72,36 @@ struct ResponsePrices {
   private var value = APIValue(session: 0)
   private var valid = true
 
-  mutating func consume(_ sample: ResponseUsage, provider: String?) {
+  mutating func consume(_ sample: ResponseUsage, provider: String?, fallbackModel: String? = nil) {
     guard valid, sample != last else { return }
     if let last {
       guard sample.follows(last) else { valid = false; return }
     } else { base = sample.total.minus(sample.call) }
-    if last?.turnID != sample.turnID { value.turn = 0 }
-    let cost = provider == "openai" ? sample.model.flatMap { APIValue.price(sample.call, model: $0) } : nil
+    if last?.turnID != sample.turnID {
+      // The first retained response can be partway through a turn.
+      value.turn = sample.turn == sample.call ? 0 : nil
+    }
+    let cost = provider == "openai" ? (sample.model ?? fallbackModel).flatMap { APIValue.price(sample.call, model: $0) } : nil
     value.sessionCalls = value.sessionCalls.map { $0 + 1 }
-    value.session = value.session.flatMap { sum in cost.map { sum + $0 } }
-    value.turn = value.turn.flatMap { sum in cost.map { sum + $0 } }
-    value.last = cost
+    value.addCost(cost)
     last = sample
   }
 
   func result(_ usage: Usage) -> APIValue? {
     guard valid, let last, last == usage.response else { return nil }
     var result = value
-    if usage.sessionTotal == nil || base.flatMap({ last.total.minus($0) }) != usage.sessionTotal {
+    if let scope = usage.sessionTotal, let base, let covered = last.total.minus(base),
+      covered == scope || (usage.scope == .session && last.total == scope && scope.minus(covered) != nil)
+    {
+      // Early log formats may predate the response ledger. Only a known
+      // suffix of this session qualifies, never an inherited fork prefix.
+      if covered != scope {
+        result.markPartial()
+        result.sessionCalls = nil
+      }
+    } else {
       result.session = nil
+      result.partialSession = nil
       result.sessionCalls = nil
     }
     if usage.turnID != last.turnID || usage.turn != last.turn { result.turn = nil }

@@ -76,7 +76,7 @@ extension CoreTests {
     let indexed = Catalog(home: dir)
     _ = indexed.lookup(keys[0])
     XCTAssertEqual(indexed.recent.filter(\.isAttached).map(\.id), [keys[1]])
-    XCTAssertEqual(indexed.lookup(keys[1])?.isAttached, true)
+    XCTAssertEqual(indexed.lookup(keys[1])?.parentID, "parent")
     check(indexed)
     sql("ALTER TABLE threads DROP COLUMN thread_source")
     check(Catalog(home: dir))

@@ -48,13 +48,21 @@ struct History {
 
   // Older indexes and log-only installations have no thread_source column.
   static func isAgent(_ url: URL) -> Bool {
-    guard let file = try? FileHandle(forReadingFrom: url) else { return false }
+    chatInfo(url).agent
+  }
+
+  static func chatInfo(_ url: URL) -> (agent: Bool, parent: String?) {
+    guard let file = try? FileHandle(forReadingFrom: url) else { return (false, nil) }
     defer { try? file.close() }
     guard let data = try? readHeader(file),
-      let meta = metadata(Data(data.prefix { $0 != 10 })) else { return false }
+      let meta = metadata(Data(data.prefix { $0 != 10 })) else { return (false, nil) }
     let kind = meta["thread_source"] as? String
-    return kind == "subagent" || kind == "guardian_review"
+    let agent = kind == "subagent" || kind == "guardian_review"
       || (meta["source"] as? [String: Any])?["subagent"] != nil
+    // Ordinary forks also name a parent. Only an explicit attachment counts.
+    guard !agent, meta["attached_thread"] as? Bool == true,
+      let parent = meta["forked_from_id"] as? String, !parent.isEmpty else { return (agent, nil) }
+    return (false, parent)
   }
 
   // UUIDv7 segment IDs encode the creation date. Check that directory and
@@ -391,7 +399,7 @@ struct History {
     onContinuation()
   }
 
-  private static func metadata(_ line: Data) -> [String: Any]? {
+  static func metadata(_ line: Data) -> [String: Any]? {
     guard let row = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
       row["type"] as? String == "session_meta"
     else { return nil }

@@ -98,7 +98,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
   }
   var runningDetail: String {
     guard attachedCount > 0 else { return runningLabel }
-    return runningLabel + tr(" · 含 \(attachedCount) 个附属对话", " · \(attachedCount) attached")
+    return runningLabel + tr(" · 含 \(attachedCount) 个侧边聊天", " · \(attachedCount) side chat\(attachedCount == 1 ? "" : "s")")
   }
 
   func sampleDiagnostics() {
@@ -811,13 +811,17 @@ final class Monitor: NSObject, NSApplicationDelegate {
 
   // Publish counters first. Never let an old tab's pricing completion update a new tab.
   private func price(_ raw: Usage?, for record: Record?, revision: Int, requested: Bool = false) -> Usage? {
-    guard let record, record.source == .openAI, var usage = raw else {
+    guard let record, record.canEstimate(raw, at: Date()), var usage = raw else {
       pricing?.cancel()
       pricing = nil
-      return raw
+      var unpriced = raw
+      unpriced?.api = nil
+      return unpriced
     }
+    // The quota confirmation can arrive seconds after its usage record,
+    // without a change to token totals. Retry on that event, not on a timer.
     let same =
-      current == record && data?.total == usage.total && data?.sessionTotal == usage.sessionTotal && data?.turn == usage.turn
+      data?.quota == usage.quota && current == record && data?.total == usage.total && data?.sessionTotal == usage.sessionTotal && data?.turn == usage.turn
       && data?.last == usage.last && data?.turnID == usage.turnID && pricedRevision == revision
     if same
       && (pricing != nil || data?.api?.session != nil
@@ -838,11 +842,11 @@ final class Monitor: NSObject, NSApplicationDelegate {
     observePriceCache()
     job.addExecutionBlock { [weak self, weak job] in
       guard let job, !job.isCancelled else { return }
-      let result = reader.read(record.url, usage: snapshot, cancelled: { job.isCancelled })
+      let result = reader.read(record, usage: snapshot, cancelled: { job.isCancelled })
       DispatchQueue.main.async { [weak self] in
         guard let self, self.pricing === job, self.current == record else { return }
         self.pricing = nil
-        if self.data?.total != snapshot.total || self.data?.sessionTotal != snapshot.sessionTotal
+        if self.data?.quota != snapshot.quota || self.data?.total != snapshot.total || self.data?.sessionTotal != snapshot.sessionTotal
           || self.data?.turn != snapshot.turn
           || self.data?.last != snapshot.last || self.data?.turnID != snapshot.turnID
         {
@@ -851,7 +855,8 @@ final class Monitor: NSObject, NSApplicationDelegate {
           return
         }
         self.pricedAt = Date()
-        self.data?.api = result ?? APIValue()
+        let eligible = record.canEstimate(self.data, at: Date())
+        self.data?.api = eligible ? (result ?? APIValue()) : nil
         self.refreshPriceDisplay()
       }
     }

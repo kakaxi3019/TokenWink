@@ -29,6 +29,9 @@ for lang in en zh; do
   check "$lang-snapshot-narrow" narrow --standard --snapshot --light --narrow
   check "$lang-overflow" narrow --all --narrow --light --warning --unpriced
   check "$lang-external" preview --compact --third-party --light
+  check "$lang-side" preview --standard --demo-running --side-chat --multi-window --dual-quota
+  check "$lang-partial" preview --standard --partial-price --high-usage
+  check "$lang-free" preview --free
   check "$lang-weekly" preview --standard
   check "$lang-zero" preview --standard --exhausted
   check "$lang-dual-zero" preview --standard --dual-quota --exhausted --light --multi-window --blank-title

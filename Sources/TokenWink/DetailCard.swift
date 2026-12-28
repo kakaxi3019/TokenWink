@@ -7,7 +7,8 @@ final class DetailCard: NSView {
   private var extra = [(String, String?)]()
   var multiple = false
   var chatTitle: String?
-  var chatHeight: CGFloat { chatTitle == nil ? 0 : 25 }
+  var taskBreakdown: String?
+  var chatHeight: CGFloat { (chatTitle == nil ? 0 : 25) + (taskBreakdown == nil ? 0 : 25) }
   var borderLegend = false
   var modelInfo: (model: String?, effort: String?) = (nil, nil)
   var modelHeight: CGFloat { modelInfo.model == nil && modelInfo.effort == nil ? 0 : 27 }
@@ -217,7 +218,12 @@ final class DetailCard: NSView {
       style.lineBreakMode = .byTruncatingTail
       (chatTitle as NSString).draw(in: CGRect(x: x, y: 48, width: edge - x, height: 18),
         withAttributes: [.font: font, .foregroundColor: palette.ink, .paragraphStyle: style])
-      NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: chatHeight)
+      NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: 25)
+    }
+    if let taskBreakdown {
+      label(tr("进行中", "Running"), 20, 48)
+      label(taskBreakdown, edge, 48, 12, palette.blue, true)
+      NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: 25)
     }
     if modelHeight > 0 {
       let effort = tr("推理强度 ", "Effort ") + (modelInfo.effort ?? "—")
@@ -233,9 +239,9 @@ final class DetailCard: NSView {
       NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: modelHeight)
     }
     let api = source == .openAI ? sample?.api : nil
-    func usageRow(_ title: String, _ count: Int?, _ amount: Double?, _ y: CGFloat) {
+    func usageRow(_ title: String, _ count: Int?, _ amount: Double?, _ y: CGFloat, partial: Bool = false) {
       label(title, 20, y, 13, palette.ink)
-      let showAPI = source == .openAI
+      let showAPI = source == .openAI && (pending || amount != nil)
       label(
         count.map(compact) ?? "—", showAPI ? 213 : edge, y - 3, 16,
         palette.ink, true)
@@ -244,12 +250,15 @@ final class DetailCard: NSView {
         label(tr("API 计算中…", "Estimating…"), edge, y, 12, palette.muted, true)
       } else if let amount {
         let text = APIValue.dollars(amount)
-        label((text.hasPrefix("<") ? "API " : "API ≈ ") + text, edge, y - 2, 14, palette.mint, true)
-      } else {
-        label(tr("暂无估价", "No estimate"), edge, y, 13, palette.muted, true)
+        let prefix = partial ? tr("API 已计", "API subtotal") : "API"
+        let amountText = prefix + (text.hasPrefix("<") ? " " : " ≈ ") + text
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
+        let width = (amountText as NSString).size(withAttributes: [.font: font]).width
+        label(amountText, edge, y - 2, min(14, 14 * (edge - 222) / max(1, width)), palette.mint, true)
       }
     }
-    usageRow(sample?.sessionTitle ?? tr("会话累计", "Session"), sample?.sessionTotal?.sum, api?.session, 50)
+    usageRow(sample?.sessionTitle ?? tr("会话累计", "Session"), sample?.sessionTotal?.sum, api?.sessionEstimate, 50,
+      partial: api?.partialSession != nil)
     if snapshot {
       label(tr("本轮用量", "This turn"), 20, 79)
       label(tr("等待更新…", "Awaiting update…"), edge, 79, 12, palette.secondary, true)

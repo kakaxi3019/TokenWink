@@ -3,26 +3,22 @@ import XCTest
 @testable import Core
 
 final class MonitorPolicyTests: XCTestCase {
-  func testRecoveryShowsOnlyRemainingRowsAndNeverHidesRunningChats() {
-    let recent = (1...12).map { Record(id: String($0), url: URL(fileURLWithPath: "/test/\($0)")) }
+  func testSectionsKeepAllRunningAndFiveOrdinaryChats() {
+    var rows = (1...16).map { Record(id: String($0), url: URL(fileURLWithPath: "/test/\($0)")) }
+    rows[0].parentID = "6"
+    rows[2].parentID = "6"
+    rows[3].parentID = "missing"
+    rows[8].parentID = "10"
     let live = RunningChat(summary: "Running", clock: nil)
-    let many = Dictionary(uniqueKeysWithValues: recent.prefix(8).map { ($0.url, live) })
-    for waiting in [Waiting.working, .firstCall, .openChat] {
-      let normal = ChatChoices(recent, current: "12", running: [:], quiet: [recent[9].url], waiting: waiting)
-      XCTAssertEqual(normal.visible.map(\.id), ["12", "10", "1", "2", "3", "4"])
-      XCTAssertTrue(normal.more.isEmpty)
-    }
-    for waiting in [Waiting.unconfirmed, .identifying, .lostPin, .unavailable] {
-      let choices = ChatChoices(recent, current: nil, running: [:], quiet: [], waiting: waiting)
-      XCTAssertEqual(choices.visible.count, 6)
-      XCTAssertEqual(choices.more.first?.id, "7")
-      XCTAssertEqual(choices.visible + choices.more, recent)
-      let busy = ChatChoices(recent, current: nil, running: many, quiet: [], waiting: waiting)
-      XCTAssertEqual(busy.visible.count, 8)
-      XCTAssertEqual(busy.visible + busy.more, recent)
-      let short = ChatChoices(Array(recent.prefix(5)), current: nil, running: [:], quiet: [], waiting: waiting)
-      XCTAssertTrue(short.more.isEmpty)
-    }
+    let running = Dictionary(uniqueKeysWithValues: rows.prefix(8).map { ($0.url, live) })
+    let menu = ChatChoices(rows, current: "1", running: running, quiet: [])
+    XCTAssertEqual(menu.active.map(\.id), ["2","4","5","6","1","3","7","8"])
+    XCTAssertEqual(menu.recent.map(\.id), ["10","11","12","13","14"])
+    let pinned = ChatChoices(rows, current: "9", running: running, quiet: [])
+    XCTAssertEqual(pinned.recent.map(\.id), ["9","10","11","12","13","14"])
+    let idle = ChatChoices(rows, current: "16", running: [:], quiet: [rows[9].url])
+    XCTAssertEqual(idle.recent.map(\.id), ["16","10","2","5","6"])
+    XCTAssertTrue(idle.active.isEmpty)
   }
 
   func testIdleSkippingNeverSkipsADueReadOrTransition() {

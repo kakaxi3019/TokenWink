@@ -63,6 +63,11 @@ extension Monitor {
     mode == "turn" ? tr("本轮", "Turn") : mode == "last" ? tr("单次", "Last")
       : data?.isBranch == true ? tr("分支", "Branch") : tr("累计", "Total")
   }
+  private func canShowPrice(at now: Date) -> Bool {
+    preview ? source == .openAI && quota?.supportsEstimate(at: now) == true
+      : current?.canEstimate(data, at: now) == true
+  }
+
   func summary(now: Date) -> NSAttributedString {
     let text = NSMutableAttributedString()
     expandedStripLabel = nil
@@ -118,8 +123,14 @@ extension Monitor {
     {
       metrics.insert(metrics.remove(at: output), at: index + 1)
     }
-    stripShowsPrice = metrics.contains(.apiValue)
+    stripShowsPrice = metrics.contains(.apiValue) && canShowPrice(at: now)
     if stripShowsPrice && !watch.active && !watch.hidden { requestEstimate() }
+    let api = stripShowsPrice ? data?.api : nil
+    let amount = mode == "turn" ? api?.turn : mode == "last" ? api?.last : api?.sessionEstimate
+    if metrics.contains(.apiValue) && (!stripShowsPrice || (amount == nil && !pricingPending)) {
+      metrics.removeAll { $0 == .apiValue }
+      if metrics.isEmpty { metrics = [.input, .output] }
+    }
     let minimal = metrics == Metric.compactSet
     let scoped = metrics.contains {
       [Metric.input, .miss, .hit, .output, .rate, .apiValue].contains($0)
@@ -179,9 +190,10 @@ extension Monitor {
         value = data?.turnCalls.map { exact($0) + tr(" 次", "") }
       case .turnDuration: value = elapsed ?? data?.turnDurationLabel
       case .apiValue:
-        let api = data?.api
-        let amount = mode == "turn" ? api?.turn : mode == "last" ? api?.last : api?.session
-        value = pricingPending ? tr("计算中…", "Estimating…") : amount.map(APIValue.dollars)
+        let partial = mode == "total" && api?.partialSession != nil
+        value = pricingPending ? tr("计算中…", "Estimating…") : amount.map {
+          (partial ? tr("已计 ", "Subtotal ") : "") + APIValue.dollars($0)
+        }
       case .context:
         value = ctx.map { compact($0.used) }
         if advice.context != nil { color = contextColor }
@@ -310,6 +322,10 @@ extension Monitor {
       default: name = field.name
       }
       let i = option(name, "field." + field.rawValue)
+      if field == .apiValue {
+        i.toolTip = tr("仅在能确认付费订阅时显示，按标准 API 价格估算。",
+          "Shown for verified paid subscriptions at estimated standard API rates.")
+      }
       i.state = fields.contains(field) ? .on : .off
       i.isEnabled = fields.count > 1 || !fields.contains(field)
     }
@@ -345,12 +361,17 @@ extension Monitor {
         : !showsPin && WindowProbe.multipleWindows()
     }
     card.borderLegend = quotaBorderEnabled
+    let mainCount = runningChats.count - attachedCount
+    card.taskBreakdown = attachedCount > 0
+      ? tr("主对话 \(mainCount) 个 · 侧边聊天 \(attachedCount) 个",
+        "Main chats \(mainCount) · Side chats \(attachedCount)") : nil
     if showsPin || card.multiple {
       let title = preview
         ? (CommandLine.arguments.contains("--blank-title") ? "  " : tr("整理本周开发记录", "Review weekly changes"))
         : current.flatMap { titles[$0.id] }
       let clean = title?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") ?? ""
-      card.chatTitle = clean.isEmpty ? tr("会话标题不可用", "Chat title unavailable") : clean
+      let name = clean.isEmpty ? tr("会话标题不可用", "Chat title unavailable") : clean
+      card.chatTitle = current?.isAttached == true ? tr("侧边聊天 · ", "Side chat · ") + name : name
     } else {
       card.chatTitle = nil
     }
@@ -365,7 +386,9 @@ extension Monitor {
     card.now = now
     card.sample = data
     card.milestones = milestones
-    card.pending = pricingPending || (preview && CommandLine.arguments.contains("--pending"))
+    let allowed = canShowPrice(at: now)
+    if !allowed { card.sample?.api = nil }
+    card.pending = allowed && (pricingPending || (preview && CommandLine.arguments.contains("--pending")))
     card.source = source
     card.quota = source == .openAI && quota?.plan != nil ? quota : nil
     card.chooseReaction(newTurn: changed, entering: !details.isVisible && !preview)

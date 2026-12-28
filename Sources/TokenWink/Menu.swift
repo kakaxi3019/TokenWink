@@ -1,9 +1,14 @@
 import Cocoa
 import Core
 
+private final class ProjectMenu: NSMenu {
+  var project: ChatProject?
+}
+
 final class ChatMenu: NSMenu {
   var rows = [(item: NSMenuItem, url: URL, title: String)]()
   var ticker: Timer?
+  var activeURLs = Set<URL>()
 
   func render(_ chats: [URL: RunningChat], quiet: Set<URL>, at now: Date) {
     for (item, url, title) in rows {
@@ -115,6 +120,10 @@ extension Monitor: NSMenuDelegate {
   }
 
   func syncChats(_ menu: ChatMenu) {
+    if menu.rows.isEmpty || menu.activeURLs != Set(runningChats.keys) {
+      buildChatRows(menu)
+      menu.activeURLs = Set(runningChats.keys)
+    }
     menu.render(runningChats, quiet: quietChats, at: Date())
     guard !tracking.paused, menu.rows.contains(where: { runningChats[$0.url] != nil }) else {
       menu.ticker?.invalidate()
@@ -136,9 +145,112 @@ extension Monitor: NSMenuDelegate {
     RunLoop.main.add(ticker, forMode: .common)
   }
 
+  private func buildChatRows(_ menu: ChatMenu) {
+    while menu.numberOfItems > 1 { menu.removeItem(at: menu.numberOfItems - 1) }
+    menu.rows.removeAll(keepingCapacity: true)
+    let choices = ChatChoices(recent, current: current?.id, running: runningChats, quiet: quietChats)
+    func section(_ caption: String, _ rows: [Record]) {
+      guard !rows.isEmpty else { return }
+      menu.addItem(.separator())
+      if #available(macOS 14.0, *) { menu.addItem(.sectionHeader(title: caption)) }
+      else { menu.addItem(withTitle: caption, action: nil, keyEquivalent: "").isEnabled = false }
+      for record in rows {
+        let name = titles[record.id] ?? String(record.id.suffix(10))
+        let nested = record.parentID.map { id in rows.contains { $0.id == id && !$0.isAttached } } ?? false
+        let item = chatItem(in: menu, id: record.id, name: name, side: record.isAttached, nested: nested)
+        menu.rows.append((item, record.url, item.title))
+      }
+    }
+    section(tr("正在进行", "Running"), choices.active)
+    section(needsChatPin ? tr("最近会话 · 点击锁定", "Recent chats · Click to pin")
+      : tr("最近会话", "Recent chats"), choices.recent)
+    let more = NSMenu()
+    more.identifier = NSUserInterfaceItemIdentifier("history")
+    more.delegate = self
+    more.addItem(withTitle: tr("正在读取…", "Loading…"), action: nil, keyEquivalent: "").isEnabled = false
+    menu.addItem(.separator())
+    menu.addItem(withTitle: tr("更多会话", "More chats"), action: nil, keyEquivalent: "").submenu = more
+  }
+
+  @discardableResult
+  private func chatItem(in menu: NSMenu, id: String, name: String, side: Bool, nested: Bool) -> NSMenuItem {
+    let title = side ? tr("侧边聊天 · ", "Side chat · ") + name : name
+    let item = menu.addItem(withTitle: title, action: #selector(select(_:)), keyEquivalent: "")
+    item.target = self
+    item.representedObject = id
+    item.state = pin == id ? .on : .off
+    item.indentationLevel = nested ? 1 : 0
+    if current?.id == id {
+      item.image = NSImage(systemSymbolName: pin == id ? "lock.fill" : "location.fill",
+        accessibilityDescription: tr("当前统计会话", "Tracked chat"))
+    }
+    item.toolTip = pin == id ? tr("已锁定此会话", "Pinned chat")
+      : tr("点击锁定此会话的用量", "Click to pin usage for this chat")
+    return item
+  }
+
+  private func loadHistory(in menu: NSMenu) {
+    menu.delegate = nil
+    let store = self.store
+    store.sessionQueue.async { [weak self, weak menu] in
+      guard menu != nil else { return }
+      let projects = store.catalog.projects()
+      RunLoop.main.perform(inModes: [.default, .eventTracking]) { [weak self, weak menu] in
+        guard let self, let menu, self.showing else { return }
+        menu.removeAllItems()
+        guard let projects, !projects.isEmpty else {
+          for row in self.recent where !row.isAgent {
+            self.chatItem(in: menu, id: row.id, name: self.titles[row.id] ?? String(row.id.suffix(10)),
+              side: row.isAttached, nested: false)
+          }
+          if menu.numberOfItems == 0 {
+            menu.addItem(withTitle: tr("暂无可用会话", "No chats available"),
+              action: nil, keyEquivalent: "").isEnabled = false
+          }
+          return
+        }
+        for project in projects {
+          let child = ProjectMenu()
+          child.project = project
+          child.delegate = self
+          child.addItem(withTitle: tr("正在读取…", "Loading…"), action: nil, keyEquivalent: "").isEnabled = false
+          menu.addItem(withTitle: project.name, action: nil, keyEquivalent: "").submenu = child
+        }
+      }
+    }
+  }
+
   // AppKit asks for a submenu's contents only when the user navigates into it.
   func menuNeedsUpdate(_ menu: NSMenu) {
+    if let chats = menu as? ChatMenu {
+      buildChatRows(chats)
+      chats.activeURLs = Set(runningChats.keys)
+      return
+    }
+    if let child = menu as? ProjectMenu, let project = child.project {
+      child.delegate = nil
+      DispatchQueue.global(qos: .userInitiated).async { [weak child, weak self] in
+        guard child != nil else { return }
+        let available = project.availableIDs(home: Store.home)
+        RunLoop.main.perform(inModes: [.default, .eventTracking]) { [weak self, weak child] in
+          guard let self, let child, self.showing else { return }
+          child.removeAllItems()
+          for chat in project.chats {
+            let item = self.chatItem(in: child, id: chat.id, name: chat.name,
+              side: chat.parent != nil, nested: chat.nested)
+            if !available.contains(chat.id) {
+              item.action = nil
+              item.isEnabled = false
+              item.title += tr(" · 暂无本地记录", " · No local log")
+              item.toolTip = tr("请先在 Codex 中打开此会话", "Open this chat in Codex first")
+            }
+          }
+        }
+      }
+      return
+    }
     switch menu.identifier?.rawValue {
+    case "history": loadHistory(in: menu)
     case "tools":
       menu.removeAllItems()
       tools(in: menu)
@@ -239,41 +351,7 @@ extension Monitor: NSMenuDelegate {
       sessions.items.last?.image = NSImage(
         systemSymbolName: "lock.open", accessibilityDescription: nil)
     }
-    if !recent.isEmpty {
-      sessions.addItem(.separator())
-      let hint = needsChatPin
-        ? tr("暂未识别，选择要锁定的会话", "Chat unconfirmed. Select a chat to pin")
-        : tr("选择要锁定的会话", "Pin a chat")
-      if #available(macOS 14.0, *) {
-        sessions.addItem(.sectionHeader(title: hint))
-      } else {
-        row(sessions, hint)
-      }
-    }
-    let choices = ChatChoices(recent, current: current?.id, running: runningChats,
-      quiet: quietChats, waiting: waiting)
-    func addChat(_ r: Record, to parent: NSMenu) {
-      let name = titles[r.id] ?? String(r.id.suffix(10))
-      let title = r.isAttached ? tr("附属 · ", "Attached · ") + name : name
-      row(parent, title, r.id, pin == r.id)
-      guard let item = parent.items.last else { return }
-      sessions.rows.append((item, r.url, title))
-      if current?.id == r.id {
-        let icon = pin == r.id ? "lock.fill" : "location.fill"
-        item.image = NSImage(
-          systemSymbolName: icon, accessibilityDescription: tr("当前统计会话", "Tracked chat"))
-      }
-      item.toolTip =
-        pin == r.id
-        ? tr("已锁定此会话", "Pinned chat") : tr("点击锁定此会话的用量", "Click to pin usage for this chat")
-    }
-    for chat in choices.visible { addChat(chat, to: sessions) }
-    if !choices.more.isEmpty {
-      let more = NSMenu()
-      sessions.addItem(.separator())
-      sessions.addItem(withTitle: tr("更多会话", "More chats"), action: nil, keyEquivalent: "").submenu = more
-      for chat in choices.more { addChat(chat, to: more) }
-    }
+    sessions.addItem(withTitle: "…", action: nil, keyEquivalent: "")
     menu.addItem(.separator())
     let export = menu.addItem(
       withTitle: ReplyWindow.exportTitle + "…",

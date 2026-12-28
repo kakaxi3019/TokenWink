@@ -7,6 +7,39 @@ extension CoreTests {
     Data("{\"type\":\"event_msg\",\"payload\":{\"type\":\"\(type)\",\"turn_id\":\"\(turn)\"}}\n".utf8)
   }
 
+  func testSideChatLifecycleIndependentOfParent() throws {
+    let side = dir.appendingPathComponent("side.jsonl")
+    for terminal in ["task_complete", "turn_aborted", "removed"] {
+      let activity = Activity()
+      try marker("task_started", "side").write(to: side)
+      try marker("task_started", "main").write(to: log)
+      let both = activity.recheck([log, side], at: Date())
+      XCTAssertEqual(both.count, 2)
+      try append(marker("task_complete", "main"))
+      let onlySide = activity.recheck([log, side], at: Date())
+      XCTAssertEqual(Set(onlySide.keys), [side])
+      XCTAssertEqual(activity.completions(for: both), [log])
+      if terminal == "removed" {
+        try FileManager.default.removeItem(at: side)
+      } else {
+        let handle = try FileHandle(forWritingTo: side)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: marker(terminal, "side"))
+        try handle.close()
+      }
+      XCTAssertTrue(activity.recheck([log, side], at: Date()).isEmpty)
+      XCTAssertEqual(activity.completions(for: onlySide), terminal == "task_complete" ? [side] : [])
+    }
+  }
+
+  func testSideChatHeaderNeedsExplicitAttachment() throws {
+    for flag in ["true", "false", "null"] {
+      let line = #"{"type":"session_meta","payload":{"forked_from_id":"p","attached_thread":\#(flag)}}"#
+      try Data((line + "\n").utf8).write(to: log)
+      XCTAssertEqual(History.chatInfo(log).parent, flag == "true" ? "p" : nil)
+    }
+  }
+
   func testBackgroundCountsRequireMatchingCompletion() throws {
     let a = Activity()
     let other = dir.appendingPathComponent("other")

@@ -50,7 +50,10 @@ package struct Quota: Equatable {
   ]
   fileprivate let planID: String?
   package var plan: String? { planID.flatMap { Self.labels[$0] } }
-  // These formatters are never mutated after creation.
+  // A history scan can see thousands of UTC snapshots. Keep the old
+  // formatter as a compatibility fallback for alternate timestamp forms.
+  private static let utcMillis = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+  private static let utcSeconds = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
   private static let wholeSeconds = ISO8601DateFormatter()
   private static let fractional: ISO8601DateFormatter = {
     let f = ISO8601DateFormatter()
@@ -64,8 +67,11 @@ package struct Quota: Equatable {
       (limits["limit_id"] as? String ?? "codex") == "codex",
       let raw = row["timestamp"] as? String
     else { return nil }
-    let f = raw.contains(".") ? Self.fractional : Self.wholeSeconds
-    guard let date = f.date(from: raw) else { return nil }
+    let fractional = raw.contains(".")
+    let format = fractional ? Self.utcMillis : Self.utcSeconds
+    let utc = raw.hasSuffix("Z") ? try? format.parse(raw) : nil
+    guard let date = utc ?? (fractional ? Self.fractional : Self.wholeSeconds).date(from: raw)
+    else { return nil }
     let code = (limits["plan_type"] as? String)?.lowercased()
     switch code {
     case "pro_lite": planID = "prolite"
@@ -84,6 +90,21 @@ package struct Quota: Equatable {
     case let (a?, nil), let (nil, a?): return [a]
     default: return []
     }
+  }
+
+  // Only explicit subscription tiers. Usage-based, academic and unrecognized
+  // plans do not prove a paid subscription. Evaluate past calls at their own time.
+  var subscriptionEvidence: Bool {
+    switch planID {
+    case "go", "plus", "prolite", "pro", "promax", "team", "self_serve_business_prolite":
+      return (primary?.reset ?? .distantPast) > timestamp || (secondary?.reset ?? .distantPast) > timestamp
+    default: return false
+    }
+  }
+
+  package func supportsEstimate(at now: Date) -> Bool {
+    // Expiration limits live gauges, not evidence recorded for a past call.
+    subscriptionEvidence && timestamp.timeIntervalSince(now) <= 60
   }
 
   // The OpenAI provider alone does not establish a ChatGPT allowance (e.g. API keys).

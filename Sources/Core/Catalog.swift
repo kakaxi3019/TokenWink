@@ -16,10 +16,17 @@ package struct Record: Equatable {
   package let id: String, url: URL
   package var source: Source = .unknown
   package var isAgent = false
-  package var isAttached = false
+  package var parentID: String?
+  package var isAttached: Bool { parentID != nil }
   var owner: Owner?
   package var resetOwner: Owner? { source == .openAI ? owner : nil }
   package var settings: SessionSettings?
+
+  // Never borrow a newer quota from another chat to enable pricing.
+  package func canEstimate(_ usage: Usage?, at now: Date) -> Bool {
+    source == .openAI && owner != nil && usage?.source == .openAI
+      && usage?.quota?.supportsEstimate(at: now) == true
+  }
 
   // A third-party route can reuse an OpenAI model name. Do not enable plan
   // lookups over contrary evidence from either the index or the log.
@@ -34,9 +41,11 @@ package struct Record: Equatable {
 }
 package final class Catalog {
   private let home: URL
+  private(set) var historyDatabase: URL?
   private var previous = Date.distantPast, cachedID: String?
   package private(set) var recent = [Record](), titles = [String: String]()
   private var current: Record?
+  var currentHistoryID: String? { current?.id }
   private(set) var busy = false
   private var lockAttempts = 0
   private var retryAt = Date.distantPast
@@ -91,6 +100,7 @@ package final class Catalog {
     if let database, waitingForWAL == nil,
       let list = query(database, hasWAL: hasWAL, id: id, now: now)
     {
+      historyDatabase = database
       recent = list
       lockAttempts = 0
       fallbackAt = .distantPast
@@ -101,7 +111,7 @@ package final class Catalog {
       // Only walk the tree for an uncached chat after sustained contention.
       if let id, lockAttempts >= 3, now >= fallbackAt, !recent.contains(where: { $0.id == id }) {
         fallbackAt = now.addingTimeInterval(30)
-        if let hit = fallback(id).first(where: { $0.id == id }) {
+        if let hit = fallback(id, now: now).first(where: { $0.id == id }) {
           recent = [hit] + recent.prefix(12)
         }
       }
@@ -121,7 +131,8 @@ package final class Catalog {
       milestones = nil
       statsID = nil
       lockAttempts = 0
-      recent = fallback(id)
+      historyDatabase = nil
+      recent = fallback(id, now: now)
       scanned = true
     }
     current = recent.first { $0.id == id }
@@ -185,7 +196,7 @@ package final class Catalog {
 
   // Check SQLite header bytes 18/19 via its own file handle. Opening and
   // closing a separate descriptor can release another connection's POSIX locks.
-  private func usesWAL(_ db: OpaquePointer?) -> Bool {
+  func usesWAL(_ db: OpaquePointer?) -> Bool {
     var file: UnsafeMutablePointer<sqlite3_file>?
     var mode: UInt16 = 0
     guard sqlite3_file_control(db, nil, SQLITE_FCNTL_FILE_POINTER, &file) == SQLITE_OK,
@@ -233,12 +244,12 @@ package final class Catalog {
     }
     let agent = checks.isEmpty ? "NULL" : "COALESCE((" + checks.joined(separator: " OR ") + "),0)"
     let filter = checks.isEmpty ? "" : "AND NOT (\(agent))"
-    let limit = checks.isEmpty ? "" : "LIMIT 12"
+    let limit = checks.isEmpty ? "" : "LIMIT 64"
     let attached = hasColumn("attached_thread_parent_id")
-      ? "COALESCE(length(attached_thread_parent_id)>0,0)" : "0"
+      ? "NULLIF(attached_thread_parent_id, '')" : "NULL"
     let sql = """
-      SELECT id,rollout_path,\(columns),\(agent),\(attached) FROM threads WHERE archived=0 AND id=?1
-      UNION ALL SELECT * FROM (SELECT id,rollout_path,\(columns),0,\(attached) FROM threads
+      SELECT id,rollout_path,\(columns),\(agent),\(attached),updated_at FROM threads WHERE archived=0 AND id=?1
+      UNION ALL SELECT * FROM (SELECT id,rollout_path,\(columns),0,\(attached),updated_at FROM threads
       WHERE archived=0 AND id<>?1 \(filter) ORDER BY updated_at DESC \(limit))
       """
     guard sqlite3_prepare_v2(db, sql, -1, &q, nil) == SQLITE_OK,
@@ -247,10 +258,16 @@ package final class Catalog {
     else { return nil }
     var list = [Record]()
     let root = home.appendingPathComponent("sessions").resolvingSymlinksInPath().path + "/"
+    let cutoff = Int64(now.timeIntervalSince1970 - TurnClock.freshness)
+    var ordinary = 0
     while true {
       let result = sqlite3_step(q)
       if result == SQLITE_DONE { break }
       guard result == SQLITE_ROW else { return nil }
+      // Keep the usual budget on quiet machines. A burst of side chats
+      // must not displace recently updated work beyond the first twelve.
+      if list.count >= (list.first?.id == id ? 13 : 12), ordinary >= 5,
+        sqlite3_column_int64(q, 10) < cutoff { break }
       guard let i = sqlite3_column_text(q, 0), let p = sqlite3_column_text(q, 1) else { continue }
       let u = URL(fileURLWithPath: String(cString: p)).standardizedFileURL.resolvingSymlinksInPath()
       guard u.path.hasPrefix(root), u.pathExtension == "jsonl",
@@ -273,8 +290,10 @@ package final class Catalog {
           sqlite3_column_text(q, 7).map { String(cString: $0) }) : nil
       list.append(
         Record(id: key, url: u, source: source, isAgent: isAgent,
-          isAttached: !isAgent && sqlite3_column_int(q, 9) != 0, owner: owner, settings: settings))
-      if list.count >= (list.first?.id == id ? 13 : 12) { break }
+          parentID: isAgent ? nil : sqlite3_column_text(q, 9).map { String(cString: $0) },
+          owner: owner, settings: settings))
+      if !isAgent && sqlite3_column_type(q, 9) == SQLITE_NULL { ordinary += 1 }
+      if list.count >= 65 { break }
     }
     if let id, list.contains(where: { $0.id == id }) {
       if current?.owner != list.first(where: { $0.id == id })?.owner || id != statsID
@@ -288,7 +307,7 @@ package final class Catalog {
     }
     return list
   }
-  private func fallback(_ id: String?) -> [Record] {
+  private func fallback(_ id: String?, now: Date) -> [Record] {
     let keys: [URLResourceKey] = [
       .contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey,
     ]
@@ -308,9 +327,12 @@ package final class Catalog {
     }
     var list = [Record]()
     for (key, entry) in latest.sorted(by: { $0.value.1 > $1.value.1 }) {
-      if list.count >= 12 && key != id { continue }
-      let agent = History.isAgent(entry.0)
-      if !agent || key == id { list.append(Record(id: key, url: entry.0, isAgent: agent)) }
+      if list.count >= 12 && key != id &&
+        (list.count >= 64 || now.timeIntervalSince(entry.1) > TurnClock.freshness) { continue }
+      let info = History.chatInfo(entry.0)
+      if !info.agent || key == id {
+        list.append(Record(id: key, url: entry.0, isAgent: info.agent, parentID: info.parent))
+      }
     }
     return list
   }

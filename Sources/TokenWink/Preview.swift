@@ -37,6 +37,10 @@ extension Monitor {
         CommandLine.arguments.contains("--unpriced")
         ? APIValue() : APIValue(session: highUsage ? 306 : 3.06, turn: 0.7558, last: 0.0672)
     }
+    if CommandLine.arguments.contains("--partial-price") {
+      data?.api?.session = nil
+      data?.api?.partialSession = 1234.56
+    }
     let now = Date()
     if CommandLine.arguments.contains("--pro-500") { card.visit = 3 }
     if CommandLine.arguments.contains("--weekly") { card.visit = 1 }
@@ -77,6 +81,10 @@ extension Monitor {
       data?.isSnapshot = true
       data?.firstTokenMS = nil
       data?.turnDurationMS = nil
+    }
+    if CommandLine.arguments.contains("--side-chat") {
+      runningChats[URL(fileURLWithPath: "/side")] = RunningChat(summary: Activity.label(1), clock: nil)
+      attachedCount = 1
     }
     if narrow { stripLimit = 352 }
     data?.settings = SessionSettings(
