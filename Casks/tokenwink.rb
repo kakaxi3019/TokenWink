@@ -1,9 +1,9 @@
 cask "tokenwink" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "0.7.0"
-  sha256 arm:   "83071c62ea3eb05915ad7931c6f3d851bef066b283b63305e4f3f187504e35e5",
-         intel: "30d91aee29d136dada5c9762e9c2e621fc1d66eb156ac98793992524476c5f59"
+  version "0.7.1"
+  sha256 arm:   "4aefdebdaab05f59e1a9532abc9d82f9d0d5d73f6a9a86cb24f9d91ac4427e17",
+         intel: "5f7fa39955a34b94953a9ba338f91545142e9bd86858e9f04769d4d4da672b1c"
 
   url "https://github.com/kakaxi3019/TokenWink/releases/download/v#{version}/TokenWink-#{arch}.dmg"
   name "TokenWink"

@@ -1,7 +1,7 @@
 <h1 align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/icon.png"><img src="docs/icon.gif" width="40" height="40" align="absmiddle" alt=""></picture> TokenWink</h1>
 <p align="center">
   <strong>A lightweight token bar for Codex Desktop</strong><br>
-  macOS 13+ · Downloads from 661&nbsp;KB · Local stats · No API key
+  macOS 13+ · Downloads from 727&nbsp;KB · Local stats · No API key
 </p>
 
 <p align="center">
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>Download v0.7.0</strong>　<a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg">Apple&nbsp;silicon&nbsp;·&nbsp;661&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg">Intel&nbsp;·&nbsp;762&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg">Universal&nbsp;·&nbsp;1.26&nbsp;MB</a><br>
+  <strong>Download v0.7.1</strong>　<a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg">Apple&nbsp;silicon&nbsp;·&nbsp;727&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg">Intel&nbsp;·&nbsp;890&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg">Universal&nbsp;·&nbsp;1.42&nbsp;MB</a><br>
   <a href="README.en.md#homebrew">Homebrew</a> · <a href="README.en.md">User guide</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
