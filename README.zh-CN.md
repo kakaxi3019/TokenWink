@@ -1,7 +1,8 @@
 <h1 align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/icon.png"><img src="docs/icon.gif" width="40" height="40" align="absmiddle" alt=""></picture> TokenWink</h1>
 <p align="center">
-  <strong>为 Codex 桌面版设计的轻量 Token 浮条</strong><br>
-  macOS 13+ · 安装包 727&nbsp;KB 起 · 本地统计 · 无需 API Key
+  <strong>轻量的 macOS Token 用量浮条</strong><br>
+  macOS 13+ · 安装包 727&nbsp;KB 起 · 本地统计 · 无需 API Key<br>
+  <sub>适用于 Codex 桌面版的独立个人项目，与 OpenAI 无隶属关系，未获其赞助或背书。</sub>
 </p>
 
 <p align="center">
@@ -54,8 +55,6 @@
 应用未经 Apple 公证。[macOS 拦截说明](https://support.apple.com/zh-cn/102445) · [从 TokenBar 保留设置升级](GUIDE.zh-CN.md#从-tokenbar-升级)
 
 **隐私**　用量统计不上传对话、不调用模型、无遥测。符合条件的会话默认通过 Codex 联网查询免费重置次数，不会自动重置。[关闭自动查询](PRIVACY.md#中文)
-
-TokenWink 是个人开发的第三方工具，非 Codex 官方项目，与 OpenAI 无隶属关系，未获其赞助或背书。
 
 [更新记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md) · [MIT 许可证](LICENSE)
 

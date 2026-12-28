@@ -1,7 +1,8 @@
 <h1 align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/icon.png"><img src="docs/icon.gif" width="40" height="40" align="absmiddle" alt=""></picture> TokenWink</h1>
 <p align="center">
-  <strong>A lightweight token bar for Codex Desktop</strong><br>
-  macOS 13+ · Downloads from 727&nbsp;KB · Local stats · No API key
+  <strong>A lightweight token monitor for macOS</strong><br>
+  macOS 13+ · Downloads from 727&nbsp;KB · Local stats · No API key<br>
+  <sub>Independent project for Codex Desktop. No affiliation with, sponsorship by or endorsement from OpenAI.</sub>
 </p>
 
 <p align="center">
@@ -54,8 +55,6 @@ One bar follows the active Codex window across displays. It sits below the windo
 This build is not notarized. [Apple’s guidance](https://support.apple.com/en-us/102445) · [Upgrade from TokenBar](README.en.md#upgrading-from-tokenbar)
 
 **Privacy** · No chat uploads, model calls or telemetry. For eligible chats, TokenWink checks online for free resets through Codex by default. It never redeems one. [Turn off automatic checks](PRIVACY.md#english)
-
-Unofficial personal project. Not affiliated with, sponsored by, or endorsed by OpenAI.
 
 [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
