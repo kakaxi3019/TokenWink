@@ -4,11 +4,13 @@ TokenWink is an independent personal project, not an official Codex app. It is n
 
 [Quick start](README.md) · [简体中文](GUIDE.zh-CN.md) · [Contributing](CONTRIBUTING.md) · [Contact](mailto:jupiter3019@163.com)
 
-This guide covers the [v0.7.0 download](https://github.com/kakaxi3019/TokenWink/releases/tag/v0.7.0). Building from source? See [changes on main](#changes-on-main).
+This guide covers the [v0.7.1 download](https://github.com/kakaxi3019/TokenWink/releases/tag/v0.7.1).
 
 Choose **Appearance** to match macOS or select Light or Dark for the strip and hover card. New installs follow the system. Upgrades preserve your saved theme. Older installations with no theme setting keep the dark appearance. Standard shows context usage as a ring and percentage. Hover for counts or enable **Context used** on the strip.
 
 The interface follows your system language at launch. Hover for 250 ms to see the latest turn, totals, context and quota windows. When pinned or using multiple visible Codex windows, the card identifies the tracked chat when its title is available. If the title differs from your window, pin the intended chat. The card dismisses on pointer exit and passes clicks through. Left-click switches between session and turn. Right-click or Control-click → **Layout & fields** to choose Compact, Standard or Pro, or toggle any of 16 metrics. The menu shows the active layout or Custom. Compact is the first-run preset and shows Input, Output and Cached only. Standard shows Input, Output, Cache hit rate and Context used. Existing field selections are preserved as Custom if they no longer match a preset. The Calls field always counts model calls in the latest turn. Turn time shows elapsed wall time, including tools and waits. It follows the selected chat and stops showing live time after five minutes without log activity. Open Chat for a snapshot of active timers. On completion the card shows the duration and time to first token reported by Codex when available. The bar uses at most two lines. Hover to see the fields behind the +N indicator.
+
+A narrow bar uses an ellipsis for hidden fields. Unless **API est.** is enabled, estimates start when you hover. Active chats can read farther back to verify the turn baseline.
 
 <p><img src="docs/english.png" width="650" alt="Dark theme with context used"><br>
 <img src="docs/light.en.png" width="650" alt="Light theme with the same sample usage"></p>
@@ -18,6 +20,8 @@ The interface follows your system language at launch. Hover for 250 ms to see th
 ### Export conversation
 
 Right-click the bar and choose **Export conversation…**. By default, only the latest completed reply is selected. Choose individual replies or use **Select all** for all replies in this chat. When searching, Select matches applies only to the search results. **Include my questions** starts off and remembers your choice across chats. The list shows newest first. Files use chronological order.
+
+If tracking fails, pin the intended chat under **Chat → More chats**. Export checks the chat and reads the latest reply from the end of the log when possible. It removes recognized attachment headers from prompts but keeps paths in the message body. PDF and PNG split wide tables into groups with a repeated first column.
 
 **Preview** shows the generated file. Page through a PDF, zoom into a long image or check the Markdown source. Press Esc to return. **Export** saves the same bytes while your choices stay unchanged. You can also export directly.
 
@@ -124,21 +128,11 @@ The bar sits below Codex by default and moves up when space is tight. Choose **A
 | Cache hit rate | Cached input divided by total input. |
 | Context used | Latest recorded context as a share of the full reported window. The ring fills as usage grows. |
 
-Turn totals use the change in cumulative input and output since task_started. Missing markers or tasks exceeding the 16 MiB cold lookup budget can leave this blank. The quota fields (Quota and Reset) use the latest local snapshot across recent OpenAI threads with the same account, user and plan. Without both identity fields in the local index, only the current chat is used. The enabled quota fields and hover card show both active windows when available. After 15 minutes, the card labels remaining amounts as historical. Each amount disappears at its scheduled reset. Snapshots describe recorded usage and may lag behind your account page.
+Turn totals use the change in cumulative input and output since task_started. Missing markers can leave this blank. The quota fields (Quota and Reset) use the latest local snapshot across recent OpenAI threads with the same account, user and plan. Without both identity fields in the local index, only the current chat is used. The enabled quota fields and hover card show both active windows when available. After 15 minutes, the card labels remaining amounts as historical. Each amount disappears at its scheduled reset. Snapshots describe recorded usage and may lag behind your account page.
+
+While waiting for the first usage update, the bar can show the last verified snapshot from the same chat alongside the running timer. Context usage may have changed. Where response records reconcile, totals and API estimates include compaction calls. Older logs may omit them.
 
 Context-only compaction records update the context gauge without replacing the last real call. The denominator is the full reported window. Codex CLI may subtract a fixed baseline before computing its percentage. Usage does not determine charges or plan limits. The gold lock indicates a pinned thread. Choose Chat → Unpin and follow active chat to follow navigation again. The first time you hide the bar, a hint appears for three seconds. Click the T icon in the menu bar and choose **Show bar** at the top to restore it. Use **Reset position** to reset placement.
-
-## Changes on main
-
-These changes are not in v0.7.0.
-
-- A narrow bar uses an ellipsis for hidden fields. Unless **API est.** is enabled, estimates start when you hover. Active chats can read farther back to verify the turn baseline.
-- If tracking fails, pin the intended chat under **Chat → More chats**. Export checks the chat and reads the latest reply from the end of the log when possible. It removes recognized attachment headers from prompts but keeps paths in the message body. PDF and PNG split wide tables into groups with a repeated first column.
-- While waiting for the first usage update, the bar can show the last verified snapshot from the same chat alongside the running timer. Context usage may have changed. Where response records reconcile, totals and API estimates include compaction calls. Older logs may omit them.
-- When an attached chat is active, the strip counts tasks. **Chat** shows how many are attached. Automated subagents are excluded. Background scans extend from 16 to 32 MiB only if the turn start is missing. Unconfirmed tasks stay out of the count.
-- For tracking issues, choose **TokenWink → Follow Diagnostics**. The last 120 state changes stay in memory with temporary window and chat numbers. Recording stops after five minutes. Copy or discard the report within 15 minutes of starting it. No automatic uploads.
-- After five minutes of silence, a tracked task stops counting. With a known turn ID, it can remain pending for up to 30 minutes after its last activity. New activity resumes counting. In the background, the green dot waits for a second check about two seconds after the last completion.
-- The bar follows more closely while you drag a window. Low Power Mode or thermal pressure slows idle refreshes and pauses the border animation.
 
 ## Privacy and limitations
 
@@ -150,8 +144,16 @@ The number next to the T in the menu bar shows how many tracked chats are runnin
 
 Completion alerts appear only when Codex is minimized or in the background. The T blinks once when a turn finishes and shows a green dot when all tracked chats finish. Returning to Codex clears the dot. Reduce Motion disables the blink. Interruptions and timeouts never trigger completion alerts.
 
-The strip shows the number of running chats. Token totals still apply only to the selected or pinned chat. Right-click → Chat for per-turn calls and tokens. TokenWink checks up to 12 recent chats in addition to the tracked chat and caches background results for about two seconds. Running chats take priority over idle rows. A started turn counts if its log changed within five minutes and no completion or interruption was recorded. Each scan reads up to 16 MiB per file. Long tasks may lack an indicator. Saved logs can remain readable after sign-out. Plan snapshots do not confirm current sign-in.
+The strip shows the number of running chats. Token totals still apply only to the selected or pinned chat. Right-click → Chat for per-turn calls and tokens. TokenWink checks up to 12 recent chats in addition to the tracked chat and caches background results for about two seconds. Running chats take priority over idle rows. A started turn counts if its log changed within five minutes and no completion or interruption was recorded. Saved logs can remain readable after sign-out. Plan snapshots do not confirm current sign-in.
+
+When an attached chat is active, the strip counts tasks. **Chat** shows how many are attached. Automated subagents are excluded. Background scans extend from 16 to 32 MiB only if the turn start is missing. Unconfirmed tasks stay out of the count.
+
+After five minutes of silence, a tracked task stops counting. With a known turn ID, it can remain pending for up to 30 minutes after its last activity. New activity resumes counting. In the background, the green dot waits for a second check about two seconds after the last completion.
 
 Navigation detection relies on undocumented events in `~/Library/Logs/com.openai.codex/`. One strip follows the frontmost Codex window. TokenWink uses available window titles or local Codex window events and reuses verified matches without waiting for a reply. If “Identifying chat…” changes to “Chat unconfirmed”, switch chats in that window or right-click to pin one. Pinning keeps the same chat selected across windows. Live usage comes from uncompressed session JSONL, a read-only state database and the title index in `~/.codex` or the app process's CODEX_HOME. Remote-only sessions and changed log formats may have no data. This project is unaffiliated with OpenAI.
+
+For tracking issues, choose **TokenWink → Follow Diagnostics**. The last 120 state changes stay in memory with temporary window and chat numbers. Recording stops after five minutes. Copy or discard the report within 15 minutes of starting it. No automatic uploads.
+
+The bar follows more closely while you drag a window. Low Power Mode or thermal pressure slows idle refreshes and pauses the border animation.
 
 To update a source installation, run `git pull --ff-only` and repeat the installation command. To uninstall, run `scripts/manage.sh uninstall` from this checkout. This removes the user agent and preferences and moves the installed app to temporary storage. Your Codex files and source checkout are preserved.

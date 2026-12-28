@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.7.1
+
+- Keep the last verified snapshot visible while waiting for new usage. Include compaction calls when response records can be reconciled.
+- Recover long-running tasks after large log entries, distinguish attached chats and add optional in-memory tracking diagnostics.
 
 - Recheck window and chat matches before exporting. Improve usage attribution across forks, rotated logs and third-party connections.
 - Keep quiet turns separate from confirmed completions. Recheck recent chats before showing the green dot.
