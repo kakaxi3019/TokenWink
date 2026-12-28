@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Recheck window and chat matches before exporting. Improve usage attribution across forks, rotated logs and third-party connections.
+- Keep quiet turns separate from confirmed completions. Recheck recent chats before showing the green dot.
+- Defer estimates until needed, limit fallback scans and adjust refreshes during dragging, idle periods and power or thermal constraints.
+- Load the latest reply from the end of the log when possible. Remove recognized attachment headers from exported prompts and split wide tables in PDF and PNG.
+
 ## 0.7.0
 
 - Follow the active Codex window across displays. When a chat cannot be identified, hide the previous window’s numbers until the match is confirmed.

@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="docs/turn.zh.png" width="338" alt="浅色精简布局，显示本轮输入、输出和缓存命中量"><br>
-  <img src="docs/preview.png" width="490" alt="深色自选布局，显示会话累计输入、输出、缓存命中率和上下文已用比例">
+  <img src="docs/preview.png" width="490" alt="深色标准布局，显示会话累计输入、输出、缓存命中率和上下文已用比例">
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@
 多窗口、多屏幕共用一条浮条，跟随当前 Codex 窗口。默认在下方，空间不足时自动上移。菜单栏显示进行中的对话数。
 
 - **单击**切换本轮用量和会话累计。
-- **悬停**查看调用次数、上下文占用、剩余额度和 API 估价。
+- **悬停**查看调用次数、上下文占用、剩余额度和 [API 估价](GUIDE.zh-CN.md#用量说明)。
 - **右键**自选字段、锁定会话，或[导出对话内容](GUIDE.zh-CN.md#导出对话内容)（PDF、Markdown、长图等）。
 
 <details>
@@ -42,13 +42,14 @@
 
 </details>
 
-<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.gif" width="580" alt="TokenWink 自动跟随对话，切换统计、布局和深浅主题，预览并导出 PDF"></a><br>
-<sub><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/TokenWink-zh.mp4">下载高清 MP4 · 30 秒</a> · 主干版本演示 · 示例数据</sub></p>
+<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-3/demo.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-3/demo.gif" width="580" alt="TokenWink 自动跟随对话，切换统计、布局和深浅主题，预览并导出 PDF"></a><br>
+<sub><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-3/TokenWink-zh.mp4">下载高清 MP4 · 30 秒</a> · 示例数据</sub></p>
 
 ## 快速安装
 
 1. 打开下载的 DMG，将 **TokenWink.app** 拖入「应用程序」。不确定芯片类型就选通用版。
 2. 启动 TokenWink，切回 Codex。新对话完成首次模型调用后就能看到用量。
+3. 如需自动启动，右键浮条，勾选 **TokenWink → 随 Codex 启动**。
 
 应用未经 Apple 公证。[macOS 拦截说明](https://support.apple.com/zh-cn/102445) · [从 TokenBar 保留设置升级](GUIDE.zh-CN.md#从-tokenbar-升级)
 

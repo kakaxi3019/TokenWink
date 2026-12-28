@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="docs/turn.en.png" width="360" alt="Light compact bar with input, output and cached tokens for this turn"><br>
-  <img src="docs/english.png" width="557" alt="Dark bar with session totals, cache hit rate and context usage">
+  <img src="docs/english.png" width="557" alt="Dark Standard layout with session totals, cache hit rate and context usage">
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@
 One bar follows the active Codex window across displays. It sits below the window by default and moves up when space is tight. The menu bar shows how many chats are running.
 
 - **Click** to switch between the latest turn and session totals.
-- **Hover** to see model calls, context usage, remaining quota and estimated API cost.
+- **Hover** to see model calls, context usage, remaining quota and [estimated API cost](README.en.md#plans-estimates-and-usage).
 - **Right-click** to choose fields, pin a chat or [export the conversation](README.en.md#export-conversation) as PDF, Markdown, PNG and more.
 
 <details>
@@ -42,13 +42,14 @@ One bar follows the active Codex window across displays. It sits below the windo
 
 </details>
 
-<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.en.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/demo.en.gif" width="580" alt="TokenWink follows the chat, switches totals, layouts and themes, then previews and exports the conversation as a PDF"></a><br>
-<sub><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-2/TokenWink-en.mp4">Download 1080p MP4 · 30 s</a> · Main branch · Sample data</sub></p>
+<p align="center"><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-3/demo.en.gif"><img src="https://github.com/kakaxi3019/TokenWink/releases/download/demos-3/demo.en.gif" width="580" alt="TokenWink follows the chat, switches totals, layouts and themes, then previews and exports the conversation as a PDF"></a><br>
+<sub><a href="https://github.com/kakaxi3019/TokenWink/releases/download/demos-3/TokenWink-en.mp4">Download 1080p MP4 · 30 s</a> · Sample data</sub></p>
 
 ## Quick start
 
 1. Open the downloaded DMG and drag **TokenWink.app** into **Applications**. Unsure which chip you have? Choose Universal.
 2. Launch TokenWink and return to Codex. In a new chat, usage appears after the first model call.
+3. To start automatically, right-click the bar and select **TokenWink → Start with Codex**.
 
 This build is not notarized. [Apple’s guidance](https://support.apple.com/en-us/102445) · [Upgrade from TokenBar](README.en.md#upgrading-from-tokenbar)
 

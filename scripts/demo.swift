@@ -295,16 +295,17 @@ func menu(_ overlay: Overlay, bar: Int) {
   }
   if layout { layouts(overlay == .standard) }
   if appearance {
-    shadow(28, 0.24) { box(1344, 1021, 410, 236, 24, gray(0.968)) }
+    shadow(28, 0.24) { box(1344, 1021, 410, 284, 24, gray(0.968)) }
     for (i, title) in [
       tr("跟随系统", "System"), tr("浅色", "Light"), tr("深色", "Dark"),
+      tr("浮条显示在窗口上方", "Show bar above window"),
       tr("额度进度边框", "Quota progress border"),
     ].enumerated() {
-      let y = CGFloat(1055 + 48 * i + (i == 3 ? 24 : 0))
+      let y = CGFloat(1055 + 48 * i + (i >= 3 ? 24 : 0))
       let active = i == 1 && overlay == .light
       if active { box(1350, y - 24, 398, 48, 12, .systemBlue) }
       if i == 3 { box(1366, y - 37, 366, 2, 0, gray(0.86)) }
-      if i >= 2 { label("✓", 1362, y, 25, true) }
+      if i == 2 || i == 4 { label("✓", 1362, y, 25, true) }
       label(title, 1400, y, 26, true, active ? .white : ink)
     }
   }
