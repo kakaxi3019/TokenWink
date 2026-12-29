@@ -1,7 +1,7 @@
 <h1 align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/icon.png"><img src="docs/icon.gif" width="40" height="40" align="absmiddle" alt=""></picture> TokenWink</h1>
 <p align="center">
   <strong>轻量的 macOS Token 用量浮条</strong><br>
-  macOS 13+ · 安装包 727&nbsp;KB 起 · 本地统计 · 无需 API Key<br>
+  macOS 13+ · 安装包 770&nbsp;KB 起 · 本地统计 · 无需 API Key<br>
   <sub>适用于 Codex 桌面版的独立个人项目，与 OpenAI 无隶属关系，未获其赞助或背书。</sub>
 </p>
 
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <strong>下载 v0.7.1</strong>　<a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg">Apple&nbsp;芯片&nbsp;·&nbsp;727&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg">Intel&nbsp;·&nbsp;890&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg">通用版&nbsp;·&nbsp;1.42&nbsp;MB</a><br>
+  <strong>下载 v0.7.2</strong>　<a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg">Apple&nbsp;芯片&nbsp;·&nbsp;770&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg">Intel&nbsp;·&nbsp;877&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg">通用版&nbsp;·&nbsp;1.51&nbsp;MB</a><br>
   <a href="GUIDE.zh-CN.md#homebrew">Homebrew</a> · <a href="GUIDE.zh-CN.md">使用指南</a> · <a href="README.md">English</a>
 </p>
 
@@ -52,7 +52,9 @@
 2. 启动 TokenWink，切回 Codex。新对话完成首次模型调用后就能看到用量。
 3. 如需自动启动，右键浮条，勾选 **TokenWink → 随 Codex 启动**。
 
-应用未经 Apple 公证。[macOS 拦截说明](https://support.apple.com/zh-cn/102445) · [从 TokenBar 保留设置升级](GUIDE.zh-CN.md#从-tokenbar-升级)
+**升级**　先退出旧版，在原位置替换应用即可保留设置。[Homebrew 升级](GUIDE.zh-CN.md#homebrew)
+
+应用未经 Apple 公证，首次打开可能被系统拦截。[macOS 拦截说明](https://support.apple.com/zh-cn/102445) · [从 TokenBar 保留设置升级](GUIDE.zh-CN.md#从-tokenbar-升级)
 
 **隐私**　用量统计不上传对话、不调用模型、无遥测。符合条件的会话默认通过 Codex 联网查询免费重置次数，不会自动重置。[关闭自动查询](PRIVACY.md#中文)
 

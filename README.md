@@ -1,7 +1,7 @@
 <h1 align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/icon.png"><img src="docs/icon.gif" width="40" height="40" align="absmiddle" alt=""></picture> TokenWink</h1>
 <p align="center">
   <strong>A lightweight token monitor for macOS</strong><br>
-  macOS 13+ · Downloads from 727&nbsp;KB · Local stats · No API key<br>
+  macOS 13+ · Downloads from 770&nbsp;KB · Local stats · No API key<br>
   <sub>Independent project for Codex Desktop. No affiliation with, sponsorship by or endorsement from OpenAI.</sub>
 </p>
 
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <strong>Download v0.7.1</strong>　<a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg">Apple&nbsp;silicon&nbsp;·&nbsp;727&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg">Intel&nbsp;·&nbsp;890&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg">Universal&nbsp;·&nbsp;1.42&nbsp;MB</a><br>
+  <strong>Download v0.7.2</strong>　<a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-arm64.dmg">Apple&nbsp;silicon&nbsp;·&nbsp;770&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink-x86_64.dmg">Intel&nbsp;·&nbsp;877&nbsp;KB</a> · <a href="https://github.com/kakaxi3019/TokenWink/releases/latest/download/TokenWink.dmg">Universal&nbsp;·&nbsp;1.51&nbsp;MB</a><br>
   <a href="README.en.md#homebrew">Homebrew</a> · <a href="README.en.md">User guide</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
@@ -52,7 +52,9 @@ One bar follows the active Codex window across displays. It sits below the windo
 2. Launch TokenWink and return to Codex. In a new chat, usage appears after the first model call.
 3. To start automatically, right-click the bar and select **TokenWink → Start with Codex**.
 
-This build is not notarized. [Apple’s guidance](https://support.apple.com/en-us/102445) · [Upgrade from TokenBar](README.en.md#upgrading-from-tokenbar)
+**Updating?** Quit TokenWink and replace the app in place to keep your settings. [Homebrew upgrade](README.en.md#homebrew)
+
+This build is not notarized. macOS may block the first launch. [Apple’s guidance](https://support.apple.com/en-us/102445) · [Upgrade from TokenBar](README.en.md#upgrading-from-tokenbar)
 
 **Privacy** · No chat uploads, model calls or telemetry. For eligible chats, TokenWink checks online for free resets through Codex by default. It never redeems one. [Turn off automatic checks](PRIVACY.md#english)
 
