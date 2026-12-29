@@ -4,7 +4,7 @@ TokenWink 是个人独立开发的第三方工具，非 Codex 官方项目，与
 
 [返回中文首页](README.zh-CN.md) · [English guide](README.en.md) · [用量说明](#用量说明) · [更新与卸载](#更新与卸载)
 
-本指南对应 [v0.7.1 下载版](https://github.com/kakaxi3019/TokenWink/releases/tag/v0.7.1)。
+本指南对应 [v0.7.2 下载版](https://github.com/kakaxi3019/TokenWink/releases/tag/v0.7.2)。
 
 ## 从 TokenBar 升级
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.2
+
+- Track main chats and `/btw` side chats separately. Hover for a breakdown or pin a side chat from the Chat menu.
+- Browse More chats by project or folder. The local index loads only when you open the submenu.
+- API estimates now require a verified paid subscription. When history is incomplete, API subtotal includes only verified calls. Token totals stay intact. Estimates incur no charges.
+- Preserve existing preferences, pinned chats and startup settings.
+
 ## 0.7.1
 
 - Keep the last verified snapshot visible while waiting for new usage. Include compaction calls when response records can be reconciled.

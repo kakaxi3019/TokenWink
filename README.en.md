@@ -4,7 +4,7 @@ TokenWink is an independent personal project, not an official Codex app. It is n
 
 [Quick start](README.md) · [简体中文](GUIDE.zh-CN.md) · [Contributing](CONTRIBUTING.md) · [Contact](mailto:jupiter3019@163.com)
 
-This guide covers the [v0.7.1 download](https://github.com/kakaxi3019/TokenWink/releases/tag/v0.7.1).
+This guide covers the [v0.7.2 download](https://github.com/kakaxi3019/TokenWink/releases/tag/v0.7.2).
 
 Choose **Appearance** to match macOS or select Light or Dark for the strip and hover card. New installs follow the system. Upgrades preserve your saved theme. Older installations with no theme setting keep the dark appearance. Standard shows context usage as a ring and percentage. Hover for counts or enable **Context used** on the strip.
 
