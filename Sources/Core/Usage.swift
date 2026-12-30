@@ -315,10 +315,15 @@ package final class UsageReader {
     guard !unavailable, deferredURL == nil, !running, completedID == startedID else { return nil }
     return completedID
   }
-  var activityDeadline: Date? { modified?.addingTimeInterval(TurnClock.freshness) }
+  private var tools = ToolActivity()
+  var activityDeadline: Date? {
+    guard let modified else { return nil }
+    let ordinary = modified.addingTimeInterval(TurnClock.freshness)
+    return max(ordinary, tools.deadline ?? ordinary)
+  }
   package func active(at now: Date) -> Bool {
     guard running, !needsProgress, !unavailable, deferredURL == nil, let modified else { return false }
-    return (-5..<TurnClock.freshness).contains(now.timeIntervalSince(modified))
+    return now.timeIntervalSince(modified) >= -5 && now < (activityDeadline ?? .distantPast)
   }
 
   // Only a turn we actually counted can become quiet. Stale files discovered
@@ -347,7 +352,7 @@ package final class UsageReader {
   private var startedAt: Int?
   func clock(at now: Date) -> TurnClock? {
     guard active(at: now), let modified, let startedAt else { return nil }
-    return TurnClock(startedAt: startedAt, modified: modified)
+    return TurnClock(startedAt: startedAt, modified: modified, deadline: activityDeadline)
   }
   package private(set) var bytesRead = 0
   package private(set) var revision = 0
@@ -368,9 +373,13 @@ package final class UsageReader {
       // The background activity check shares this lstat with the incremental reader.
       if let now {
         let age = now.timeIntervalSince(date)
-        expired = age >= TurnClock.freshness
+        // Only extend a known, unchanged file. A stale cold log never
+        // triggers a new history scan or inherits another file's deadline.
+        let retained = age >= TurnClock.freshness && url == path && stamp == lastStamp
+          && running && !needsProgress && now < (tools.deadline ?? .distantPast)
+        expired = age >= TurnClock.freshness && !retained
         if expired && (url != path || stamp != lastStamp) { observedWrite = nil }
-        guard (-5..<TurnClock.freshness).contains(age) else { return nil }
+        guard age >= -5 && !expired else { return nil }
       }
       let same = url == path && id == lastStamp?.inode && (now != nil || !backgroundOnly)
       if same && stamp == lastStamp {
@@ -396,6 +405,7 @@ package final class UsageReader {
       var latestTurnID: String?
       var latestStartedID: String?
       var latestStart: Int?
+      var toolScan = ToolActivity()
       var before: Counts?
       // In reverse order, count transitions between cumulative usage samples.
       // One final comparison joins the oldest sample to the previous read or turn.
@@ -482,6 +492,9 @@ package final class UsageReader {
               if metadataOnly && hints.resolved && !quota.needsOrigin { break scan }
             } else { responses.prepend(record) }
             continue
+          }
+          if !start && n - end <= UInt64(65536 + chunk) {
+            toolScan.collect(line, modified: date)
           }
           guard line.mayAffectUsage || (checkProgress && append && !progressed
             && line.prefix(512).range(of: Self.itemCompleted) != nil) else { continue }
@@ -705,6 +718,13 @@ package final class UsageReader {
         completedID = completion?.turn_id
         running = !ended
       }
+      if running {
+        let priorTools = append && !start && !truncated && n - floor <= 65536 ? tools : nil
+        if toolScan.commit(previous: priorTools, turn: startedID, modified: date), append {
+          progressed = true
+        }
+        tools = toolScan
+      } else { tools = ToolActivity() }
       snapshot = result == nil && running ? inherited : nil
       needsProgress = checkProgress && running && startedID == previousID && !progressed
       if !same || !running || startedID != previousID { observedWrite = nil }

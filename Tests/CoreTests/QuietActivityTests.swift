@@ -15,6 +15,58 @@ extension CoreTests {
     try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
   }
 
+  private func tool(_ id: String, output: Bool = false, wait: Bool = false) -> Data {
+    let type = output ? "function_call_output" : "function_call"
+    let args = wait ? #","namespace":"clock","name":"sleep","arguments":"{\"duration_ms\":535000}""# : ""
+    return Data("""
+      {"timestamp":"2025-06-15T15:07:10.000Z","type":"response_item","payload":{"type":"\(type)","call_id":"\(id)"\(args)}}
+
+      """.utf8)
+  }
+
+  func testToolWaitSharesCountClockAndDeadline() throws {
+    let t = Date(timeIntervalSince1970: 1_750_000_030)
+    try (quietMarker("task_started") + event() + tool("a", wait: true)).write(to: log)
+    try setWrite(log, t)
+    let activity = Activity()
+    let reader = activity.reader(for: log)
+    let first = activity.recheck([log], at: t)
+    let bytes = reader.bytesRead
+    let shot = t.addingTimeInterval(516)
+    let later = activity.recheck([log], at: shot)
+    XCTAssertEqual(later.count, 1)
+    XCTAssertEqual(later[log]?.deadline, t.addingTimeInterval(550))
+    XCTAssertEqual(later[log]?.clock?.seconds(at: shot), 546)
+    XCTAssertEqual(reader.bytesRead, bytes)
+    XCTAssertEqual(first[log]?.summary, later[log]?.summary)
+    let data = reader.read(log)
+    XCTAssertEqual(activity.snapshot([log], selected: log, active: reader.active(at: shot),
+      usage: data, now: shot).count, 1)
+    try append(tool("a", output: true))
+    try setWrite(log, t.addingTimeInterval(535))
+    XCTAssertEqual(activity.recheck([log], at: t.addingTimeInterval(536)).count, 1)
+    XCTAssertTrue(activity.recheck([log], at: t.addingTimeInterval(835)).isEmpty)
+    XCTAssertEqual(activity.quiet, [log])
+  }
+
+  func testPendingToolBoundaries() throws {
+    let t = Date(timeIntervalSince1970: 1_750_000_030)
+    for (tail, expected) in [(tool("a", output: true), false),
+      (tool("b") + tool("b", output: true), true), (quietMarker("turn_aborted"), false),
+      (quietMarker("task_complete"), false), (quietMarker("task_started", "new"), false),
+      (tool("b", output: true), true)] {
+      let a = Activity()
+      try (quietMarker("task_started") + tool("a")).write(to: log)
+      try setWrite(log, t)
+      _ = a.recheck([log], at: t)
+      try append(tail)
+      try setWrite(log, t.addingTimeInterval(1))
+      _ = a.recheck([log], at: t.addingTimeInterval(1))
+      XCTAssertEqual(a.recheck([log], at: t.addingTimeInterval(400)).count, expected ? 1 : 0)
+      XCTAssertTrue(a.recheck([log], at: t.addingTimeInterval(900)).isEmpty)
+    }
+  }
+
   func testQuietRequiresObservedIdentifiedTurnAndExpiresWithoutTailReads() throws {
     let now = Date(timeIntervalSince1970: 1_750_000_030)
     let legacy = dir.appendingPathComponent("legacy")

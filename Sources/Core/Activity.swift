@@ -6,12 +6,12 @@ package struct TurnClock: Equatable {
   package let start: Date
   private let expires: Date
 
-  package init?(startedAt: Int, modified: Date) {
+  package init?(startedAt: Int, modified: Date, deadline: Date? = nil) {
     let start = Date(timeIntervalSince1970: Double(startedAt))
     // Reject missing, millisecond-scale or implausible timestamps.
     guard startedAt >= 1_600_000_000, start <= modified.addingTimeInterval(5) else { return nil }
     self.start = start
-    expires = modified.addingTimeInterval(Self.freshness)
+    expires = deadline ?? modified.addingTimeInterval(Self.freshness)
   }
 
   package func seconds(at now: Date) -> Int? {
