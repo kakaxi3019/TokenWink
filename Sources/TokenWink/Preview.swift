@@ -82,6 +82,13 @@ extension Monitor {
       data?.firstTokenMS = nil
       data?.turnDurationMS = nil
     }
+    if CommandLine.arguments.contains("--tool-wait") {
+      let clock = TurnClock(startedAt: Int(now.timeIntervalSince1970) - 9370, modified: now,
+        waitDeadline: now.addingTimeInterval(600))
+      runningChats = [URL(fileURLWithPath: "/demo"): RunningChat(summary: Activity.label(1), clock: clock)]
+      data?.firstTokenMS = nil
+      data?.turnDurationMS = nil
+    }
     if CommandLine.arguments.contains("--side-chat") {
       runningChats[URL(fileURLWithPath: "/side")] = RunningChat(summary: Activity.label(1), clock: nil)
       attachedCount = 1

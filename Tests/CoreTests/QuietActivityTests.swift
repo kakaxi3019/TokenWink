@@ -49,6 +49,51 @@ extension CoreTests {
     XCTAssertEqual(activity.quiet, [log])
   }
 
+  func testLongWaitSurvivesColdReadButNotCodexRestartOrTimeout() throws {
+    let t = Date(timeIntervalSince1970: 1_750_000_030)
+    let url = dir.appendingPathComponent("rollout-test.jsonl")
+    let wait = Data(String(decoding: tool("a", wait: true), as: UTF8.self)
+      .replacingOccurrences(of: "535000", with: "2860000").utf8)
+    try (quietMarker("task_started") + event() + wait).write(to: url)
+    try setWrite(url, t)
+    let shot = t.addingTimeInterval(2177)
+    let activity = Activity(launched: t.addingTimeInterval(-100))
+    let chat = try XCTUnwrap(activity.recheck([url], at: shot)[url])
+    XCTAssertEqual(chat.clock?.waitDeadline, t.addingTimeInterval(2875))
+    XCTAssertEqual(chat.clock?.seconds(at: shot), 2207)
+    let reader = activity.reader(for: url)
+    let bytes = reader.bytesRead
+    XCTAssertEqual(activity.recheck([url], at: t.addingTimeInterval(2874)).count, 1)
+    XCTAssertTrue(activity.recheck([url], at: t.addingTimeInterval(2875)).isEmpty)
+    XCTAssertEqual(reader.bytesRead, bytes)
+    let restarted = Activity(launched: t.addingTimeInterval(50))
+    XCTAssertTrue(restarted.recheck([url], at: shot).isEmpty)
+    XCTAssertEqual(restarted.reader(for: url).bytesRead, 0)
+    _ = restarted.reader(for: url).read(url)
+    XCTAssertFalse(restarted.reader(for: url).active(at: shot))
+  }
+
+  func testOnlyExplicitPendingSleepShowsWaiting() throws {
+    let t = Date(timeIntervalSince1970: 1_750_000_030)
+    try (quietMarker("task_started") + tool("a", wait: true) + tool("b")).write(to: log)
+    try setWrite(log, t)
+    let a = Activity()
+    XCTAssertNotNil(a.recheck([log], at: t)[log]?.clock?.waitDeadline)
+    try append(tool("a", output: true))
+    try setWrite(log, t.addingTimeInterval(1))
+    let running = try XCTUnwrap(a.recheck([log], at: t.addingTimeInterval(2))[log])
+    XCTAssertNil(running.clock?.waitDeadline)
+    XCTAssertEqual(running.deadline, t.addingTimeInterval(900))
+    for ms in ["0", "-1", "43200001", "null"] {
+      let invalid = Data(String(decoding: tool("x", wait: true), as: UTF8.self)
+        .replacingOccurrences(of: "535000", with: ms).utf8)
+      try (quietMarker("task_started") + invalid).write(to: log, options: .atomic)
+      try setWrite(log, t)
+      XCTAssertNil(a.recheck([log], at: t)[log]?.clock?.waitDeadline)
+      XCTAssertTrue(a.recheck([log], at: t.addingTimeInterval(901)).isEmpty)
+    }
+  }
+
   func testPendingToolBoundaries() throws {
     let t = Date(timeIntervalSince1970: 1_750_000_030)
     for (tail, expected) in [(tool("a", output: true), false),

@@ -383,6 +383,7 @@ extension Monitor {
       card.visit = Reaction.seed(session: current?.id, turn: data?.turnID)
     }
     card.elapsed = currentClock?.seconds(at: now).map(TurnClock.format)
+    card.waitingForTool = card.elapsed != nil && (currentClock?.waitDeadline ?? .distantPast) > now
     card.now = now
     card.sample = data
     card.milestones = milestones

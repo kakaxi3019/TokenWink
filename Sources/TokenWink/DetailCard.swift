@@ -29,6 +29,7 @@ final class DetailCard: NSView {
     }
   }
   var elapsed: String?
+  var waitingForTool = false
   var snapshotReduction: CGFloat { sample?.isSnapshot == true ? 99 : 0 }
   var timingHeight: CGFloat { elapsed != nil || sample?.turnDurationMS != nil ? 23 : 0 }
   var sample: Usage?
@@ -287,7 +288,9 @@ final class DetailCard: NSView {
       let title = elapsed == nil ? tr("本轮耗时", "Turn time") : tr("已运行", "Running")
       label(title, 20, 202)
       label(duration, 90, 201, 13, palette.ink)
-      if let first = sample?.firstTokenLabel {
+      if waitingForTool {
+        label(tr("等待中", "Waiting"), edge, 202, 12, palette.secondary, true)
+      } else if let first = sample?.firstTokenLabel {
         label(tr("首 Token 耗时", "First token"), 186, 202)
         label(first, edge, 201, 13, palette.ink, true)
       }

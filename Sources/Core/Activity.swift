@@ -5,8 +5,10 @@ package struct TurnClock: Equatable {
   static let freshness: TimeInterval = 5 * 60
   package let start: Date
   private let expires: Date
+  package let waitDeadline: Date?
 
-  package init?(startedAt: Int, modified: Date, deadline: Date? = nil) {
+  package init?(startedAt: Int, modified: Date, deadline: Date? = nil, waitDeadline: Date? = nil) {
+    self.waitDeadline = waitDeadline
     let start = Date(timeIntervalSince1970: Double(startedAt))
     // Reject missing, millisecond-scale or implausible timestamps.
     guard startedAt >= 1_600_000_000, start <= modified.addingTimeInterval(5) else { return nil }
@@ -51,7 +53,8 @@ package final class Activity {
   private var previous = [URL]()
   private var previousSelection: URL?
   private var checked = Date.distantPast
-  package init() {}
+  private let launched: Date?
+  package init(launched: Date? = nil) { self.launched = launched }
 
   func existingReader(for url: URL) -> UsageReader? { readers[url] }
 
@@ -59,7 +62,7 @@ package final class Activity {
   // The next snapshot evicts everything outside the tracked group.
   package func reader(for url: URL) -> UsageReader {
     if let existing = readers[url] { return existing }
-    let reader = UsageReader()
+    let reader = UsageReader(launched: launched)
     readers[url] = reader
     return reader
   }

@@ -24,6 +24,7 @@ check() {
 }
 for lang in en zh; do
   export TOKENWINK_LANGUAGE="$lang"
+  check "$lang-wait" preview --standard --turn --tool-wait
   check "$lang-standard" preview --standard --dual-quota --turn
   check "$lang-snapshot" preview --standard --snapshot --warning --turn
   check "$lang-snapshot-narrow" narrow --standard --snapshot --light --narrow

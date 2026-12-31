@@ -352,12 +352,38 @@ package final class UsageReader {
   private var startedAt: Int?
   func clock(at now: Date) -> TurnClock? {
     guard active(at: now), let modified, let startedAt else { return nil }
-    return TurnClock(startedAt: startedAt, modified: modified, deadline: activityDeadline)
+    return TurnClock(startedAt: startedAt, modified: modified, deadline: activityDeadline,
+      waitDeadline: tools.waitDeadline)
   }
   package private(set) var bytesRead = 0
   package private(set) var revision = 0
   private let chunk: Int
-  package init(chunk: Int = 32768) { self.chunk = max(1, chunk) }
+  private let launched: Date?
+  private var checkedTail: LogFileStamp?
+  package init(chunk: Int = 32768, launched: Date? = nil) {
+    self.chunk = max(1, chunk)
+    self.launched = launched
+  }
+
+  // After a TokenWink restart, probe each eligible stale rollout once.
+  // Never walk an entire old chat just to look for a possible wait.
+  private func mayBeWaiting(_ url: URL, stamp: LogFileStamp, now: Date) -> Bool {
+    guard checkedTail != stamp, url.lastPathComponent.hasPrefix("rollout-"),
+      stamp.modified >= (launched ?? .distantPast),
+      now.timeIntervalSince(stamp.modified) < Double(ToolActivity.maxWaitMS) / 1000 + ToolActivity.grace,
+      let file = try? FileHandle(forReadingFrom: url) else { return false }
+    defer { try? file.close() }
+    let count = min(8192, Int(stamp.size))
+    guard (try? file.seek(toOffset: stamp.size - UInt64(count))) != nil,
+      let tail = try? file.read(upToCount: count), tail.count == count else { return false }
+    bytesRead += count
+    checkedTail = stamp
+    var probe = ToolActivity()
+    for line in tail.logLines().dropFirst(stamp.size > count ? 1 : 0).reversed() {
+      probe.collect(line, modified: stamp.modified, launched: launched)
+    }
+    return probe.hasWaitCandidate(at: now)
+  }
   package private(set) var deferredURL: URL?
   package private(set) var unavailable = false
   package func read(_ url: URL, activeAt now: Date? = nil, cancelled: () -> Bool = { false })
@@ -373,12 +399,14 @@ package final class UsageReader {
       // The background activity check shares this lstat with the incremental reader.
       if let now {
         let age = now.timeIntervalSince(date)
-        // Only extend a known, unchanged file. A stale cold log never
-        // triggers a new history scan or inherits another file's deadline.
+        // Reuse confirmed waits without reading any bytes on idle checks.
         let retained = age >= TurnClock.freshness && url == path && stamp == lastStamp
           && running && !needsProgress && now < (tools.deadline ?? .distantPast)
         expired = age >= TurnClock.freshness && !retained
         if expired && (url != path || stamp != lastStamp) { observedWrite = nil }
+        if expired && lastStamp == nil && mayBeWaiting(url, stamp: stamp, now: now) {
+          expired = false
+        }
         guard age >= -5 && !expired else { return nil }
       }
       let same = url == path && id == lastStamp?.inode && (now != nil || !backgroundOnly)
@@ -494,7 +522,7 @@ package final class UsageReader {
             continue
           }
           if !start && n - end <= UInt64(65536 + chunk) {
-            toolScan.collect(line, modified: date)
+            toolScan.collect(line, modified: date, launched: launched)
           }
           guard line.mayAffectUsage || (checkProgress && append && !progressed
             && line.prefix(512).range(of: Self.itemCompleted) != nil) else { continue }

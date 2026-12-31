@@ -14,7 +14,8 @@ final class Store {
   let sessionQueue = DispatchQueue(label: "TokenWink.sessions", qos: .utility)
   let routes = Routes(cacheURL: FileManager.default.temporaryDirectory
     .appendingPathComponent("io.github.kakaxi3019.TokenWink.windows"))
-  let activity = Activity()
+  let activity = Activity(launched: NSRunningApplication.runningApplications(withBundleIdentifier: codexID)
+    .compactMap(\.launchDate).min())
   // First accessed on the main thread, only when an estimate is requested.
   lazy var prices = ValueReader(root: Self.home.appendingPathComponent("sessions"))
   lazy var pricingQueue: OperationQueue = {
@@ -775,6 +776,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
           self.current == chosen && self.data == values && self.quota == report
           && self.waiting == status && !countChanged && oldAttached == self.attachedCount
           && oldClock?.start == self.currentClock?.start
+          && oldClock?.waitDeadline == self.currentClock?.waitDeadline
         self.idleCount = unchanged ? min(10, self.idleCount + 1) : 0
         self.nextRefresh = resumeRead ? .distantPast
           : Date().addingTimeInterval(self.idleCount >= 10 ? 1.5 : 0.65)
